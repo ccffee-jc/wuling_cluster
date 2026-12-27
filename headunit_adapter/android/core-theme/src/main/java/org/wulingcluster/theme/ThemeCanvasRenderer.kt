@@ -7,6 +7,9 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
@@ -91,6 +94,16 @@ class ThemeCanvasRenderer {
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
+    // 动态媒体背景/封面：按封面来源与版本缓存；切歌时重算，播放期间只做低帧率光晕漂移。
+    private var ambientSource: Bitmap? = null
+    private var ambientRevision: Long = -1L
+    private var ambientBitmap: Bitmap? = null
+    private var mediaAnimClockMs = 0L
+    private var mediaAnimLastMs = 0L
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val screenXfer = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
+    private val scratchRect = RectF()
 
     fun setIconProvider(provider: ClusterIconProvider?) {
         iconProvider = provider
@@ -311,8 +324,18 @@ class ThemeCanvasRenderer {
         livePaths = emptyMap()
         live = null
         releaseBackdrop()
+        releaseDynamicMedia()
         normalPatch.clear()
         safetyPatch.clear()
+    }
+
+    private fun releaseDynamicMedia() {
+        ambientBitmap?.takeIf { !it.isRecycled }?.recycle()
+        ambientBitmap = null
+        ambientSource = null
+        ambientRevision = -1L
+        mediaAnimClockMs = 0L
+        mediaAnimLastMs = 0L
     }
 
     /** Called only by the compositor. A published theme is immutable until replaced. */
@@ -760,27 +783,33 @@ class ThemeCanvasRenderer {
                 canvas, w, state, live, iconProvider, accent(w, state), numeric(w, state),
             )
             WidgetType.BACKGROUND -> {
-                val bmp = loadThemeBitmap(theme, asset)
-                if (bmp != null) {
-                    image(canvas, bmp, dst, w)
+                if (w.dynamic == DYNAMIC_COVER_AMBIENT) {
+                    drawMediaAmbient(canvas, theme, w, dst, state)
                 } else {
-                    val base = parseColorSafe(if (dark) w.colorDark else w.colorLight, if (dark) 0xFF080D15.toInt() else 0xFFEEF2F7.toInt())
-                    val topC = adjustBrightness(base, if (dark) 1.15f else 1.03f)
-                    val botC = adjustBrightness(base, if (dark) 0.88f else 0.95f)
-                    fillPaint.alpha = 255
-                    fillPaint.shader = LinearGradient(0f, dst.top, 0f, dst.bottom, topC, botC, Shader.TileMode.CLAMP)
-                    // 圆角玻璃卡片：与 preview.html / 主题 schema 的 cornerRadius 保持一致
-                    if (w.cornerRadius > 0f) {
-                        canvas.drawRoundRect(dst, w.cornerRadius, w.cornerRadius, fillPaint)
+                    val bmp = loadThemeBitmap(theme, asset)
+                    if (bmp != null) {
+                        image(canvas, bmp, dst, w)
                     } else {
-                        canvas.drawRect(dst, fillPaint)
+                        val base = parseColorSafe(if (dark) w.colorDark else w.colorLight, if (dark) 0xFF080D15.toInt() else 0xFFEEF2F7.toInt())
+                        val topC = adjustBrightness(base, if (dark) 1.15f else 1.03f)
+                        val botC = adjustBrightness(base, if (dark) 0.88f else 0.95f)
+                        fillPaint.alpha = 255
+                        fillPaint.shader = LinearGradient(0f, dst.top, 0f, dst.bottom, topC, botC, Shader.TileMode.CLAMP)
+                        // 圆角玻璃卡片：与 preview.html / 主题 schema 的 cornerRadius 保持一致
+                        if (w.cornerRadius > 0f) {
+                            canvas.drawRoundRect(dst, w.cornerRadius, w.cornerRadius, fillPaint)
+                        } else {
+                            canvas.drawRect(dst, fillPaint)
+                        }
+                        fillPaint.shader = null
                     }
-                    fillPaint.shader = null
                 }
+                drawGlassBorder(canvas, w, dst, dark)
             }
 
             WidgetType.IMAGE -> {
                 if (w.lampKey.isNotEmpty() && !state.hasLamp(w.lampKey)) return
+                if (w.dynamic == DYNAMIC_COVER && drawDynamicCover(canvas, w, dst)) return
                 val bmp = loadThemeBitmap(theme, asset)
                 if (bmp != null) {
                     image(canvas, bmp, dst, w)
@@ -952,6 +981,251 @@ class ThemeCanvasRenderer {
         c.drawBitmap(bmp, null, rect, imgPaint)
         c.restore()
     }
+
+    /** 玻璃卡片描边（BACKGROUND.border*）：线宽贴边居中，圆角随 cornerRadius 内收。 */
+    private fun drawGlassBorder(canvas: Canvas, w: ThemeWidget, dst: RectF, dark: Boolean) {
+        val bw = w.borderWidth
+        if (bw <= 0f) return
+        val base = parseColorSafe(
+            if (dark) w.borderColorDark else w.borderColorLight,
+            if (dark) 0xFFFFFFFF.toInt() else 0xFF000000.toInt(),
+        )
+        strokePaint.color = base
+        strokePaint.alpha = (w.borderOpacity.coerceIn(0, 100) * 255 + 50) / 100
+        strokePaint.strokeWidth = bw
+        val half = bw * 0.5f
+        val r = (w.cornerRadius - half).coerceAtLeast(0f)
+        scratchRect.set(dst.left + half, dst.top + half, dst.right - half, dst.bottom - half)
+        canvas.drawRoundRect(scratchRect, r, r, strokePaint)
+    }
+
+    /**
+     * `media.cover` 实时封面：取 [ThemeMediaState.coverBitmap] 按圆角裁切居中铺满；无曲目/无封面返回 false，
+     * 由调用方回退主题内置静态素材。
+     */
+    private fun drawDynamicCover(canvas: Canvas, w: ThemeWidget, dst: RectF): Boolean {
+        val bmp =
+            ThemeMediaState.coverBitmap?.takeIf { !it.isRecycled && ThemeMediaState.hasTrack } ?: return false
+        val wpx = bmp.width.toFloat()
+        val hpx = bmp.height.toFloat()
+        if (wpx <= 0f || hpx <= 0f) return false
+        canvas.save()
+        if (w.cornerRadius > 0f) {
+            val r = min(w.cornerRadius, min(dst.width(), dst.height()) * 0.5f)
+            scratchRect.set(dst)
+            canvas.clipPath(Path().apply { addRoundRect(scratchRect, r, r, Path.Direction.CW) })
+        } else {
+            canvas.clipRect(dst)
+        }
+        val sc = max(dst.width() / wpx, dst.height() / hpx)
+        val dw = wpx * sc
+        val dh = hpx * sc
+        val left = dst.left + (dst.width() - dw) * 0.5f
+        val top = dst.top + (dst.height() - dh) * 0.5f
+        scratchRect.set(left, top, left + dw, top + dh)
+        canvas.drawBitmap(bmp, null, scratchRect, imgPaint)
+        canvas.restore()
+        return true
+    }
+
+    /**
+     * `media.cover_ambient` 实时氛围底图：当前曲目封面 -> 低分辨率模糊底（换封面即重算）-> 日夜遮罩 + 两团主色光晕
+     * （播放时随 [LiveScene.frameTime] 缓慢漂移，暂停冻结）。无曲目/无封面时回退静态素材 `assets/stage_*.png`。
+     */
+    private fun drawMediaAmbient(canvas: Canvas, theme: ThemePackage, w: ThemeWidget, dst: RectF, state: StandardVehicleState) {
+        val dark = state.themeDark
+        val playing = ThemeMediaState.playing
+        val cover =
+            ThemeMediaState.coverBitmap?.takeIf { !it.isRecycled && ThemeMediaState.hasTrack }
+        val now = live?.frameTime?.takeIf { it > 0L } ?: SystemClock.elapsedRealtime()
+        val t = mediaAnimationSeconds(now, playing && cover != null)
+        val ambient = if (cover != null) ensureAmbientBitmap(cover) else null
+        canvas.save()
+        canvas.clipRect(dst)
+        if (ambient == null) {
+            val fallback = loadThemeBitmap(theme, w.asset(dark)) ?: loadThemeBitmap(theme, w.asset(!dark))
+            if (fallback != null) {
+                canvas.drawBitmap(fallback, null, dst, imgPaint)
+            } else {
+                canvas.drawColor(if (dark) 0xFF120C22.toInt() else 0xFFEFE9F6.toInt())
+            }
+            inAmbientSpace(canvas, dst) { drawAmbientGlows(canvas, dark, 0f, 0.35f) }
+        } else {
+            canvas.drawBitmap(ambient, null, dst, imgPaint)
+            inAmbientSpace(canvas, dst) {
+                drawAmbientVeil(canvas, dark)
+                drawAmbientGlows(canvas, dark, t, if (playing) 1f else 0.35f)
+            }
+        }
+        canvas.restore()
+    }
+
+    /** 遮罩/光晕按 1280×480 设计坐标绘制，随组件矩形等比映射。 */
+    private inline fun inAmbientSpace(canvas: Canvas, dst: RectF, block: () -> Unit) {
+        canvas.save()
+        canvas.translate(dst.left, dst.top)
+        canvas.scale(dst.width() / 1280f, dst.height() / 480f)
+        block()
+        canvas.restore()
+    }
+
+    /** 光晕时钟：只在播放且有封面时前进（暂停冻结在当前位置，恢复不跳变）。 */
+    private fun mediaAnimationSeconds(nowMs: Long, running: Boolean): Float {
+        if (running) {
+            if (mediaAnimLastMs != 0L) mediaAnimClockMs += (nowMs - mediaAnimLastMs).coerceIn(0L, 500L)
+            mediaAnimLastMs = nowMs
+        } else {
+            mediaAnimLastMs = 0L
+        }
+        return mediaAnimClockMs / 1000f
+    }
+
+    private fun glowArgb(alpha: Float, r: Int, g: Int, b: Int): Int {
+        val a = (alpha.coerceIn(0f, 1f) * 255f + 0.5f).toInt()
+        return (a shl 24) or (r shl 16) or (g shl 8) or b
+    }
+
+    private fun drawAmbientVeil(canvas: Canvas, dark: Boolean) {
+        fillPaint.alpha = 255
+        if (dark) {
+            // 必须显式 Int 字面量：长整型 color 重载是 API 29+，车机为 API 28。
+            fillPaint.shader = LinearGradient(0f, 0f, 0f, 480f, 0x57080610.toInt(), 0x8F080610.toInt(), Shader.TileMode.CLAMP)
+            canvas.drawRect(0f, 0f, 1280f, 480f, fillPaint)
+            fillPaint.shader =
+                RadialGradient(
+                    640f, 240f, 760f,
+                    intArrayOf(0x00000000, 0x00000000, 0x6B000000),
+                    floatArrayOf(0f, 260f / 760f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+            canvas.drawRect(0f, 0f, 1280f, 480f, fillPaint)
+        } else {
+            fillPaint.shader = null
+            fillPaint.color = 0x94F7F6FB.toInt() // rgba(247,246,251,0.58)
+            canvas.drawRect(0f, 0f, 1280f, 480f, fillPaint)
+            fillPaint.shader = LinearGradient(0f, 0f, 0f, 480f, 0x47FFFFFF, 0x05FFFFFF, Shader.TileMode.CLAMP)
+            canvas.drawRect(0f, 0f, 1280f, 480f, fillPaint)
+            fillPaint.shader =
+                RadialGradient(
+                    640f, 240f, 780f,
+                    intArrayOf(0x00000000, 0x00000000, 0x29786E8C),
+                    floatArrayOf(0f, 280f / 780f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+            canvas.drawRect(0f, 0f, 1280f, 480f, fillPaint)
+        }
+        fillPaint.shader = null
+        fillPaint.color = Color.BLACK
+    }
+
+    private fun drawAmbientGlows(canvas: Canvas, dark: Boolean, t: Float, amp: Float) {
+        val x1 = 880f + 90f * kotlin.math.sin(t * 0.21f)
+        val y1 = 150f + 70f * kotlin.math.cos(t * 0.17f)
+        val x2 = 380f + 100f * kotlin.math.cos(t * 0.13f)
+        val y2 = 360f + 60f * kotlin.math.sin(t * 0.19f)
+        glowPaint.xfermode = if (dark) screenXfer else null
+        glowPaint.shader =
+            RadialGradient(
+                0f, 0f, 380f,
+                intArrayOf(glowArgb((if (dark) 0.085f else 0.13f) * amp, 255, 86, 140), 0x00FF568C),
+                floatArrayOf(0f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        canvas.save()
+        canvas.translate(x1, y1)
+        canvas.scale(1.25f, 0.92f)
+        canvas.drawCircle(0f, 0f, 380f, glowPaint)
+        canvas.restore()
+        glowPaint.shader =
+            RadialGradient(
+                0f, 0f, 410f,
+                intArrayOf(glowArgb((if (dark) 0.07f else 0.10f) * amp, 96, 120, 255), 0x006078FF),
+                floatArrayOf(0f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        canvas.save()
+        canvas.translate(x2, y2)
+        canvas.scale(1.2f, 0.9f)
+        canvas.drawCircle(0f, 0f, 410f, glowPaint)
+        canvas.restore()
+        glowPaint.shader = null
+        glowPaint.xfermode = null
+    }
+
+    private fun ensureAmbientBitmap(cover: Bitmap): Bitmap? {
+        val rev = ThemeMediaState.coverRevision
+        ambientBitmap?.takeIf { !it.isRecycled && ambientSource === cover && ambientRevision == rev }?.let { return it }
+        ambientSource = cover
+        ambientRevision = rev
+        ambientBitmap?.takeIf { !it.isRecycled }?.recycle()
+        ambientBitmap = buildAmbientBitmap(cover)
+        return ambientBitmap
+    }
+
+    /** 封面中心裁带 -> 64×24（近似 preview 的 cover 1.22× 放大 + 54px 模糊）-> 盒式模糊。 */
+    private fun buildAmbientBitmap(cover: Bitmap): Bitmap? {
+        val w = 64
+        val h = 24
+        val cw = cover.width.toFloat()
+        val ch = cover.height.toFloat()
+        val out = runCatching { Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888) }.getOrNull() ?: return null
+        if (cw > 0f && ch > 0f) {
+            val canvas = Canvas(out)
+            val scale = max(w / cw, h / ch) * 1.22f
+            val sw = (w / scale).coerceAtMost(cw)
+            val sh = (h / scale).coerceAtMost(ch)
+            val sx = ((cw - sw) * 0.5f).toInt().coerceIn(0, cover.width - 1)
+            val sy = ((ch - sh) * 0.5f).toInt().coerceIn(0, cover.height - 1)
+            val src = Rect(sx, sy, (sx + sw.toInt()).coerceIn(sx + 1, cover.width), (sy + sh.toInt()).coerceIn(sy + 1, cover.height))
+            canvas.drawBitmap(cover, src, scratchRect.apply { set(0f, 0f, w.toFloat(), h.toFloat()) }, imgPaint)
+            canvas.setBitmap(null)
+            boxBlur(out, 2)
+        }
+        return out
+    }
+
+    private fun boxBlur(bitmap: Bitmap, radius: Int) {
+        val w = bitmap.width
+        val h = bitmap.height
+        if (radius <= 0 || w <= 0 || h <= 0) return
+        val px = IntArray(w * h)
+        bitmap.getPixels(px, 0, w, 0, 0, w, h)
+        val tmp = IntArray(w * h)
+        repeat(2) {
+            blurPass(px, tmp, w, h, radius, horizontal = true)
+            blurPass(tmp, px, w, h, radius, horizontal = false)
+        }
+        bitmap.setPixels(px, 0, w, 0, 0, w, h)
+    }
+
+    private fun blurPass(src: IntArray, dst: IntArray, w: Int, h: Int, r: Int, horizontal: Boolean) {
+        val outer = if (horizontal) h else w
+        val inner = if (horizontal) w else h
+        val span = r * 2 + 1
+        for (o in 0 until outer) {
+            var sa = 0; var sr = 0; var sg = 0; var sb = 0
+            for (k in -r..r) {
+                val i = indexOf(o, k.coerceIn(0, inner - 1), w, horizontal)
+                val p = src[i]
+                sa += p ushr 24; sr += (p shr 16) and 0xFF; sg += (p shr 8) and 0xFF; sb += p and 0xFF
+            }
+            for (t in 0 until inner) {
+                dst[indexOf(o, t, w, horizontal)] =
+                    ((sa / span) shl 24) or ((sr / span) shl 16) or ((sg / span) shl 8) or (sb / span)
+                val outIdx = t - r
+                val inIdx = t + r + 1
+                val po = src[indexOf(o, outIdx.coerceIn(0, inner - 1), w, horizontal)]
+                val pi = src[indexOf(o, inIdx.coerceIn(0, inner - 1), w, horizontal)]
+                sa += (pi ushr 24) - (po ushr 24)
+                sr += ((pi shr 16) and 0xFF) - ((po shr 16) and 0xFF)
+                sg += ((pi shr 8) and 0xFF) - ((po shr 8) and 0xFF)
+                sb += (pi and 0xFF) - (po and 0xFF)
+            }
+        }
+    }
+
+    private fun indexOf(outer: Int, inner: Int, w: Int, horizontal: Boolean): Int =
+        if (horizontal) outer * w + inner else inner * w + outer
 
     private fun drawGearStrip(canvas: Canvas, dst: RectF, gear: String, dark: Boolean, accent: Int, fontSize: Float) {
         val gears = arrayOf("P", "R", "N", "D")

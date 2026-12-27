@@ -283,6 +283,27 @@
         "params": {
           "type": "object",
           "description": "自绘视觉参数（如 carWidth/carHeight/showLimit 等），缺省使用默认画面"
+        },
+        "dynamic": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "运行时动态内容 key：media.cover（IMAGE 实时曲目封面）/ media.cover_ambient（BACKGROUND 由当前封面实时派生的氛围底图）；空为静态"
+        },
+        "borderColorDark": {
+          "type": "string"
+        },
+        "borderColorLight": {
+          "type": "string"
+        },
+        "borderOpacity": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "borderWidth": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 64
         }
       },
       "required": [

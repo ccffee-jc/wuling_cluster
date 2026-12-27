@@ -270,7 +270,10 @@ class Scene(val theme: ThemePackage) {
                         n.arcSweep.isFinite() &&
                         n.precision in -1..4 &&
                         n.cornerRadius in 0f..4096f &&
-                        n.format.length <= 512
+                        n.format.length <= 512 &&
+                        n.dynamic.length <= 64 &&
+                        n.borderOpacity in 0..100 &&
+                        n.borderWidth in 0f..64f
                 ) {
                     "节点属性无效：${n.label}"
                 }

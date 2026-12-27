@@ -1,5 +1,6 @@
 package org.wulingcluster.theme
 
+import android.graphics.Bitmap
 import java.util.Locale
 import org.wulingcluster.sdk.L31MusicRenderState
 import org.wulingcluster.sdk.L31MusicSnapshot
@@ -133,6 +134,12 @@ object ThemeMediaState {
         private set
     @Volatile var lyricNext: String = ""
         private set
+    /** 当前曲目实时封面的副本（音乐桥会回收旧位图，这里保留独立副本供动态封面/氛围底图缓存使用）。 */
+    @Volatile var coverBitmap: Bitmap? = null
+        private set
+    @Volatile var coverRevision: Long = 0L
+        private set
+    private var coverSource: Bitmap? = null
 
     fun reset() {
         version = Long.MIN_VALUE
@@ -150,6 +157,9 @@ object ThemeMediaState {
         lyricPrev = ""
         lyricCurrent = ""
         lyricNext = ""
+        coverBitmap = null
+        coverRevision = 0L
+        coverSource = null
     }
 
     /** 写入最新音乐快照；返回可见内容是否变化（版本变化但画面内容相同返回 false）。 */
@@ -191,11 +201,25 @@ object ThemeMediaState {
         val remTxt = if (has && dur > 0L) "-" + mmss((dur - pos).coerceAtLeast(0L)) else "--:--"
         val durTxt = if (has && dur > 0L) mmss(dur) else "--:--"
 
+        val nextSource = if (has) render.coverBitmap?.takeIf { !it.isRecycled } else null
+        val coverChanged =
+            nextSource !== coverSource || (nextSource != null && render.coverRevision != coverRevision)
+        if (coverChanged) {
+            coverBitmap =
+                if (nextSource != null) {
+                    runCatching { nextSource.copy(Bitmap.Config.ARGB_8888, false) }
+                        .getOrNull()
+                        ?.takeIf { !it.isRecycled }
+                } else null
+            coverRevision = if (nextSource != null) render.coverRevision else 0L
+            coverSource = nextSource
+        }
+
         val changed =
             has != hasTrack || isPlaying != playing || t != title || ar != artist || state != stateText ||
                 pos != positionMs || dur != durationMs || prog != progress || posTxt != positionText ||
                 remTxt != remainingText || durTxt != durationText ||
-                p != lyricPrev || c != lyricCurrent || n != lyricNext
+                p != lyricPrev || c != lyricCurrent || n != lyricNext || coverChanged
         hasTrack = has
         playing = isPlaying
         title = t

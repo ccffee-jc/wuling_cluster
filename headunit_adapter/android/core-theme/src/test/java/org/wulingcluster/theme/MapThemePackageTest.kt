@@ -38,7 +38,8 @@ class MapThemePackageTest {
 
         val archive = ThemeArchive(temp.newFolder())
         val pkg = zip.inputStream().use { archive.importZip(it) }
-        assertEquals("nav_fullbleed_hud", pkg.manifest.id)
+        // nav_fullbleed_hud 已随 APK 内置：同名外部导入会自动重命名，避免遮蔽内置主题
+        assertTrue(pkg.manifest.id.startsWith("custom_"))
         assertEquals("2.2.0", pkg.manifest.version)
         assertEquals(36, pkg.widgets.size)
         val byId = pkg.widgets.associateBy { it.id }

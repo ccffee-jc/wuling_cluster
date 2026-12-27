@@ -1,0 +1,39 @@
+{
+  "resources": [
+    {
+      "id": "assets/cover.png",
+      "path": "assets/cover.png",
+      "size": 120254,
+      "type": "image/png",
+      "sha256": "06db0d6182507c99ccf102fde398160a039fea923e7d306c4b4e7dcf13a0029d"
+    },
+    {
+      "id": "assets/cover_frame_dark.png",
+      "path": "assets/cover_frame_dark.png",
+      "size": 10775,
+      "type": "image/png",
+      "sha256": "95f63ab683eaca77cce91f9343f13d8f6eaeaa15a661d9f0dd13b8bf54d2bece"
+    },
+    {
+      "id": "assets/cover_frame_light.png",
+      "path": "assets/cover_frame_light.png",
+      "size": 9198,
+      "type": "image/png",
+      "sha256": "311ceb010141075c887e221581a95580e58925766fa101f0eb738d26b4c78e2d"
+    },
+    {
+      "id": "assets/stage_day.png",
+      "path": "assets/stage_day.png",
+      "size": 75316,
+      "type": "image/png",
+      "sha256": "62ccd64b46f3572cdbf108f796a59fb5c405effe170ea89232d8b3f2fda71c2b"
+    },
+    {
+      "id": "assets/stage_night.png",
+      "path": "assets/stage_night.png",
+      "size": 92627,
+      "type": "image/png",
+      "sha256": "ec13c79581789dbbb4b16df0dd713acc3ce3bb677fc4bcd4d015d6464cc220d5"
+    }
+  ]
+}

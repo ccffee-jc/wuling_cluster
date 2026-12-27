@@ -3,6 +3,10 @@ package org.wulingcluster.theme
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** 动态组件 key：[ThemeWidget.dynamic] 取这些值时由运行时实时内容绘制，而不是静态素材。 */
+const val DYNAMIC_COVER = "media.cover"
+const val DYNAMIC_COVER_AMBIENT = "media.cover_ambient"
+
 enum class WidgetType {
     GROUP,
     BACKGROUND, // 全屏或区域背景（支持图片或渐变）
@@ -70,6 +74,18 @@ data class ThemeWidget(
     val visual: String = "",
     /** 自绘视觉参数 JSON 文本（节点 params 组件字段），缺省保持既有画面。 */
     val params: String = "",
+    /**
+     * 运行时动态内容 key：
+     * - `media.cover`：IMAGE 取当前曲目实时封面，无封面时回退静态素材；
+     * - `media.cover_ambient`：BACKGROUND 由当前封面实时派生模糊氛围底图（含随播放漂移的光晕），无封面时回退静态素材。
+     * 空串为普通静态组件。
+     */
+    val dynamic: String = "",
+    /** 玻璃卡片描边（BACKGROUND）：夜间/日间颜色、不透明度 0..100、线宽（<=0 不描边）。 */
+    val borderColorDark: String = "#FFFFFF",
+    val borderColorLight: String = "#000000",
+    val borderOpacity: Int = 20,
+    val borderWidth: Float = 0f,
 ) {
     /** 解析一次复用：热路径不重复解析 JSON。 */
     val paramsValue: ThemeVisualParams by lazy(LazyThreadSafetyMode.NONE) { ThemeVisualParams(params) }
@@ -122,6 +138,13 @@ data class ThemeWidget(
             if (params.isNotBlank()) {
                 val parsed = runCatching { JSONObject(params) }.getOrNull()
                 put("params", parsed ?: params)
+            }
+            if (dynamic.isNotBlank()) put("dynamic", dynamic)
+            if (borderWidth > 0f) {
+                put("borderColorDark", borderColorDark)
+                put("borderColorLight", borderColorLight)
+                put("borderOpacity", borderOpacity)
+                put("borderWidth", borderWidth.toDouble())
             }
         }
 
@@ -183,6 +206,11 @@ data class ThemeWidget(
                 modeTint = o.optBoolean("modeTint"),
                 visual = o.optString("visual", ""),
                 params = rawParams(o.opt("params")),
+                dynamic = o.optString("dynamic", ""),
+                borderColorDark = o.optString("borderColorDark", "#FFFFFF"),
+                borderColorLight = o.optString("borderColorLight", "#000000"),
+                borderOpacity = o.optInt("borderOpacity", 20),
+                borderWidth = o.optDouble("borderWidth", 0.0).toFloat(),
             )
 
         private fun rawParams(value: Any?): String = when (value) {
@@ -259,6 +287,10 @@ data class ThemePackage(
     val usesNavigationWidgets by lazy { components.any { it.group == ComponentGroup.NAV } }
     val usesRoadWidgets by lazy { components.any { it.usesRoad } }
     val usesMusicWidgets by lazy { components.any { it.group == ComponentGroup.MEDIA } }
+    /** 使用实时封面派生的氛围底图（播放期间需要持续动画重绘）。 */
+    val usesMediaAmbient by lazy { widgets.any { it.dynamic == DYNAMIC_COVER_AMBIENT } }
+    /** 使用实时曲目封面。 */
+    val usesMediaCover by lazy { widgets.any { it.dynamic == DYNAMIC_COVER } }
 
     // A copied preview retains the old background ID. Once it uses editable instruments
     // its V2 scene must be drawn, otherwise the fullscreen renderer drops the new nodes.

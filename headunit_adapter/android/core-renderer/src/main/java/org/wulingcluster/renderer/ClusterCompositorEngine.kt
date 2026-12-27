@@ -35,6 +35,7 @@ import org.wulingcluster.theme.NavCarSignals
 import org.wulingcluster.theme.NavDriverAssist
 import org.wulingcluster.theme.SafetyRenderResult
 import org.wulingcluster.theme.ThemeCanvasRenderer
+import org.wulingcluster.theme.ThemeMediaState
 import org.wulingcluster.theme.ThemePackage
 
 /** One worker owns both live and full-frame rendering. Session policy lives in the vehicle adapter. */
@@ -597,6 +598,7 @@ class ClusterCompositorEngine(
         private var lastBoundIconProvider: ClusterIconProvider? = null
         private var lastBoundMusicSource: L31MusicDataSource? = null
         private var lastMusicSignalVersion = Long.MIN_VALUE
+        private var nextMediaAmbientTickMs = 0L
         private var lastBoundL31Prefs: L31VisualPrefs? = null
 
         private var lastFingerprint: VisibleFingerprint? = null
@@ -871,6 +873,12 @@ class ClusterCompositorEngine(
                     lastMusicSignalVersion = liveMusicVersion
                     visualChanged || versionChanged
                 } else false
+            // 动态氛围底图（media.cover_ambient）：有曲目播放时按固定节拍重绘以驱动光晕漂移。
+            val mediaAmbientActive =
+                !procedural && full != null && full.usesMediaAmbient && musicSignalsActive && ThemeMediaState.playing
+            val mediaAmbientDue = mediaAmbientActive && now >= nextMediaAmbientTickMs
+            if (mediaAmbientDue) nextMediaAmbientTickMs = now + MEDIA_AMBIENT_TICK_MS
+            if (!mediaAmbientActive) nextMediaAmbientTickMs = 0L
 
             if (procedural && full != null) {
                 val fingerprint =
@@ -1016,9 +1024,9 @@ class ClusterCompositorEngine(
                     advanceNavRoadTickDeadline(nextNavRoadTickMs, now, navRoadIntervalMs)
                 if (navDeadlineDue) lastTriggeredNavDeadlineMs = navDeadlineMs
                 val changed = scene?.update(
-                    state, now, reset || musicSignalsDirty, frameNavSnapshot,
+                    state, now, reset || musicSignalsDirty || mediaAmbientDue, frameNavSnapshot,
                     if (full?.usesMusicWidgets == true) l31MusicDataSourceRef.get()?.snapshotMusic() else null,
-                    advanceRoad = navRoadTickDue && !(reset || musicSignalsDirty), navDue = navDeadlineDue,
+                    advanceRoad = navRoadTickDue && !(reset || musicSignalsDirty || mediaAmbientDue), navDue = navDeadlineDue,
                     allowSimSpeed = allowSimSpeed, allowOfflineFallback = allowOfflineFallback,
                 ) == true
                 val safetyEnabled = scene != null && barEnabled
@@ -1039,6 +1047,7 @@ class ClusterCompositorEngine(
                 val needDraw =
                     changed ||
                         musicSignalsDirty ||
+                        mediaAmbientDue ||
                         reset ||
                         restorePreview ||
                         lastSafety != safety ||
@@ -1176,6 +1185,9 @@ class ClusterCompositorEngine(
             var next = scene?.nextBlink ?: Long.MAX_VALUE
             if (scene?.moving == true) next = minOf(next, now + interval)
             if (musicSignalsActive) next = minOf(next, now + MUSIC_SIGNAL_POLL_MS)
+            if (mediaAmbientActive) {
+                next = minOf(next, if (nextMediaAmbientTickMs <= 0L) now + MEDIA_AMBIENT_TICK_MS else nextMediaAmbientTickMs)
+            }
             if (procedural && full != null && !renderer.isFullscreenPreviewTheme(full) && renderer.isSmoothingActive()) {
                 next = minOf(next, now + interval)
             }
@@ -1488,6 +1500,7 @@ class ClusterCompositorEngine(
         private const val SAFETY_OVERLAY_DIRTY_HEIGHT = F510sSafetyOverlayRenderer.BODY_TOP
         const val L31_DYNAMIC_TICK_INTERVAL_MS = 250L
         const val MUSIC_SIGNAL_POLL_MS = 200L
+        const val MEDIA_AMBIENT_TICK_MS = 100L
         const val NAV_ROAD_TICK_INTERVAL_MS = 100L
         const val NAV_ROAD_DEGRADED_INTERVAL_MS = 125L
         const val NAV_STRICT_MAX_JPEG_BYTES_EXCLUSIVE = 384_000

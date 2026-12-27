@@ -1,0 +1,809 @@
+{
+ "nodes": [
+  {
+   "id": "bg",
+   "label": "动态氛围底图（当前封面模糊派生，随封面与播放状态变化；无封面回退静态舞台）",
+   "locked": true,
+   "visible": true,
+   "topSafety": false,
+   "zIndex": 0,
+   "transform": {
+    "x": 0,
+    "y": 0,
+    "width": 1280,
+    "height": 480,
+    "anchor": 0
+   },
+   "components": [
+    {
+     "type": "BACKGROUND",
+     "dynamic": "media.cover_ambient",
+     "assetDark": "assets/stage_night.png",
+     "assetLight": "assets/stage_day.png",
+     "opacity": 100
+    }
+   ]
+  },
+  {
+   "id": "cover",
+   "label": "专辑封面（运行时取当前曲目封面，圆角裁切；无封面回退占位图）",
+   "locked": false,
+   "visible": true,
+   "topSafety": false,
+   "zIndex": 6,
+   "transform": {
+    "x": 56,
+    "y": 54,
+    "width": 296,
+    "height": 296,
+    "anchor": 0
+   },
+   "components": [
+    {
+     "type": "IMAGE",
+     "dynamic": "media.cover",
+     "cornerRadius": 28,
+     "assetDark": "assets/cover.png",
+     "assetLight": "assets/cover.png",
+     "imageFit": "stretch",
+     "opacity": 100
+    }
+   ]
+  },
+  {
+   "id": "cover_frame",
+   "label": "封面玻璃描边与投影（叠在动态封面之上）",
+   "locked": false,
+   "visible": true,
+   "topSafety": false,
+   "zIndex": 7,
+   "transform": {
+    "x": 24,
+    "y": 22,
+    "width": 360,
+    "height": 360,
+    "anchor": 0
+   },
+   "components": [
+    {
+     "type": "IMAGE",
+     "assetDark": "assets/cover_frame_dark.png",
+     "assetLight": "assets/cover_frame_light.png",
+     "imageFit": "stretch",
+     "opacity": 100
+    }
+   ]
+  },
+  {
+   "id": "title",
+   "label": "歌名",
+   "locked": false,
+   "visible": true,
+   "topSafety": false,
+   "zIndex": 10,
+   "transform": {
+    "x": 404,
+    "y": 50,
+    "width": 672,
+    "height": 54,
+    "anchor": 0
+   },
+   "components": [
+    {
+     "type": "TEXT",
+     "fontSize": 40,
+     "bold": true,
+     "align": "left",
+     "colorDark": "#FFFFFF",
+     "colorLight": "#1D1D1F",
+     "overflow": "fit",
+     "opacity": 100
+    },
+    {
+     "type": "Binding",
+     "source": "media.title"
+    }
+   ]
+  },
+  {
+   "id": "artist",
+   "label": "歌手",
+   "locked": false,
+   "visible": true,
+   "topSafety": false,
+   "zIndex": 10,
+   "transform": {
+    "x": 404,
+    "y": 108,
+    "width": 520,
+    "height": 28,
+    "anchor": 0
+   },
+   "components": [
+    {
+     "type": "TEXT",
+     "fontSize": 19,
+     "bold": true,
+     "align": "left",
+     "colorDark": "#FF375F",
+     "colorLight": "#FA2D48",
+     "overflow": "fit",
+     "opacity": 100
+    },
+    {
+     "type": "Binding",
+     "source": "media.artist"
+    }
+   ]
+  },
+  {
+   "id": "state_pill",
+   "label": "播放状态玻璃胶囊",
+   "locked": false,
+   "visible": true,
+   "topSafety": false,
+   "zIndex": 11,
+   "transform": {
+    "x": 1100,
+    "y": 44,
+    "width": 132,
+    "height": 34,
+    "anchor": 0
+   },
+   "components": [
+    {
+     "type": "BACKGROUND",
+     "colorDark": "#FFFFFF",
+     "colorLight": "#000000",
+     "opacity": 10,
+     "cornerRadius": 17,
+     "borderColorDark": "#FFFFFF",
+     "borderColorLight": "#000000",
+     "borderOpacity": 22,
+     "borderWidth": 1
+    }
+   ]
+  },
+  {
+   "id": "state",
+   "label": "播放状态文字",
+   "locked": false,
+   "visible": true,
+   "topSafety": false,
+   "zIndex": 12,
+   "transform": {
+    "x": 1100,
+    "y": 48,
+    "width": 132,
+    "height": 26,
+    "anchor": 0
+   },
+   "components": [
+    {
+     "type": "TEXT",
+     "fontSize": 13,
+     "bold": true,
+     "align": "center",
+     "colorDark": "#FFFFFF",
+     "colorLight": "#1D1D1F",
+     "overflow": "fit",
+     "opacity": 92
+    },
+    {
+     "type": "Binding",
+     "source": "media.state"
+    }
+   ]
+  },
+  {
+   "id": "lyric_prev",
+   "label": "上一句歌词",
+   "locked": false,
+   "visible": true,
+   "topSafety": false,
+   "zIndex": 10,
+   "transform": {
+    "x": 404,
+    "y": 212,
+    "width": 824,
+    "height": 30,
+    "anchor": 0
+   },
+   "components": [
+    {
+     "type": "TEXT",
+     "fontSize": 21,
+     "bold": false,
+     "align": "left",
+     "colorDark": "#FFFFFF",
+     "colorLight": "#1D1D1F",
+     "overflow": "fit",
+     "opacity": 44
+    },
+    {
+     "type": "Binding",
+     "source": "media.lyric_prev"
+    }
+   ]
+  },
+  {
+   "id": "lyric_cur",
+   "label": "当前歌词",
+   "locked": false,
+   "visible": true,
+   "topSafety": false,
+   "zIndex": 10,
+   "transform": {
+    "x": 404,
+    "y": 244,
+    "width": 824,
+    "height": 64,
+    "anchor": 0
+   },
+   "components": [
+    {
+     "type": "TEXT",
+     "fontSize": 46,
+     "bold": true,
+     "align": "left",
+     "colorDark": "#FFFFFF",
+     "colorLight": "#0B0B0F",
+     "overflow": "fit",
+     "opacity": 100
+    },
+    {
+     "type": "Binding",
+     "source": "media.lyric_current"
+    }
+   ]
+  },
+  {
+   "id": "lyric_next",
+   "label": "下一句歌词",
+   "locked": false,
+   "visible": true,
+   "topSafety": false,
+   "zIndex": 10,
+   "transform": {
+    "x": 404,
+    "y": 316,
+    "width": 824,
+    "height": 30,
+    "anchor": 0
+   },
+   "components": [
+    {
+     "type": "TEXT",
+     "fontSize": 21,
+     "bold": false,
+     "align": "left",
+     "colorDark": "#FFFFFF",
+     "colorLight": "#1D1D1F",
+     "overflow": "fit",
+     "opacity": 44
+    },
+    {
+     "type": "Binding",
+     "source": "media.lyric_next"
+    }
+   ]
+  },
+  {
+   "id": "paused_scrim",
+   "label": "暂停遮罩",
+   "locked": false,
+   "visible": true,
+   "topSafety": false,
+   "zIndex": 20,
+   "transform": {
+    "x": 0,
+    "y": 0,
+    "width": 1280,
+    "height": 424,
+    "anchor": 0
+   },
+   "components": [
+    {
+     "type": "BACKGROUND",
+     "colorDark": "#000000",
+     "colorLight": "#FFFFFF",
+     "opacity": 42
+    },
+    {
+     "type": "Visibility",
+     "condition": "lt:media.playing:1",
+     "page": -1
+    }
+   ]
+  },
+  {
+   "id": "footer_rail",
+   "label": "底部行车栏玻璃胶囊（56px 单行）",
+   "locked": false,
+   "visible": true,
+   "topSafety": true,
+   "zIndex": 10,
+   "transform": {
+    "x": 16,
+    "y": 424,
+    "width": 1248,
+    "height": 56,
+    "anchor": 0
+   },
+   "components": [
+    {
+     "type": "BACKGROUND",
+     "colorDark": "#14131C",
+     "colorLight": "#FFFFFF",
+     "opacity": 58,
+     "cornerRadius": 28,
+     "borderColorDark": "#FFFFFF",
+     "borderColorLight": "#000000",
+     "borderOpacity": 18,
+     "borderWidth": 1
+    }
+   ]
+  },
+  {
+   "id": "footer_glint",
+   "label": "胶囊顶部高光",
+   "locked": false,
+   "visible": true,
+   "topSafety": true,
+   "zIndex": 11,
+   "transform": {
+    "x": 48,
+    "y": 425,
+    "width": 1184,
+    "height": 1,
+    "anchor": 0
+   },
+   "components": [
+    {
+     "type": "BACKGROUND",
+     "colorDark": "#FFFFFF",
+     "colorLight": "#FFFFFF",
+     "opacity": 16,
+     "cornerRadius": 1
+    }
+   ]
+  },
+  {
+   "id": "speed_val",
+   "label": "车速",
+   "locked": false,
+   "visible": true,
+   "topSafety": true,
+   "zIndex": 15,
+   "transform": {
+    "x": 44,
+    "y": 428,
+    "width": 150,
+    "height": 48,
+    "anchor": 0
+   },
+   "components": [
+    {
+     "type": "TEXT",
+     "fontSize": 28,
+     "bold": true,
+     "align": "left",
+     "colorDark": "#FFFFFF",
+     "colorLight": "#1D1D1F",
+     "overflow": "fit",
+     "opacity": 100,
+     "format": "%s km/h"
+    },
+    {
+     "type": "Binding",
+     "source": "vehicle.speed"
+    }
+   ]
+  },
+  {
+   "id": "foot_div1",
+   "label": "行车栏分隔线 1",
+   "locked": false,
+   "visible": true,
+   "topSafety": true,
+   "zIndex": 12,
+   "transform": {
+    "x": 204,
+    "y": 439,
+    "width": 1,
+    "height": 26,
+    "anchor": 0
+   },
+   "components": [
+    {
+     "type": "BACKGROUND",
+     "colorDark": "#FFFFFF",
+     "colorLight": "#000000",
+     "opacity": 16
+    }
+   ]
+  },
+  {
+   "id": "gear_strip",
+   "label": "PRND 挡位条",
+   "locked": false,
+   "visible": true,
+   "topSafety": true,
+   "zIndex": 15,
+   "transform": {
+    "x": 218,
+    "y": 434,
+    "width": 112,
+    "height": 36,
+    "anchor": 0
+   },
+   "components": [
+    {
+     "type": "TEXT",
+     "fontSize": 16,
+     "bold": true,
+     "align": "center",
+     "colorDark": "#FFFFFF",
+     "colorLight": "#1D1D1F",
+     "overflow": "fit",
+     "opacity": 100,
+     "accentColor": "#FF375F"
+    },
+    {
+     "type": "Binding",
+     "source": "vehicle.gear_strip"
+    }
+   ]
+  },
+  {
+   "id": "lamp_primary",
+   "label": "当前灯光（只显示一个，按优先级取最高）",
+   "locked": false,
+   "visible": true,
+   "topSafety": true,
+   "zIndex": 15,
+   "transform": {
+    "x": 350,
+    "y": 437,
+    "width": 110,
+    "height": 30,
+    "anchor": 0
+   },
+   "components": [
+    {
+     "type": "TEXT",
+     "fontSize": 12.5,
+     "bold": true,
+     "align": "left",
+     "colorDark": "#FFFFFF",
+     "colorLight": "#1D1D1F",
+     "overflow": "fit",
+     "opacity": 86
+    },
+    {
+     "type": "Binding",
+     "source": "vehicle.lamp_primary"
+    }
+   ]
+  },
+  {
+   "id": "mode_caption",
+   "label": "驾驶模式说明文字",
+   "locked": false,
+   "visible": true,
+   "topSafety": true,
+   "zIndex": 15,
+   "transform": {
+    "x": 480,
+    "y": 445,
+    "width": 50,
+    "height": 14,
+    "anchor": 0
+   },
+   "components": [
+    {
+     "type": "TEXT",
+     "fontSize": 10,
+     "bold": true,
+     "align": "left",
+     "colorDark": "#8E8E93",
+     "colorLight": "#86868B",
+     "overflow": "fit",
+     "opacity": 100,
+     "format": "驾驶模式"
+    }
+   ]
+  },
+  {
+   "id": "mode_val",
+   "label": "驾驶模式（仅中文）",
+   "locked": false,
+   "visible": true,
+   "topSafety": true,
+   "zIndex": 15,
+   "transform": {
+    "x": 532,
+    "y": 441,
+    "width": 96,
+    "height": 22,
+    "anchor": 0
+   },
+   "components": [
+    {
+     "type": "TEXT",
+     "fontSize": 14,
+     "bold": true,
+     "align": "left",
+     "colorDark": "#FFFFFF",
+     "colorLight": "#1D1D1F",
+     "overflow": "fit",
+     "opacity": 100
+    },
+    {
+     "type": "Binding",
+     "source": "vehicle.drive_mode"
+    }
+   ]
+  },
+  {
+   "id": "elec_bar",
+   "label": "电量条（0..100%，绿）",
+   "locked": false,
+   "visible": true,
+   "topSafety": true,
+   "zIndex": 15,
+   "transform": {
+    "x": 768,
+    "y": 438,
+    "width": 124,
+    "height": 5,
+    "anchor": 0
+   },
+   "components": [
+    {
+     "type": "PROGRESS_BAR",
+     "accentColor": "#30D158",
+     "min": 0,
+     "max": 100,
+     "cornerRadius": 3,
+     "opacity": 100
+    },
+    {
+     "type": "Binding",
+     "source": "battery.soc"
+    }
+   ]
+  },
+  {
+   "id": "elec_pct",
+   "label": "电量百分比",
+   "locked": false,
+   "visible": true,
+   "topSafety": true,
+   "zIndex": 15,
+   "transform": {
+    "x": 768,
+    "y": 446,
+    "width": 54,
+    "height": 16,
+    "anchor": 0
+   },
+   "components": [
+    {
+     "type": "TEXT",
+     "fontSize": 12,
+     "bold": true,
+     "align": "left",
+     "colorDark": "#30D158",
+     "colorLight": "#248A3D",
+     "overflow": "fit",
+     "opacity": 100,
+     "format": "电 %s%%"
+    },
+    {
+     "type": "Binding",
+     "source": "battery.soc"
+    }
+   ]
+  },
+  {
+   "id": "elec_range",
+   "label": "纯电续航",
+   "locked": false,
+   "visible": true,
+   "topSafety": true,
+   "zIndex": 15,
+   "transform": {
+    "x": 820,
+    "y": 446,
+    "width": 80,
+    "height": 16,
+    "anchor": 0
+   },
+   "components": [
+    {
+     "type": "TEXT",
+     "fontSize": 12,
+     "bold": true,
+     "align": "left",
+     "colorDark": "#30D158",
+     "colorLight": "#248A3D",
+     "overflow": "fit",
+     "opacity": 100,
+     "format": "· %s km"
+    },
+    {
+     "type": "Binding",
+     "source": "battery.range"
+    }
+   ]
+  },
+  {
+   "id": "fuel_group",
+   "label": "混动燃油组",
+   "locked": false,
+   "visible": true,
+   "topSafety": true,
+   "zIndex": 14,
+   "transform": {
+    "x": 0,
+    "y": 0,
+    "width": 1280,
+    "height": 480,
+    "anchor": 0
+   },
+   "components": [
+    {
+     "type": "GROUP",
+     "opacity": 100
+    },
+    {
+     "type": "Visibility",
+     "condition": "powertrain:PHEV",
+     "page": -1
+    }
+   ]
+  },
+  {
+   "id": "fuel_vdiv",
+   "label": "油电分隔线",
+   "locked": false,
+   "visible": true,
+   "topSafety": true,
+   "zIndex": 14,
+   "transform": {
+    "x": 908,
+    "y": 440,
+    "width": 1,
+    "height": 24,
+    "anchor": 0
+   },
+   "components": [
+    {
+     "type": "BACKGROUND",
+     "colorDark": "#FFFFFF",
+     "colorLight": "#000000",
+     "opacity": 16
+    }
+   ],
+   "parentId": "fuel_group"
+  },
+  {
+   "id": "fuel_bar",
+   "label": "油量条（0..8，琥珀）",
+   "locked": false,
+   "visible": true,
+   "topSafety": true,
+   "zIndex": 15,
+   "transform": {
+    "x": 924,
+    "y": 438,
+    "width": 124,
+    "height": 5,
+    "anchor": 0
+   },
+   "components": [
+    {
+     "type": "PROGRESS_BAR",
+     "accentColor": "#FF9F0A",
+     "min": 0,
+     "max": 8,
+     "cornerRadius": 3,
+     "opacity": 100
+    },
+    {
+     "type": "Binding",
+     "source": "fuel.bars"
+    }
+   ],
+   "parentId": "fuel_group"
+  },
+  {
+   "id": "fuel_label",
+   "label": "燃油续航",
+   "locked": false,
+   "visible": true,
+   "topSafety": true,
+   "zIndex": 15,
+   "transform": {
+    "x": 924,
+    "y": 446,
+    "width": 124,
+    "height": 16,
+    "anchor": 0
+   },
+   "components": [
+    {
+     "type": "TEXT",
+     "fontSize": 12,
+     "bold": true,
+     "align": "left",
+     "colorDark": "#FF9F0A",
+     "colorLight": "#D97706",
+     "overflow": "fit",
+     "opacity": 100,
+     "format": "油 %s km"
+    },
+    {
+     "type": "Binding",
+     "source": "fuel.range"
+    }
+   ],
+   "parentId": "fuel_group"
+  },
+  {
+   "id": "foot_div2",
+   "label": "行车栏分隔线 2",
+   "locked": false,
+   "visible": true,
+   "topSafety": true,
+   "zIndex": 12,
+   "transform": {
+    "x": 1064,
+    "y": 439,
+    "width": 1,
+    "height": 26,
+    "anchor": 0
+   },
+   "components": [
+    {
+     "type": "BACKGROUND",
+     "colorDark": "#FFFFFF",
+     "colorLight": "#000000",
+     "opacity": 16
+    }
+   ]
+  },
+  {
+   "id": "clock",
+   "label": "时钟",
+   "locked": false,
+   "visible": true,
+   "topSafety": true,
+   "zIndex": 15,
+   "transform": {
+    "x": 1082,
+    "y": 429,
+    "width": 152,
+    "height": 46,
+    "anchor": 0
+   },
+   "components": [
+    {
+     "type": "TEXT",
+     "fontSize": 26,
+     "bold": true,
+     "align": "right",
+     "colorDark": "#FFFFFF",
+     "colorLight": "#1D1D1F",
+     "overflow": "fit",
+     "opacity": 100
+    },
+    {
+     "type": "Binding",
+     "source": "vehicle.clock"
+    }
+   ]
+  }
+ ]
+}

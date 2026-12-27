@@ -22,6 +22,8 @@ python3 -m zipfile -c /tmp/travel.wctheme.zip headunit_adapter/docs/theme-v2/exa
 - 祖先的隐藏、锁定、置顶及条件作用于子树。隐藏或条件失败的节点不显示。锁定只限制编辑。主题同层按 zIndex 升序绘制，等值按 nodes 数组顺序。编辑器反向选取可见项，槽位辅助线不拦截触摸。
 - 开启“车速和告警显示在普通视频上方”时，合成顺序为普通主题层 → 普通视频 → 主题置顶层 → 顶层视频。关闭时，普通视频移到主题置顶层上方。顶层视频始终最后合成。详见[视频通道协议](../../android/README.md#2-开放外部视频合成通道)。
 - 每个节点含一个主组件，可选一个 Binding 和一个 Visibility。GROUP 表示未挂绘制组件的节点。TEXT 的 format 用 %s 插入内容、%% 表示百分号。固定文字直接使用 format。precision 为 -1 时沿用信号默认格式。颜色接受 #RRGGBB 和 #AARRGGBB。字号为画布像素。imageFit 有 stretch、fit 和 crop。日夜只提供一张图时共用。
+- 节点可带 `dynamic` 标记，让该节点在运行时由媒体桥实时内容绘制，而不是烘焙进静态底图。目前支持两个取值：`media.cover`（IMAGE 组件，绘制当前曲目封面，按圆角与 imageFit 裁剪；无曲目或无封面时回退到节点自身资源）与 `media.cover_ambient`（BACKGROUND 组件，绘制由封面实时派生的模糊氛围底图，并叠加随播放漂移的柔光；无封面时回退到 `assetDark`/`assetLight`）。带 `dynamic` 的节点始终按动态层逐帧绘制，并关闭不透明裁剪对其子树的遮挡判断。未识别取值的节点按普通静态节点处理，旧版应用忽略该字段。
+- 描边可通过 `borderWidth`（0～64 画布像素，0 为不描边）、`borderColorDark`、`borderColorLight`、`borderOpacity`（0～100，默认 20）描述，沿节点圆角轮廓绘制，用于玻璃胶囊一类的细描边。省略时无描边。
 - Visibility.page 为 -1 时常驻，其他取真实页号。condition 支持空字符串、day、night、gear:D、powertrain:EV、on:trunk_open、off:trunk_open、lt:battery.soc:20、gt:vehicle.speed:80 等写法。多个条件可通过父组组合。未开放脚本执行。
 - variants 按目标 ID 指向 variants/ 下含 width、height、nodes 的完整布局。选择显式变体后检查比例。同宽高比可映射至实际输出尺寸。缺少必要信号、比例不匹配、存在越界或无常显置顶车速时保留草稿并拒绝应用。不同机型须验证显示和信号，不能仅凭解析成功判断兼容。
 

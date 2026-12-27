@@ -1,0 +1,31 @@
+{
+  "id": "music_fullscreen_stage",
+  "name": "整屏音乐 · 流动玻璃",
+  "description": "Apple Music 风格整屏音乐主题 v2.0（1280×480）：封面取当前曲目实时封面并按圆角裁切（无封面回退占位图），整屏氛围底图由同一封面实时派生（换封面即切换，播放时光晕缓慢漂移，暂停收暗静止，无曲目回退静态舞台图）；右侧歌名/歌手/三行实时歌词随播放切换；玻璃胶囊状态牌与悬浮底栏（56px）：车速、PRND、单灯、驾驶模式（中文四档）、电/油同款条、时钟；暂停遮罩 lt:media.playing:1。依赖 media.*、vehicle.drive_mode、vehicle.lamp_primary。",
+  "modelId": "F510C",
+  "width": 1280,
+  "height": 480,
+  "schemaVersion": 2,
+  "minRuntime": 2,
+  "version": "2.0.0",
+  "author": "#ccffee",
+  "requiredSignals": [
+    "media.title",
+    "media.artist",
+    "media.state",
+    "media.playing",
+    "media.lyric_prev",
+    "media.lyric_current",
+    "media.lyric_next",
+    "vehicle.speed",
+    "vehicle.gear_strip",
+    "vehicle.clock",
+    "vehicle.drive_mode",
+    "vehicle.lamp_primary",
+    "battery.soc",
+    "battery.range",
+    "fuel.bars",
+    "fuel.range"
+  ],
+  "variants": {}
+}
