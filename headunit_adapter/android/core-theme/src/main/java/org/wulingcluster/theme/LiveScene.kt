@@ -262,8 +262,8 @@ class LiveScene(val theme: ThemePackage) {
                     if (component == ClusterComponent.ASSIST_ROAD) assistRoadVisible = true
                     else navigationRoadVisible = true
                 }
-                if (component == ClusterComponent.NAV_TOP_BAR) officialTopVisible = true
-                if (component == ClusterComponent.NAV_BAY) bayVisible = true
+                if (component.isSafetyTopBarNode) officialTopVisible = true
+                if (component.isNavBayNode) bayVisible = true
                 else if (component.group == ComponentGroup.MEDIA && component != ClusterComponent.COVER)
                     timedMediaVisible = true
             }
@@ -488,13 +488,13 @@ class LiveScene(val theme: ThemePackage) {
                 dirty.set(i)
             if (advance && type.usesRoad) dirty.set(i)
             if (type.group == ComponentGroup.MEDIA) {
-                val bay = type == ClusterComponent.NAV_BAY
+                val bay = type.isNavBayNode
                 if (bay && bayChanged) dirty.set(i)
                 if ((!bay || bayMode == L31RightBayMode.MUSIC) &&
                     ((musicChanged && musicWidgetChanged(type, oldMedia, media)) ||
                         (progressDue && type != ClusterComponent.COVER))) dirty.set(i)
             }
-            if (type == ClusterComponent.DATE || type == ClusterComponent.NAV_TOP_BAR) {
+            if (type == ClusterComponent.DATE || type.isSafetyTopBarNode) {
                 if (oldDate != dateText) dirty.set(i)
                 nextBlink = min(nextBlink, nextDateCheck)
             }
@@ -509,7 +509,8 @@ class LiveScene(val theme: ThemePackage) {
                 ClusterComponent.LANE_CHANGE -> if (NavAssistDisplay.resolve(s).laneChange != 0)
                     blink(i, NavAssistDisplay.HALF_PERIOD_MS)
                 ClusterComponent.INDICATOR -> blink(i, F510sSafetyOverlayRenderer.blinkHalfPeriodMs(w.lampKey, s))
-                ClusterComponent.SAFETY_BAR, ClusterComponent.NAV_TOP_BAR -> {
+                ClusterComponent.SAFETY_BAR, ClusterComponent.NAV_TOP_BAR,
+                ClusterComponent.SAFETY_TOP_BAR_CUSTOM -> {
                     blink(i, F510sSafetyOverlayRenderer.blinkHalfPeriodMs("hdc", s))
                     blink(i, F510sSafetyOverlayRenderer.blinkHalfPeriodMs("adas_collision", s))
                 }
@@ -591,7 +592,7 @@ class LiveScene(val theme: ThemePackage) {
         if (w.carSkin?.custom == true) return w.carSkin.changed(a, b)
         // A bay mode switch is handled separately after resolving media and vehicle alerts.
         // Do not repaint hidden trip data or throttle music for an unrelated indicator.
-        if (w.component == ClusterComponent.NAV_BAY) {
+        if (w.component?.isNavBayNode == true) {
             if (a.modelId != b.modelId || a.driveModeDisplay.paletteKey != b.driveModeDisplay.paletteKey) return true
             return when (bayMode) {
                 L31RightBayMode.TRIP -> ClusterComponent.TRIP.changed(a, b)

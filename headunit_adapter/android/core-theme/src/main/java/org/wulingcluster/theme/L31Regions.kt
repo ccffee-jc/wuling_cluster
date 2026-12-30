@@ -11,7 +11,7 @@ object L31Regions {
     const val POWER = 1 shl 6
     const val ALL = TOP or LEFT or CENTER or ENERGY or ODO or BAY or POWER
 
-    internal class Bounds(val bit: Int, val left: Int, val top: Int, val right: Int, val bottom: Int)
+    class Bounds(val bit: Int, val left: Int, val top: Int, val right: Int, val bottom: Int)
 
     private const val WIDTH = L31AuroraWingLogic.CANVAS_W
     private const val HEIGHT = L31AuroraWingLogic.CANVAS_H
@@ -29,6 +29,12 @@ object L31Regions {
     internal val energy = Bounds(ENERGY, centerRight, BODY_Y, WIDTH, 230)
     internal val odometer = Bounds(ODO, centerLeft, L31AuroraWingLogic.ODO_CLIP_TOP.toInt(), centerRight, 450)
     internal val bay = Bounds(BAY, 936, 230, 1240, 450)
+    /**
+     * 可选五行歌词音乐页的展开纵向视口：宽度仍为 304，纵向扩展到 340 原生像素。
+     * 仅替换 NAV_BAY 音乐页的落点，使内容在不改变节点宽高的前提下使用原控件上下留白；
+     * 行程、胎压及其告警页继续使用 [bay] 的原坐标。
+     */
+    internal val compactMusicBay = Bounds(BAY, 936, 230, 1240, 570)
 
     /** 开始一帧。整帧还包含分区之间的静态背景、分隔线和检修页脚。 */
     fun addDamage(mask: Int, damage: DirtyRects, officialNavigation: Boolean = false) {

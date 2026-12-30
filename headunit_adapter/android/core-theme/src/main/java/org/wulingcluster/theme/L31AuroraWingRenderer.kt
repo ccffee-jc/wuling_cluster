@@ -46,6 +46,7 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
 
     @Volatile private var musicVisible = false
     private val bayLyrics = NavBayLyricCanvas()
+    private val bayFiveLyrics = NavBayFiveLineCanvas()
     @Volatile internal var navLyricsScrolling = false
         private set
     @Volatile private var lastBlinkDeadlineMs: Long? = null
@@ -127,6 +128,7 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
             musicVisible = false
             navLyricsScrolling = false
             bayLyrics.reset()
+            bayFiveLyrics.reset()
             lastBlinkDeadlineMs = null
             lastFixedDateText = null
         }
@@ -152,6 +154,9 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
         regions: Int = L31Regions.ALL,
         // 编辑器组件已持有合成器在帧起点选中的音乐，不再读取第二次媒体快照。
         frameMusic: L31MusicRenderState? = null,
+        wingStyle: OfficialWingStyle = OfficialWingStyle.DEFAULT,
+        bayArea: L31Regions.Bounds = L31Regions.bay,
+        bayBackgroundSrc: RectF? = null,
     ) {
         val panels = regions and (L31Regions.CENTER or L31Regions.BAY) != 0
         val musicState = if (panels) frameMusic ?: musicSource?.snapshotMusic() else null
@@ -185,7 +190,7 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
                 drawEnergyAreaLocked(canvas, state, bundle)
             }
             canvas.bodyRegion(regions, L31Regions.odometer, bundle) {
-                drawOdometerLocked(canvas, state, p.m5, isNavVectorMode)
+                drawOdometerLocked(canvas, state, p.m5, isNavVectorMode, wingStyle.odoShowEnergyRange)
             }
             // 仅在面板可能变化时读取媒体并计算告警优先级，其他局部帧沿用当前可见性。
             if (!panels) return
@@ -219,9 +224,10 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
                     allowNavRoadOfflineFallback = allowNavRoadOfflineFallback,
                 )
             }
-            canvas.bodyRegion(regions, L31Regions.bay, bundle) {
+            canvas.bodyRegion(regions, bayArea, bundle, bayBackgroundSrc) {
                 val navMusic = isNavVectorMode && bayMode == L31RightBayMode.MUSIC && musicState != null
-                if (!navMusic) bayLyrics.reset()
+                if (!navMusic || wingStyle.bayFiveLineLyrics) bayLyrics.reset()
+                if (!navMusic || !wingStyle.bayFiveLineLyrics) bayFiveLyrics.reset()
                 val critical = VehicleAlerts.criticalMask(state)
                 val tires = VehicleAlerts.tireWarning(state)
                 when (bayMode) {
@@ -229,13 +235,16 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
                         drawFaultDetails(canvas, state, p.m5, critical, tires)
                     } else drawTires(canvas, state, p.m5, alert = tires)
                     L31RightBayMode.TPMS -> drawTires(canvas, state, p.m5, alert = tires, critical = critical)
-                    L31RightBayMode.MUSIC -> drawMusicBayLocked(canvas, musicState, elapsedMs, frozen, bundle, navMusic)
+                    L31RightBayMode.MUSIC -> drawMusicBayLocked(
+                        canvas, musicState, elapsedMs, frozen, bundle, navMusic, wingStyle,
+                    )
                     L31RightBayMode.TRIP -> drawTripBayLocked(canvas, state, bundle)
                 }
                 if ((critical != 0L || tires) && (bayMode == L31RightBayMode.TRIP || bayMode == L31RightBayMode.MUSIC)) {
                     drawBayReminder(canvas, p.m5, critical)
                 }
-                navLyricsScrolling = navMusic && bayLyrics.isScrolling
+                navLyricsScrolling = navMusic &&
+                    (if (wingStyle.bayFiveLineLyrics) bayFiveLyrics.isScrolling else bayLyrics.isScrolling)
             }
 
             if (regions == L31Regions.ALL && stageMode == L31StageMode.S6) {
@@ -245,7 +254,8 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
     }
 
     private inline fun Canvas.bodyRegion(
-        mask: Int, area: L31Regions.Bounds, bundle: PaletteBundle, draw: () -> Unit,
+        mask: Int, area: L31Regions.Bounds, bundle: PaletteBundle,
+        backgroundSrc: RectF? = null, draw: () -> Unit,
     ) {
         if (mask and area.bit == 0) return
         val saved = save()
@@ -256,6 +266,19 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
                 // 组件只贡献自己的前景，允许其他节点从透明处透出。原生局部帧仍恢复整块底色。
                 val dial = bundle.isolatedDial
                 when {
+                    backgroundSrc != null -> {
+                        // 五行音乐页纵向上展开了视口；从该控件实际所在的屏幕区域取同位置底图，
+                        // 既保持边界无缝，也在歌曲切换/局部重绘时彻底擦除旧歌词。
+                        scratch.rectF.set(
+                            area.left.toFloat(), area.top.toFloat(),
+                            area.right.toFloat(), area.bottom.toFloat(),
+                        )
+                        scratch.srcRect.set(
+                            backgroundSrc.left.roundToInt(), backgroundSrc.top.roundToInt(),
+                            backgroundSrc.right.roundToInt(), backgroundSrc.bottom.roundToInt(),
+                        )
+                        drawBitmap(bundle.background, scratch.srcRect, scratch.rectF, scratch.bmpPaint)
+                    }
                     dial == null -> drawBitmap(bundle.background, 0f, 0f, scratch.bmpPaint)
                     area.bit == L31Regions.LEFT -> drawBitmap(dial, 0f, area.top.toFloat(), scratch.bmpPaint)
                     area.bit == L31Regions.ENERGY -> {
@@ -347,6 +370,7 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
         drawOpaqueBackground: Boolean = true,
         fixedDateText: String? = null,
         lampsOnly: Boolean = false,
+        style: OfficialWingStyle = OfficialWingStyle.DEFAULT,
     ): SafetyRenderResult {
         val topBarMode = L31AuroraWingLogic.resolveTopBarMode(state, prefs)
         val missingIcons = ArrayList<String>(4)
@@ -372,20 +396,34 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
                         canvas.drawBitmap(bundle.background, 0f, 0f, scratch.bmpPaint)
                     }
                     canvas.label(state.clockText.ifBlank { "--:--" }, 24f, 37f, 26f, t.ink, maxWidth = 92f)
-                    drawGearStripLocked(canvas, state, bundle)
-                    canvas.label(state.driveModeDisplay.label, 770f, 35f, 17f, t.ink, align = Paint.Align.CENTER)
+                    drawGearStripLocked(canvas, state, bundle, uniform = style.topBarGearUniform)
+                    if (style.topBarShowDriveMode) {
+                        if (style.topBarGearUniform) {
+                            // 与挡位同字号、同粗体、同基线；左边界仍停在原模式文字的起点（约 x=753）。
+                            canvas.label(state.driveModeDisplay.label, 753f, 39f, 31f, t.ink, true, Paint.Align.LEFT)
+                        } else {
+                            canvas.label(state.driveModeDisplay.label, 770f, 35f, 17f, t.ink, align = Paint.Align.CENTER)
+                        }
+                    }
                     if (topBarMode != L31TopBarMode.INSPECT_45) {
                         val date = fixedDateText ?: lastFixedDateText ?: run {
                             ensureDateStringsLocked()
                             cachedMonthDay
                         }
-                        setTextStyle(scratch.text, 15f, t.sub, false, Paint.Align.RIGHT)
+                        val dateLikeClock = style.topBarDateLikeClock
+                        setTextStyle(
+                            scratch.text,
+                            if (dateLikeClock) 26f else 15f,
+                            if (dateLikeClock) t.ink else t.sub,
+                            false,
+                            Paint.Align.RIGHT,
+                        )
                         val dp = L31AuroraWingLogic.resolveDatePlacement(state, topBarMode, "", "", date) {
                             scratch.text.measureText(it)
                         }
                         if (dp.text.isNotEmpty()) {
                             scratch.text.textAlign = if (dp.align == "center") Paint.Align.CENTER else Paint.Align.RIGHT
-                            canvas.drawText(dp.text, dp.x, 35f, scratch.text)
+                            canvas.drawText(dp.text, dp.x, if (dateLikeClock) 37f else 35f, scratch.text)
                         }
                     }
                     val ruleY = when (topBarMode) {
@@ -538,7 +576,9 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
         }
     }
 
-    private fun drawGearStripLocked(canvas: Canvas, state: StandardVehicleState, bundle: PaletteBundle) {
+    private fun drawGearStripLocked(
+        canvas: Canvas, state: StandardVehicleState, bundle: PaletteBundle, uniform: Boolean = false,
+    ) {
         val p = bundle.palette.m5
         val selected = GEARS.indexOfFirst { it.equals(state.gear, ignoreCase = true) }
         if (!state.gearValid || selected < 0) {
@@ -549,8 +589,13 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
             val x = 580f + i * 44f
             if (i == selected) {
                 canvas.label(GEARS[i], x, 39f, 31f, p.ink, true, Paint.Align.CENTER)
-                canvas.box(x - 10f, 46f, 20f, 2f, bundle.modeColor)
-                canvas.glow(x, 47f, 20f, 4f, bundle.modeGlow, .13f)
+                if (!uniform) {
+                    canvas.box(x - 10f, 46f, 20f, 2f, bundle.modeColor)
+                    canvas.glow(x, 47f, 20f, 4f, bundle.modeGlow, .13f)
+                }
+            } else if (uniform) {
+                // 与选中挡位同字号、同字重、同基线，只靠字体颜色区分选中态。
+                canvas.label(GEARS[i], x, 39f, 31f, p.mute, true, Paint.Align.CENTER)
             } else {
                 canvas.label(GEARS[i], x, 36f, 18f, p.mute, align = Paint.Align.CENTER)
             }
@@ -1187,7 +1232,14 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
         return tripLabel
     }
 
-    private fun drawOdometerLocked(canvas: Canvas, state: StandardVehicleState, p: M5Tokens, officialNavigation: Boolean) {
+    private fun drawOdometerLocked(
+        canvas: Canvas, state: StandardVehicleState, p: M5Tokens, officialNavigation: Boolean,
+        energyRow: Boolean = false,
+    ) {
+        if (officialNavigation && energyRow) {
+            drawOdometerEnergyRowLocked(canvas, state, p)
+            return
+        }
         val y = if (officialNavigation) L31AuroraWingLogic.NAV_ODO_BASELINE_Y else L31AuroraWingLogic.ODO_BASELINE_Y
         val labelSize = if (officialNavigation) 18f else 16f
         val numberSize = if (officialNavigation) 23f else 19f
@@ -1201,13 +1253,97 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
         canvas.label("小计", 871f - u - trip, y, labelSize, p.sub, align = Paint.Align.RIGHT)
     }
 
+    /**
+     * 可选的 520×32 单行里程条：总里程、小计、电量续航、燃油续航。
+     * 四项使用同一组标签/数值/单位字号与字重，按实测字宽均匀分配组间距。
+     * 数值来源与官方 ENERGY 组件一致：vehicle odoKm/tripKm、evRangeKm、fuelRangeKm（负值按 0）。
+     */
+    private fun drawOdometerEnergyRowLocked(canvas: Canvas, state: StandardVehicleState, p: M5Tokens) {
+        val y = L31AuroraWingLogic.NAV_ODO_BASELINE_Y
+        val left = 388f
+        val right = 892f
+        val available = right - left
+        var labelSize = 17f
+        var valueSize = 21f
+        var unitSize = 14f
+        val labelGap = 4f
+        val unitGap = 2f
+        val minGroupGap = 6f
+        val labels = arrayOf("总里程", "小计", "电量：", "燃油：")
+        val values = arrayOf(
+            odoLabel(state.odoKm.coerceAtLeast(0L)),
+            tripText(state),
+            evLabel(state.evRangeKm.coerceAtLeast(0).toLong()),
+            fuelLabel(state.fuelRangeKm.coerceAtLeast(0).toLong()),
+        )
+        fun widths(): Triple<FloatArray, FloatArray, FloatArray> {
+            val labelWidths = FloatArray(4)
+            val valueWidths = FloatArray(4)
+            val unitWidths = FloatArray(4)
+            for (i in 0..3) {
+                setTextStyle(scratch.text, labelSize, p.sub, false, Paint.Align.LEFT)
+                labelWidths[i] = scratch.text.measureText(labels[i])
+                setTextStyle(scratch.text, valueSize, p.sub, true, Paint.Align.LEFT)
+                valueWidths[i] = scratch.text.measureText(values[i])
+                setTextStyle(scratch.text, unitSize, p.sub, false, Paint.Align.LEFT)
+                unitWidths[i] = scratch.text.measureText("km")
+            }
+            return Triple(labelWidths, valueWidths, unitWidths)
+        }
+        val innerGaps = 4f * (labelGap + unitGap)
+        var (labelWidths, valueWidths, unitWidths) = widths()
+        var natural = labelWidths.sum() + valueWidths.sum() + unitWidths.sum()
+        // 极长里程/续航同时出现时，四项一起等比缩小，绝不单独改变某一项的字体。
+        if (natural + innerGaps + 3f * minGroupGap > available) {
+            val scale = ((available - innerGaps - 3f * minGroupGap) / natural).coerceIn(0.72f, 1f)
+            labelSize *= scale
+            valueSize *= scale
+            unitSize *= scale
+            val resized = widths()
+            labelWidths = resized.first
+            valueWidths = resized.second
+            unitWidths = resized.third
+            natural = labelWidths.sum() + valueWidths.sum() + unitWidths.sum()
+        }
+        val remaining = (available - natural - innerGaps).coerceAtLeast(0f)
+        val groupGap = minOf(24f, remaining / 3f)
+        val used = natural + innerGaps + groupGap * 3f
+        var x = left + (available - used) * .5f
+        for (i in 0..3) {
+            x += canvas.label(labels[i], x, y, labelSize, p.sub) + labelGap
+            x += canvas.label(values[i], x, y, valueSize, p.sub, true) + unitGap
+            x += canvas.label("km", x, y, unitSize, p.sub)
+            if (i < 3) x += groupGap
+        }
+    }
+
     private fun drawMusicBayLocked(
         canvas: Canvas, music: L31MusicRenderState?, elapsedMs: Long, frozen: Boolean, bundle: PaletteBundle,
-        navMusic: Boolean,
+        navMusic: Boolean, style: OfficialWingStyle = OfficialWingStyle.DEFAULT,
     ) {
         val p = bundle.palette.m5
         val snap = music?.snapshot ?: return
         val playing = snap.playbackState == L31MusicSnapshot.PLAYBACK_PLAYING
+        if (style.bayFiveLineLyrics) {
+            // 封面左上角保持不动，向右下放大到接近首行歌词；文字与进度条让出封面宽度。
+            drawCoverLocked(canvas, music, 936f, 263f, 100, 10f, bundle.palette)
+            drawFittedText(canvas, snap.title.ifBlank { "未知曲目" }, 1046f, 284f, 194f,
+                Paint.Align.LEFT, 22.5f, if (playing) p.ink else p.sub, true)
+            drawFittedText(canvas, snap.artist.ifBlank { "未知歌手" }, 1046f, 307f, 194f,
+                Paint.Align.LEFT, 14.5f, p.sub, false)
+            val position = snap.estimatePositionMs(elapsedMs)
+            if (snap.durationMs > 0L) {
+                // 进度条仅下移到封面底边上方约 16px（成图）；x、宽度、粗细均保持不变。
+                canvas.box(1046f, 345f, 194f, 4f, p.empty, 2f)
+                if (position > 0L) {
+                    val b = 1046f + 194f * (position.toFloat() / snap.durationMs).coerceIn(0f, 1f)
+                    canvas.shade(1046f, 345f, b, 4f, bundle.progress, 2f)
+                    canvas.glow(b, 347f, 7f, 4f, bundle.progressGlow, .24f)
+                }
+            }
+            bayFiveLyrics.draw(canvas, music, elapsedMs, frozen, p)
+            return
+        }
         drawCoverLocked(canvas, music, L31AuroraWingLogic.BAY_COVER_X, L31AuroraWingLogic.BAY_COVER_Y,
             L31AuroraWingLogic.BAY_COVER_SIZE.toInt(), L31AuroraWingLogic.BAY_COVER_RADIUS, bundle.palette)
         drawFittedText(canvas, snap.title.ifBlank { "未知曲目" }, 1020f, 281f, 156f, Paint.Align.LEFT,

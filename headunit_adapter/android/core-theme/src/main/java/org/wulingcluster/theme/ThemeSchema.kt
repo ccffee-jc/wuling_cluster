@@ -367,7 +367,7 @@ data class ThemePackage(
     internal val usesRuntimeBindings by lazy {
         widgets.any { it.binding.isRuntimeBinding || VisibilityRule(it).key.isRuntimeBinding }
     }
-    val usesNavBay by lazy { ClusterComponent.NAV_BAY in components }
+    val usesNavBay by lazy { components.any { it.isNavBayNode } }
     val usesOfficialWidgets by lazy { components.any { it.isOfficialWing || it.isOfficialRoad } }
     val usesRoadWidgets by lazy { components.any { it.usesRoad } }
     /** 包含驻车充电文字的自制组件，独立于高德桥接与官方顶栏能力。 */

@@ -47,8 +47,11 @@ internal enum class Input {
             ClusterComponent.ROAD_MESSAGES -> EXTRA.bit or MODE.bit or CARD.bit or LAMPS.bit or SPEED.bit or GEAR.bit
             ClusterComponent.NAV_LEFT_WING -> EXTRA.bit or CARD.bit or MODE.bit or SPEED.bit or POWER.bit or KW.bit
             ClusterComponent.NAV_RIGHT_WING -> MODE.bit or EXTRA.bit or CARD.bit or SOC.bit or RANGE.bit or FUEL.bit
-            ClusterComponent.NAV_BAY -> instrumentFields or TRIP.bit or ODO.bit
+            ClusterComponent.NAV_BAY, ClusterComponent.NAV_BAY_FIVE_LINE ->
+                instrumentFields or TRIP.bit or ODO.bit
             ClusterComponent.NAV_ODO -> TRIP.bit or ODO.bit or MODE.bit or CARD.bit
+            ClusterComponent.NAV_ODO_FOUR_ITEM ->
+                TRIP.bit or ODO.bit or MODE.bit or CARD.bit or RANGE.bit or FUEL.bit
             else -> forGroup(kind)
         }
 

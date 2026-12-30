@@ -56,7 +56,13 @@ enum class ClusterComponent(
     NAV_RIGHT_WING(ComponentGroup.VEHICLE, "官方右翼能源与续航", 380, 126),
     NAV_BAY(ComponentGroup.MEDIA, "官方智能副舱（音乐、行程、胎压）", 304, 220),
     NAV_ODO(ComponentGroup.INFO, "官方总里程与小计", 520, 32),
-    NAV_TOP_BAR(ComponentGroup.SAFETY, "官方三态安全顶栏", 1280, 104);
+    NAV_TOP_BAR(ComponentGroup.SAFETY, "官方三态安全顶栏", 1280, 104),
+
+    // Optional enhanced components. They are independent nodes so the official components above
+    // keep their original defaults and can coexist with (or be replaced by) these variants.
+    SAFETY_TOP_BAR_CUSTOM(ComponentGroup.SAFETY, "三态安全顶栏改", 1280, 104),
+    NAV_BAY_FIVE_LINE(ComponentGroup.MEDIA, "官方智能副舱改五行", 345, 385),
+    NAV_ODO_FOUR_ITEM(ComponentGroup.INFO, "里程四项版", 520, 32);
 
     val isMeter get() = this == NEEDLE || this == TRAIL || this == SEGMENTS
     val usesRoad get() = this == NAVIGATION || this == NAV_LANES || this == MAP_FULLBLEED || this == ASSIST_ROAD
@@ -66,9 +72,12 @@ enum class ClusterComponent(
         else -> false
     }
     internal val isOfficialWing get() = when (this) {
-        NAV_BACKDROP, NAV_LEFT_WING, NAV_RIGHT_WING, NAV_BAY, NAV_ODO, NAV_TOP_BAR -> true
+        NAV_BACKDROP, NAV_LEFT_WING, NAV_RIGHT_WING, NAV_BAY, NAV_ODO, NAV_TOP_BAR,
+        SAFETY_TOP_BAR_CUSTOM, NAV_BAY_FIVE_LINE, NAV_ODO_FOUR_ITEM -> true
         else -> false
     }
+    internal val isSafetyTopBarNode get() = this == NAV_TOP_BAR || this == SAFETY_TOP_BAR_CUSTOM
+    internal val isNavBayNode get() = this == NAV_BAY || this == NAV_BAY_FIVE_LINE
 
     /** 自绘视觉默认注册 key（布局未显式写 `visual` 时回退；旧主题包兼容）。 */
     val defaultVisualKey: String
@@ -94,13 +103,15 @@ enum class ClusterComponent(
             native && this == NAV_LEFT_WING -> 0
             native && this == NAV_RIGHT_WING -> 900
             native && this == NAV_BAY -> 936
+            native && this == NAV_BAY_FIVE_LINE -> 925
             else -> (canvasWidth - w) / 2
         }
         val y = when {
-            this == SAFETY_BAR || this == NAV_TOP_BAR -> 0
+            this == SAFETY_BAR || this == NAV_TOP_BAR || this == SAFETY_TOP_BAR_CUSTOM -> 0
             native && (this == NAV_LEFT_WING || this == NAV_RIGHT_WING || this == NAVIGATION) -> 104
-            native && this == NAV_ODO -> 418
+            native && (this == NAV_ODO || this == NAV_ODO_FOUR_ITEM) -> 418
             native && this == NAV_BAY -> 230
+            native && this == NAV_BAY_FIVE_LINE -> 65
             else -> (canvasHeight - h) / 2
         }
         return ThemeWidget(
@@ -111,7 +122,7 @@ enum class ClusterComponent(
             zIndex = when (this) {
                 NAV_BACKDROP -> 0
                 ALERTS, ROAD_MESSAGES, TAKEOVER, REAR_WARNING, LANE_DEPARTURE, LANE_CHANGE -> 100
-                SAFETY_BAR, NAV_TOP_BAR -> 40
+                SAFETY_BAR, NAV_TOP_BAR, SAFETY_TOP_BAR_CUSTOM -> 40
                 else -> 10
             },
             lampKey = if (this == INDICATOR) "brake_system" else "",
@@ -122,7 +133,7 @@ enum class ClusterComponent(
 internal val ThemeWidget.isSafetyLamp: Boolean
     get() = type == WidgetType.LAMP || component == ClusterComponent.INDICATOR ||
         component == ClusterComponent.SAFETY_BAR || component == ClusterComponent.CRUISE ||
-        component == ClusterComponent.ALERTS || component == NAV_TOP_BAR || component == TAKEOVER ||
+        component == ClusterComponent.ALERTS || component == NAV_TOP_BAR || component == SAFETY_TOP_BAR_CUSTOM || component == TAKEOVER ||
         component == REAR_WARNING || component == LANE_DEPARTURE || component == LANE_CHANGE ||
         component == ROAD_MESSAGES
 
@@ -161,9 +172,10 @@ internal fun ClusterComponent.changed(a: StandardVehicleState, b: StandardVehicl
         REAR_WARNING -> NavAssistDisplay.resolve(a).rearCollision != NavAssistDisplay.resolve(b).rearCollision
         NAV_LEFT_WING -> a.speedKmh != b.speedKmh || POWER_RAIL.changed(a, b) ||
             CRUISE.changed(a, b) || TAKEOVER.changed(a, b)
-        NAV_TOP_BAR -> SAFETY_BAR.changed(a, b) || a.driveModeDisplay != b.driveModeDisplay
-        NAV_BAY -> TRIP.changed(a, b) || TIRE_STATUS.changed(a, b) || ALERTS.changed(a, b)
+        NAV_TOP_BAR, SAFETY_TOP_BAR_CUSTOM -> SAFETY_BAR.changed(a, b) || a.driveModeDisplay != b.driveModeDisplay
+        NAV_BAY, NAV_BAY_FIVE_LINE -> TRIP.changed(a, b) || TIRE_STATUS.changed(a, b) || ALERTS.changed(a, b)
         NAV_ODO -> TRIP.changed(a, b)
+        NAV_ODO_FOUR_ITEM -> TRIP.changed(a, b) || a.evRangeKm != b.evRangeKm || a.fuelRangeKm != b.fuelRangeKm
         NAV_RIGHT_WING -> ENERGY.changed(a, b)
         CAR, MAP_FULLBLEED ->
             NavCarSignals.visibleWord(a.modelId, a.carBodyWord) != NavCarSignals.visibleWord(b.modelId, b.carBodyWord) ||

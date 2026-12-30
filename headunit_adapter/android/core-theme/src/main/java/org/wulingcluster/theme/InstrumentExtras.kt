@@ -50,7 +50,7 @@ internal class InstrumentExtras {
     private var hevLabel = ""
 
     fun lyricsScrolling(kind: ClusterComponent): Boolean = when (kind) {
-        ClusterComponent.NAV_BAY -> wings?.lyricsScrolling == true
+        ClusterComponent.NAV_BAY, ClusterComponent.NAV_BAY_FIVE_LINE -> wings?.lyricsScrolling == true
         ClusterComponent.MUSIC -> cardLyrics.isScrolling
         ClusterComponent.LYRICS -> standaloneLyrics.isScrolling
         else -> false

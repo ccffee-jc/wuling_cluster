@@ -43,7 +43,7 @@ internal class ComponentRenderer {
             if (!canvas.clipRect(0, 0, w.width, w.height)) return
             val time = live?.frameTime ?: previewTime
             val music = if (live != null) live.media else previewMedia
-            val date = if (kind == ClusterComponent.DATE || kind == ClusterComponent.NAV_TOP_BAR)
+            val date = if (kind == ClusterComponent.DATE || kind.isSafetyTopBarNode)
                 live?.dateText ?: previewDate ?: instrumentDate() else ""
             if (!kind.isOfficialRoad && !kind.isOfficialWing &&
                 (kind.group == ComponentGroup.SAFETY || kind.group == ComponentGroup.VEHICLE)) {
@@ -59,7 +59,7 @@ internal class ComponentRenderer {
                     allowOfflineFallback = live?.allowNavRoadOfflineFallback == true,
                     prefs = prefs, icons = icons, lampsOnly = lampsOnly,
                 )
-                if (kind == ClusterComponent.MUSIC || kind == ClusterComponent.LYRICS || kind == ClusterComponent.NAV_BAY)
+                if (kind == ClusterComponent.MUSIC || kind == ClusterComponent.LYRICS || kind.isNavBayNode)
                     live?.setScrolling(w.id, renderer.lyricsScrolling(kind))
             }
         } finally {
