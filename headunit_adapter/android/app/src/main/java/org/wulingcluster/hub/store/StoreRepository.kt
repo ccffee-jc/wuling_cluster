@@ -41,7 +41,8 @@ class StoreRepository private constructor(context: Context) {
     private val prefs = context.getSharedPreferences("theme_store", Context.MODE_PRIVATE)
     private val identity = StoreIdentity(context.noBackupFilesDir)
     private val downloadDir = File(context.cacheDir, "store-downloads")
-    private val current = MutableStateFlow(prefs.getString("source", "").orEmpty())
+    // 用户清除时保存的是空字符串，只有从未设置过才使用默认源。
+    private val current = MutableStateFlow(prefs.getString("source", "https://theme.ccffee.fun").orEmpty())
     val source: StateFlow<String> = current.asStateFlow()
 
     private val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
