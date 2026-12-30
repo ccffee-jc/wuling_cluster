@@ -417,7 +417,7 @@ class LiveScene(val theme: ThemePackage) {
                     rebuild = true
                 }
                 if (shown && old != null && (
-                        (old !== s && contentChanged(w, old, s)) ||
+                        (old !== s && contentChanged(w, old, s, nav, now)) ||
                             (bindings !== previousBindings && dynamicChanged(w)) ||
                             (clockPoll && w.binding.startsWith("media_")) ||
                             (index.media[i] && mediaValues !== previousMediaValues && mediaContentChanged(w))
@@ -634,8 +634,13 @@ class LiveScene(val theme: ThemePackage) {
         w: ThemeWidget,
         a: StandardVehicleState,
         b: StandardVehicleState,
+        nav: ClusterNavSnapshot,
+        now: Long,
     ): Boolean {
         if (w.modeTint && a.driveModeDisplay != b.driveModeDisplay) return true
+        if (w.binding == "soc" && (w.type == WidgetType.PROGRESS_BAR || w.isWingLeaf ||
+            w.component == ClusterComponent.SEGMENTS || w.visual == GaugeTemplates.SEGMENT_TRACK) &&
+            a.socStyleChanged(b)) return true
         if (w.isDialPower && (a.powerKw != b.powerKw || a.powerPct != b.powerPct)) return true
         if (w.visual == OfficialOdometer.TOTAL_UNIT && (a.odoKm != b.odoKm || a.vehicleFresh != b.vehicleFresh)) return true
         if (w.visual == OfficialOdometer.TRIP_CAPTION && (a.tripKm != b.tripKm || a.vehicleFresh != b.vehicleFresh)) return true
@@ -653,7 +658,11 @@ class LiveScene(val theme: ThemePackage) {
                 else -> false
             }
         }
-        if (w.component != null && !w.component.isMeter) return w.component.changed(a, b)
+        if (w.component != null && !w.component.isMeter) {
+            val parkingLayer = w.component.usesRoad && (a.parkingRadar != null || b.parkingRadar != null) &&
+                NavParkingRadar.usesLayer(w, nav, now)
+            return w.component.changed(a, b, parkingLayer)
+        }
         if (a.vehicleFresh != b.vehicleFresh && w.binding.isNotEmpty() && !w.binding.isMediaBinding &&
             !w.binding.isNavBinding && !w.binding.isRuntimeBinding) return true
         if (w.binding in InstrumentSignals.names) {

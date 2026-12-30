@@ -102,7 +102,7 @@ internal enum class Input {
             if (a.speedKmh != b.speedKmh) bits = bits or SPEED.bit
             if (a.powerPct != b.powerPct) bits = bits or POWER.bit
             if (a.powerKw != b.powerKw) bits = bits or KW.bit
-            if (a.soc != b.soc) bits = bits or SOC.bit
+            if (a.soc != b.soc || a.socStyleChanged(b)) bits = bits or SOC.bit
             if (a.evRangeKm != b.evRangeKm) bits = bits or RANGE.bit
             if (a.fuelBars != b.fuelBars || a.fuelRangeKm != b.fuelRangeKm) bits = bits or FUEL.bit
             if (a.odoKm != b.odoKm) bits = bits or ODO.bit

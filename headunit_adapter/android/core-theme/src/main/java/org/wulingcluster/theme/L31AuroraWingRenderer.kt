@@ -988,8 +988,9 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
         val b = leafPalette(state, prefs)
         val p = b.palette.m5
         val soc = state.soc
-        val low = soc in 0..20
-        val rail = if (low) b.lowBattery else b.electric
+        val low = state.lowBattery
+        val rail = b.batteryRail(state)
+        val bar = state.batteryBarPercent
         val valueColor = if (low) rail.color else p.ink
         val unitColor = if (low) rail.color else p.sub
         val saved = canvas.save()
@@ -1007,23 +1008,23 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
                     canvas.label("%", 939f + width, 154f, 23f, unitColor)
                 }
                 OfficialEnergy.EV_RANGE -> canvas.unitRight(evLabel(state.evRangeKm.toLong()), 154f, 32f, p, 18f, width = 160f)
-                OfficialEnergy.EV_RAIL -> canvas.energyBar(936f, 170f, 304f, 7f, soc / 100f, rail, p)
+                OfficialEnergy.EV_RAIL -> canvas.energyBar(936f, 170f, 304f, 7f, bar / 100f, rail, p)
                 OfficialEnergy.EV_CAPTION -> canvas.label(w.format, 936f, 201f, 16f, p.sub)
                 OfficialEnergy.EV_LABEL -> canvas.label(w.format, 1240f, 201f, 16f, p.sub, align = Paint.Align.RIGHT)
                 OfficialEnergy.BATTERY -> canvas.edge(936f, 120f, 20f, 14f, 2f, if (soc in 0..100) rail.color else p.sub, 2f)
                 OfficialEnergy.POST -> canvas.box(957f, 124f, 3f, 6f, if (soc in 0..100) rail.color else p.sub, 1f)
-                OfficialEnergy.CELL -> canvas.box(939f, 123f, soc * .14f, 8f, rail.color, 1f)
+                OfficialEnergy.CELL -> canvas.box(939f, 123f, bar * .14f, 8f, rail.color, 1f)
                 OfficialEnergy.SOC -> {
                     if (soc !in 0..100) return false
                     val width = canvas.label(SPEED_TEXT[soc], 966f, 137f, if (soc == 100) 25f else 28f, valueColor, true, maxWidth = 49f)
                     canvas.label("%", 969f + width, 136f, 15f, unitColor)
                 }
-                OfficialEnergy.RAIL -> canvas.energyBar(1032f, 126f, 112f, 6f, soc / 100f, rail, p)
+                OfficialEnergy.RAIL -> canvas.energyBar(1032f, 126f, 112f, 6f, bar / 100f, rail, p)
                 OfficialEnergy.RANGE -> canvas.unitRight(evLabel(state.evRangeKm.toLong()), 137f, 23f, p)
                 OfficialEnergy.FUEL -> canvas.label(w.format, 966f, 169f, 17f, if (FuelGauge.low(state.fuelBars)) p.red else p.sub)
                 OfficialEnergy.FUEL_RAIL -> if (FuelGauge.valid(state.fuelBars)) {
                     canvas.energyBar(1032f, 159f, 112f, 6f, FuelGauge.fraction(state.fuelBars),
-                        if (FuelGauge.low(state.fuelBars)) b.lowFuel else b.fuel, p)
+                        if (FuelGauge.low(state.fuelBars)) b.redRail else b.fuel, p)
                 }
                 OfficialEnergy.NO_FUEL -> canvas.label(w.format, 1088f, 169f, 17f, p.sub, align = Paint.Align.CENTER)
                 OfficialEnergy.FUEL_RANGE -> canvas.unitRight(fuelLabel(state.fuelRangeKm.toLong()), 170f, 23f, p)
@@ -1046,8 +1047,9 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
     private fun drawEnergyAreaLocked(canvas: Canvas, state: StandardVehicleState, bundle: PaletteBundle) {
         val p = bundle.palette.m5
         val soc = state.soc.coerceIn(0, 100)
-        val low = soc <= 20
-        val rail = if (low) bundle.lowBattery else bundle.electric
+        val low = state.lowBattery
+        val rail = bundle.batteryRail(state)
+        val bar = state.batteryBarPercent.coerceIn(0, 100)
         val c = rail.color
         val valueColor = if (low) c else p.ink
         val unitColor = if (low) c else p.sub
@@ -1056,17 +1058,17 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
             val w = canvas.label(SPEED_TEXT[soc], 936f, 156f, 48f, valueColor, true)
             canvas.label("%", 939f + w, 154f, 23f, unitColor)
             canvas.unitRight(evLabel(ev.toLong()), 154f, 32f, p, 18f, width = 160f)
-            canvas.energyBar(936f, 170f, 304f, 7f, soc / 100f, rail, p)
+            canvas.energyBar(936f, 170f, 304f, 7f, bar / 100f, rail, p)
             canvas.label("电量", 936f, 201f, 16f, p.sub)
             canvas.label("纯电续航", 1240f, 201f, 16f, p.sub, align = Paint.Align.RIGHT)
             return
         }
         canvas.edge(936f, 120f, 20f, 14f, 2f, c, 2f)
         canvas.box(957f, 124f, 3f, 6f, c, 1f)
-        canvas.box(939f, 123f, soc * .14f, 8f, c, 1f)
+        canvas.box(939f, 123f, bar * .14f, 8f, c, 1f)
         val w = canvas.label(SPEED_TEXT[soc], 966f, 137f, if (soc == 100) 25f else 28f, valueColor, true, maxWidth = 49f)
         canvas.label("%", 969f + w, 136f, 15f, unitColor)
-        canvas.energyBar(1032f, 126f, 112f, 6f, soc / 100f, rail, p)
+        canvas.energyBar(1032f, 126f, 112f, 6f, bar / 100f, rail, p)
         canvas.unitRight(evLabel(ev.toLong()), 137f, 23f, p)
 
         val fuel = state.fuelRangeKm.coerceAtLeast(0)
@@ -1078,7 +1080,7 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
         canvas.label("燃油", 966f, 169f, 17f, if (lowFuel) p.red else p.sub)
         if (FuelGauge.valid(state.fuelBars)) {
             canvas.energyBar(1032f, 159f, 112f, 6f, FuelGauge.fraction(state.fuelBars),
-                if (lowFuel) bundle.lowFuel else bundle.fuel, p)
+                if (lowFuel) bundle.redRail else bundle.fuel, p)
         } else {
             canvas.label("—", 1088f, 169f, 17f, p.sub, align = Paint.Align.CENTER)
         }
@@ -1968,7 +1970,12 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
         val electric = Rail(t.electric, t.eTip)
         val lowBattery = Rail(t.amber, t.amber)
         val fuel = Rail(t.ice, if (t.day) t.ice else t.tip)
-        val lowFuel = Rail(t.red, t.red)
+        val redRail = Rail(t.red, t.red)
+        fun batteryRail(state: StandardVehicleState) = when {
+            !state.lowBattery -> electric
+            state.modelId == "F410S" -> redRail
+            else -> lowBattery
+        }
         val energyRule = rule(t.div, .88f)
     }
 

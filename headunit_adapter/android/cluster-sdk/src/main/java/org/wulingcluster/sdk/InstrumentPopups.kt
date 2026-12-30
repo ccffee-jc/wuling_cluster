@@ -1,7 +1,7 @@
 package org.wulingcluster.sdk
 
-/** 车辆提示和辅助驾驶提示。星光取 pkt10[0x44,0x46]，云朵取 [0x32,0x60]。0 表示无提示。
- * F510C 2.05 与 F510S 1.05 表中相同编号可有不同文案，超界时不得跨车型查找。
+/** 车辆提示和辅助驾驶提示。星光、云海取 pkt10[0x44,0x46]，云朵取 [0x32,0x60]。0 表示无提示。
+ * 仅复用核对过的同文案条目。不同车型相同编号可有不同语义，超界时不得跨车型查找。
  */
 internal object InstrumentPopups {
     private val faultS = arrayOf(
@@ -153,6 +153,13 @@ internal object InstrumentPopups {
 
     fun fault(modelId: String, id: Int): String? = when (modelId) {
         "EQ100" -> if (id > 0) faultEq100.getOrNull(id) else null
+        // 云海 HV10410S V1.09 应用段 0x231AFC，20 字节一项。85 为云海新增提示。
+        "F410S" -> when (id) {
+            in 1..84 -> faultS[id]
+            85 -> "主驾车门已开启\n请注意溜车风险"
+            86, 87 -> faultS[id - 1]
+            else -> null
+        }
         "F510S" -> if (id > 0) faultS.getOrNull(id) else null
         "F510C" -> when (id) {
             11 -> "请立即检查蓄电池充电系统"
@@ -237,6 +244,25 @@ internal object InstrumentPopups {
     )
 
     fun adas(modelId: String, id: Int): String? = when (modelId) {
+        // 云海 HV10410S V1.09 应用段 0x2373A8。56 起的顺序与星光 S 不同。
+        "F410S" -> when (id) {
+            12 -> "记忆领航辅助已激活\n注意：辅助驾驶≠自动驾驶"
+            15 -> "变道已完成"
+            46 -> "智能领航辅助已激活\n注意：辅助驾驶≠自动驾驶"
+            in 1..55, 59 -> adasS[id]
+            56 -> "请抬脚"
+            57, 58 -> "正在避让"
+            60 -> "车辆已偏离车道 \n请立即接管"
+            61 -> "前方道路施工，请接管车辆"
+            62 -> "前方急弯，请接管车辆"
+            63 -> "前方分流路口，请保持注意力"
+            64 -> "前方合流路口，请保持注意力"
+            65 -> "前方即将进入急弯"
+            66 -> "前视摄像头温度高\n当前功能无法激活"
+            in 67..69 -> "请注意后侧"
+            70 -> "由于您长时间未控制车辆 \n需重新上电后才可恢复功能使用"
+            else -> null
+        }
         // EQ100 原包应用段 0x22F490，仅有 1..50 项。
         "EQ100" -> when (id) {
             8 -> "智能巡航辅助已激活"

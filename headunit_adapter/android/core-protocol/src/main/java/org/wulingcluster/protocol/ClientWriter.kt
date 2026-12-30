@@ -89,7 +89,8 @@ class TopicFilter(private val mask: Int, maxHz: Int) {
     private fun changed(a: StandardVehicleState, b: StandardVehicleState): Boolean {
         if (a.vehicleFresh != b.vehicleFresh) return true
         if (mask and (ClusterTopics.DRIVING or ClusterTopics.LAMPS) != 0 &&
-            (a.driverAssist != b.driverAssist || a.modelId != b.modelId)) return true
+            (a.driverAssist != b.driverAssist || a.modelId != b.modelId ||
+                a.parkingRadar != b.parkingRadar || a.separateSpeedLimitKmh != b.separateSpeedLimitKmh)) return true
         if (
             mask and ClusterTopics.DRIVING != 0 &&
                 (a.speedKmh != b.speedKmh ||
@@ -100,7 +101,10 @@ class TopicFilter(private val mask: Int, maxHz: Int) {
                     a.powertrainCode != b.powertrainCode ||
                     a.hybridMode != b.hybridMode || a.fuelIndicator != b.fuelIndicator ||
                     a.powerKw != b.powerKw || a.powerRaw != b.powerRaw ||
+                    a.motorSpeedRpm != b.motorSpeedRpm || a.batteryVoltageV != b.batteryVoltageV ||
+                    a.batteryCurrentA != b.batteryCurrentA ||
                     a.avgFuelRaw != b.avgFuelRaw || a.avgElectricRaw != b.avgElectricRaw ||
+                    a.combinedFuelRaw != b.combinedFuelRaw || a.chargeMinutesRemaining != b.chargeMinutesRemaining ||
                     a.energyFlowCode != b.energyFlowCode || a.cumulativeAvgFuelRaw != b.cumulativeAvgFuelRaw ||
                     a.instantFuelLPer100Km != b.instantFuelLPer100Km ||
                     a.instrumentMonth != b.instrumentMonth || a.instrumentDay != b.instrumentDay ||
@@ -122,6 +126,7 @@ class TopicFilter(private val mask: Int, maxHz: Int) {
                     a.lampWord2 != b.lampWord2 ||
                     a.carBodyWord != b.carBodyWord ||
                     a.soundWord != b.soundWord || a.soundWordHigh != b.soundWordHigh ||
+                    a.soundWordExtra != b.soundWordExtra || a.soundProcessingSkipped != b.soundProcessingSkipped ||
                     a.activeLamps != b.activeLamps ||
                     a.autoHighBeamMode != b.autoHighBeamMode ||
                     a.adasCollisionState != b.adasCollisionState ||

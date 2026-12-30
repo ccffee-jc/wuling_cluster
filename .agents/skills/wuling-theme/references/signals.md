@@ -26,11 +26,24 @@ python -B "$tool" list lamps
 
 `alert.active`、`alert.takeover` 用 1 或 0 表示是否有告警、是否正在抢占副舱。手动翻走后告警可能仍未解除。告警详情用 `media:bay.faults`，提醒用 `media:bay.reminder`，胎压页用 `media:bay.tires`，任一胎压异常用 `state:tire_warning`。`bay.currentPage` 是实际页面 `music`、`trip`、`tires` 或 `faults`，不等于方向盘的翻页计数。分层主题继续由基座判断告警优先级，见 [可编辑组件](layers.md)。
 
+## 云海和云朵的泊车雷达
+
+使用配套新版基座。雷达面板用 `state:parking_radar` 控制显隐，前、后距离用 `vehicle.radar_front_cm`、`vehicle.radar_rear_cm`，分别用 `has:` 条件控制单位。两路距离均为厘米。12 个分区只给颜色状态，不能推算每个分区的距离。
+
+分区信号为 `vehicle.radar_zone_1` 至 `vehicle.radar_zone_12`，0 灭、1 绿、2 黄、3 红。车头向上时从左向右，前排为 9、1、2、3、4、10，后排为 11、5、6、7、8、12。隐藏或无效分区留空。原生导航道路有告警、车道或目标时先画这些内容，自制图层也要为它们留位。`vehicle.rear_sound_requested` 仅表示后方音效请求，不能代替雷达读数。
+
+## 宝骏云海 F410S
+
+- `vehicle.last_50km_electric_kwh_per_100km` 为近 50 km 电耗，允许负值。混动的 `vehicle.combined_fuel_l_per_100km` 为综合油耗，单独显示。
+- 在充电中用 `vehicle.charging_power_kw` 和 `vehicle.charge_minutes_remaining`，分别显示功率和预计剩余分钟。仅接枪、已充满或数据无效时隐藏读数。电量条低电量颜色跟随 `on:soc_low`，个性化驾驶模式用 `drive:P`，陡坡缓降用 `state:hdc_green` 或 `state:hdc_red`。
+
 ## 宝骏云朵 EQ100
 
 - `model:EQ100` 匹配云朵。按纯电处理，优先展示电量、纯电续航和功率。发动机、油量、燃油续航和油耗组件请仅在混动布局且信号有效时显示。仪表时钟和门灯由云朵专用解码器提供，主题使用标准信号。
 - `state:eq100_ambient` 同时要求云朵车身信号有效、贯穿灯亮、尾门关闭。独立车模用 `params.lights.ambient`，独立图片或文字用这个可见条件。不要把贯穿灯当作示宽灯或通用警告灯。
 - 原车只有两页或三页的配置，主题仍可编辑五个逻辑页。预览中的 `p4`、`p5` 不代表仪表会上报原生页号 4 或 5。云朵的具体信号和告警需结合对应车辆配置核对。
+
+- 电机转速、电池电压和电池电流分别绑定 `vehicle.motor_speed_rpm`、`vehicle.battery_voltage_v`、`vehicle.battery_current_a`。独立限速用 `state:separate_speed_limit` 和 `vehicle.separate_speed_limit_kmh`，与道路限速、巡航设速分开。车道偏离事件用 `state:lane_departure` 读取原车第 40 号提示，独立等级保持空值。
 
 ## 能量流和巡航
 

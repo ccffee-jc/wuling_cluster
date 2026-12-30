@@ -67,7 +67,7 @@ internal class EffectPlayer {
 
     fun resolve(w: ThemeWidget, s: StandardVehicleState, now: Long): EffectFrame? {
         val effects = checkNotNull(w.effects)
-        val style = effects.matching(s)
+        val style = effects.matching(s, w)
         if (style?.hidden == true || style == null && effects.hideDefault) {
             clear()
             return null

@@ -105,6 +105,9 @@ class F510sAdapter(
 
     // 上一帧车况
     private var previousPayload: ByteArray? = null
+    private val eq100Power = InstrumentPowerFilter(4100)
+    private val f410sPower = InstrumentPowerFilter(1020)
+    private val f410sPercent = InstrumentPowerFilter(100)
     private var previousSelection: String? = null
     private val pageTracker = InstrumentPageTracker(pageCycleStore)
     private val returnGesture = ReturnToOemGesture()
@@ -1014,6 +1017,8 @@ class F510sAdapter(
                 previous != null &&
                 previousSelection == selection &&
                 old.modelId == curLink.deviceInfo.modelId &&
+                (old.modelId != "EQ100" || eq100Power.settled) &&
+                (old.modelId != "F410S" || (f410sPower.settled && f410sPercent.settled)) &&
                 (old.modelId == "EQ100" || old.curPage == curPage) &&
                 old.allowDisp == allowDisp &&
                 old.dispMode == dispMode &&
@@ -1075,7 +1080,7 @@ class F510sAdapter(
             val previousEq = old?.takeIf { it.modelId == device.modelId && it.swVersion == swVersion }
             val state = Eq100Decoder.decode(
                 p10, device, previousEq, uptimeMs, frameSequence, frameFlags,
-                allowDisp, dispMode, linkRef.get().animDone, swVersion,
+                allowDisp, dispMode, linkRef.get().animDone, swVersion, eq100Power,
             )
             val before = previousEq?.takeIf { it.eq100TwoPages == state.eq100TwoPages }?.curPage
             if (before != null) {
@@ -1094,7 +1099,6 @@ class F510sAdapter(
         val tripKm = (p10.getInt(0x18).toLong() and 0xFFFFFFFFL) / 10.0
         val speedKmh = p10.getShort(0x1C).toInt() and 0xFFFF
         val powerRaw = p10.getShort(0x20).toInt() and 0xFFFF
-        val powerKw = decodeF510sPowerKw(powerRaw)
         val evRangeKm = p10.getShort(0x26).toInt() and 0xFFFF
         val soc = (p10.get(0x2A).toInt() and 0xFF).coerceIn(0, 100)
         val fuelRangeKm = p10.getShort(0x38).toInt() and 0xFFFF
@@ -1108,7 +1112,7 @@ class F510sAdapter(
                 gearByte == 'N'.code ||
                 gearByte == 'D'.code
         val gear = if (gearValid) gearByte.toChar().toString() else "?"
-        val powerPct = (p10.get(0x3E).toInt() and 0xFF) - 100
+        val percentRaw = p10.get(0x3E).toInt() and 0xFF
         val faultPopupId = p10.get(0x44).toInt() and 0xFF
         val adasPopupId = p10.get(0x46).toInt() and 0xFF
 
@@ -1156,6 +1160,12 @@ class F510sAdapter(
         val previousVehicle = old?.takeIf {
             it.modelId == device.modelId && it.powertrainCode == powertrainCode && it.swVersion == swVersion
         }
+        val yunhai = device.modelId == "F410S"
+        // 云海行驶页的两个通道分别滤波，数字 kW 向零取整。充电页单独使用未滤波的功率字。
+        val powerKw = if (yunhai) f410sPower.sample(powerRaw and 0x7fff, previousVehicle == null) / 10
+            else decodeF510sPowerKw(powerRaw)
+        val powerPct = if (yunhai) f410sPercent.sample(percentRaw, previousVehicle == null).coerceIn(-100, 100)
+            else percentRaw - 100
         val previousPage = previousVehicle?.curPage
         val threePages = device.modelId == "F510C" && powertrainCode == 0
         val cacheKey = if (previousPage == null) {
@@ -1166,19 +1176,20 @@ class F510sAdapter(
             listener.onPageKeyEvent(previousPage, curPage, direction)
         }
 
-        val f510 = F510Tpms.supports(device.modelId)
+        val oemTpms = F510Tpms.supports(device.modelId)
         val mux = p10.get(0x4E).toInt() and 0xFF
-        val tirePageUnavailable = f510 && (mux and 4) != 0
+        val tirePageUnavailable = oemTpms && (mux and 4) != 0
         val tireKpa = IntArray(4)
         val tireTempC = IntArray(4) { StandardVehicleState.NO_TIRE_TEMPERATURE }
         for (i in 0..3) {
-            if (tirePageUnavailable || (f510 && !F510Tpms.hasReading(tireAlert[i]))) continue
+            if (tirePageUnavailable || (oemTpms && !F510Tpms.hasReading(tireAlert[i]))) continue
             val raw = p10.get(0x4A + i).toInt() and 0xFF
-            tireKpa[i] = if (f510) ((raw * 138 + 50) / 100).coerceAtMost(350) else (raw * 137 + 50) / 100
+            tireKpa[i] = if (oemTpms) ((raw * 138 + 50) / 100).coerceAtMost(350) else (raw * 137 + 50) / 100
             // 失联、无效轮位或整页无读数后，等当前轮位重新轮询，不能恢复上次温度。
             if (i == (mux and 3)) {
                 val rawTemp = p10.get(0x4F).toInt() and 0xFF
-                tireTempC[i] = (rawTemp * 65 + 50) / 100 - 40
+                val celsius = (rawTemp * 65 + 50) / 100 - 40
+                tireTempC[i] = if (device.modelId == "F410S") celsius.coerceAtMost(125) else celsius
             } else if (previousVehicle != null) {
                 tireTempC[i] = previousVehicle.tireTempC[i]
             }
@@ -1225,14 +1236,20 @@ class F510sAdapter(
                 frameSequence = frameSequence,
                 frameFlags = frameFlags,
                 powerRaw = powerRaw,
-                energyFlowRaw = if (powertrainCode == 1 && (f510 || device.modelId == "F410S"))
+                energyFlowRaw = if (powertrainCode == 1 &&
+                    (device.modelId == "F510S" || device.modelId == "F510C" || device.modelId == "F410S"))
                     p10.get(0x3D).toInt() and 0xFF else null,
                 cumulativeAvgFuelRaw = if (powertrainCode == 1 && device.modelId == "F510C")
                     p10.getShort(0x32).toInt() and 0xFFFF else null,
                 avgFuelRaw = p10.getShort(0x2C).toInt() and 0xFFFF,
                 avgElectricRaw = p10.getShort(0x2E).toInt() and 0xFFFF,
+                combinedFuelRaw = if (yunhai && powertrainCode == 1) p10.getShort(0x30).toInt() and 0xffff else null,
+                chargeMinutesRemaining = if (yunhai && assist?.chargingPage == 3)
+                    (p10.getShort(0x28).toInt() and 0xffff).takeIf { it < 60000 } else null,
                 pageStatusWord = p10.getInt(0x40).toLong() and 0xFFFF_FFFFL,
+                parkingRadar = ParkingRadarDecoder.decode(device.modelId, p10, previousVehicle?.parkingRadar),
                 soundWordHigh = p10.getInt(0x54).toLong() and 0xFFFF_FFFFL,
+                soundProcessingSkipped = if (yunhai) p10.get(0x05).toInt() and 0x40 != 0 else null,
                 instrumentMonth = month,
                 instrumentDay = day,
                 instrumentSecond = second,

@@ -3,6 +3,38 @@ package org.wulingcluster.theme
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import kotlin.math.roundToInt
+import org.wulingcluster.sdk.StandardVehicleState
+
+/** 云海低电量由独立灯位给出，不能用 SOC 百分比推断。 */
+internal val StandardVehicleState.lowBattery: Boolean
+    get() = if (modelId == "F410S") vehicleFresh != false && hasLamp("soc_low") else soc in 0..20
+
+/** 原车 1% 仍有 2% 的可见条宽，仅用于绘制，不改读数、绑定或自定义量程。 */
+internal val StandardVehicleState.batteryBarPercent: Int
+    get() = if (modelId == "F410S" && soc == 1) 2 else soc
+
+internal fun ThemeWidget.barValue(s: StandardVehicleState, raw: Float): Float =
+    if (binding == "soc" && min == 0f && max == 100f && !reverse && raw == 1f && s.soc == 1)
+        s.batteryBarPercent.toFloat() else raw
+
+internal fun StandardVehicleState.socStyleChanged(other: StandardVehicleState): Boolean =
+    (modelId == "F410S" || other.modelId == "F410S") &&
+        (modelId != other.modelId || lowBattery != other.lowBattery)
+
+/** 兼容已导出的能源卡、分段条。仅替换内置红色状态的首个条件，保留作者的比较式。 */
+internal fun ThemeWidget.isDefaultBatteryAlert(style: StateStyle): Boolean {
+    if (style.conditions.firstOrNull() != "le:battery.soc:20" ||
+        style.colorDark != "#ff626b" || style.colorLight != "#ad1936" ||
+        style.conditions.size != 1 && !(style.conditions.size == 2 && style.conditions[1] == "powertrain:EV")
+    ) return false
+    return when {
+        visual == GaugeTemplates.SEGMENT_TRACK || visual == BasicTemplates.PROGRESS_FILL -> binding == "soc"
+        colorDark != "#68d9ba" || colorLight != "#006757" -> false
+        type == WidgetType.TEXT -> binding == "soc"
+        type == WidgetType.BACKGROUND -> binding.isEmpty() && effects?.shape?.kind == EffectShape.RECT
+        else -> false
+    }
+}
 
 /**
  * F510C / F510S 原厂 FuelOil_bar 的刻度。pkt10[0x3A] 是原始值，

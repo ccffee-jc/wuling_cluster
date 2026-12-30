@@ -32,7 +32,7 @@ internal object ComponentSamples {
 
     fun supportsLamp(model: String, key: String) = when (model) {
         "EQ100" -> key in eq100Lamps
-        else -> key != "hdc" || model == "F510S"
+        else -> key != "hdc" || model == "F510S" || model == "F410S"
     }
 
     fun nav(now: Long, preview: NavigationPreview = NavigationPreview.NAVIGATION): ClusterNavSnapshot {
@@ -128,6 +128,8 @@ internal object ComponentSamples {
         val warning = scenario == 2
         val charging = scenario == 3
         val eq100 = model == "EQ100"
+        val yunhai = model == "F410S"
+        val parking = ParkingRadar.supports(model) && scenario == 0 && base.gear == "R" && base.speedKmh < 3
         val hybrid = !eq100 && base.powertrain == "PHEV"
         val lamps = (base.activeLamps + when (scenario) {
             1, ASSIST, ASSIST_WARNING -> listOf("hv_ready")
@@ -136,7 +138,7 @@ internal object ComponentSamples {
             else -> emptyList()
         }).distinct().filter { supportsLamp(model, it) }
         val collision = if ("adas_collision" in lamps) 1 else 0
-        val hdc = if (model == "F510S" && "hdc" in lamps) 1 else 0
+        val hdc = if ("hdc" in lamps) 1 else 0
         val yellowBrake = "brake_system" in lamps
         val assist = if (DriverAssistState.supports(model)) {
             // 按 DriverAssistState 的位域构造，确保车道、跟车和巡航文字来自同一组原字。
@@ -157,7 +159,7 @@ internal object ComponentSamples {
             }
             if (takeover) speed = speed or (2L shl 22)
             if (show(PreviewWarning.REAR)) speed = speed or (1L shl 3)
-            if (show(PreviewWarning.DEPARTURE)) lanes = lanes or (1L shl 28)
+            if (!eq100 && show(PreviewWarning.DEPARTURE)) lanes = lanes or (1L shl 28)
             DriverAssistState(speed, lanes, chargingPage = if (charging) 3 else 0)
         } else null
         var word1 = 0L
@@ -169,14 +171,23 @@ internal object ComponentSamples {
                 2 -> word2 = word2 or (1L shl lamp.bit)
             }
         }
-        val kw = if (charging) 0 else base.powerKw
+        val kw = if (charging || parking) 0 else base.powerKw
         return base.copy(
             vehicleFresh = true, allowDisp = true, dispMode = 2, animDone = true,
             uptimeMs = PREVIEW_TIME_MS, frameSequence = 1200L, frameFlags = 0,
-            powerRaw = ((if (eq100) 4100 else 1020) + 10 * kw).coerceIn(0, 0x7FFF),
-            avgFuelRaw = if (hybrid) 52 else null, avgElectricRaw = if (eq100) null else 143,
+            powerRaw = if (yunhai && charging) 1086 else ((if (eq100) 4100 else 1020) + 10 * kw).coerceIn(0, 0x7FFF),
+            avgFuelRaw = if (hybrid) 52 else null,
+            avgElectricRaw = when { eq100 -> null; yunhai -> 643; else -> 143 },
+            combinedFuelRaw = if (yunhai && hybrid) 47 else null,
+            chargeMinutesRemaining = if (yunhai && charging) 84 else null,
+            motorSpeedRpm = if (eq100) (if (charging || parking) 0 else 3200) else null,
+            batteryVoltageV = if (eq100) 396 else null,
+            batteryCurrentA = if (eq100) (if (charging) -17 else kw * 1000 / 396) else null,
+            separateSpeedLimitKmh = if (eq100 && cruise) 90 else null,
+            parkingRadar = if (parking) ParkingRadar(0x482DA291L, 75, 38, "R", 75, 38) else null,
             pageStatusWord = if (eq100) base.curPage.toLong().takeIf { it in 0L..2L } else base.curPage.toLong() shl 1,
-            soundWord = if (eq100) null else 0L, soundWordHigh = if (eq100) null else 0L,
+            soundWord = 0L, soundWordHigh = 0L, soundWordExtra = if (eq100) 0L else null,
+            soundProcessingSkipped = if (eq100 || yunhai) false else null,
             instrumentMonth = 12, instrumentDay = 28, instrumentSecond = 4,
             mcuVersionMajor = if (eq100) null else 1, mcuVersionMinor = if (eq100) null else 2,
             swVersion = "DEMO-" + model,
@@ -193,7 +204,7 @@ internal object ComponentSamples {
             gear = if (charging) "P" else base.gear,
             speedKmh = if (charging) 0 else base.speedKmh,
             powerKw = kw,
-            powerPct = if (charging) 0 else base.powerPct,
+            powerPct = if (charging || parking) 0 else base.powerPct,
             activeLamps = lamps, hdcState = hdc, brakeYellowActive = yellowBrake,
             lampWord1 = word1, lampWord2 = word2,
             driverAssist = assist, adasCollisionState = collision,
@@ -205,6 +216,7 @@ internal object ComponentSamples {
             adasPopupId = when {
                 warning -> 2
                 takeover -> 6
+                eq100 && show(PreviewWarning.DEPARTURE) -> 40
                 else -> 0
             },
             tireKpa = if (warning) intArrayOf(182, 238, 242, 245) else base.tireKpa,

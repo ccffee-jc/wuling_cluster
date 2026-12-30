@@ -103,7 +103,8 @@ internal class OfficialRoadComponents {
         canvas: Canvas, widget: ThemeWidget, state: StandardVehicleState, lanes: Boolean,
         palette: L31AuroraWingPalette,
     ) {
-        if (messages.prepare(state, lanes) <= ROAD_TOP) return
+        // 单独的“路面中文提示”仍只显示文案，泊车信息跟随道路的提示图层。
+        if (messages.prepare(state, lanes, allowParking = widget.visual == RoadTemplates.MESSAGES) <= ROAD_TOP) return
         val h = RoadTemplates.MESSAGE_HEIGHT.toFloat()
         canvas.fit(widget, ROAD_RIGHT - ROAD_LEFT, h) {
             translate(-NavCarPose.CX, -ROAD_TOP - h / 2f)

@@ -14,6 +14,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.wulingcluster.protocol.ClusterLinkSnapshot
+import org.wulingcluster.sdk.ParkingRadar
 import org.wulingcluster.sdk.StandardVehicleState
 import org.wulingcluster.theme.F510sSafetyOverlayRenderer as Lamps
 import org.wulingcluster.theme.InstrumentSignals
@@ -135,20 +136,25 @@ internal fun DriverAssistPanel(vehicle: StandardVehicleState, link: ClusterLinkS
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("驾驶辅助与告警", color = BizColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             val details = remember(a, vehicle.lampWord1, vehicle.lampWord2, vehicle.modelId,
-                vehicle.adasPopupId, vehicle.soundWord, vehicle.powertrainCode, vehicle.autoHighBeamMode) {
-                if (a != null) a.assistReadings() + vehicle.instrumentReadings() else null
+                vehicle.adasPopupId, vehicle.soundWord, vehicle.soundWordHigh, vehicle.soundWordExtra,
+                vehicle.soundProcessingSkipped, vehicle.powertrainCode, vehicle.autoHighBeamMode) {
+                if (a != null) InstrumentSignals.assistReadings(a, vehicle.modelId) + vehicle.instrumentReadings() else null
             }
             ReadoutGrid(details ?: emptyInstrumentReadings)
-            Text("泊车雷达仅显示仪表提示，分区距离信号尚未确认。", color = BizColors.TextSecondary, fontSize = 13.sp)
+            if (!ParkingRadar.supports(vehicle.modelId)) {
+                Text("泊车雷达仅显示仪表提示。", color = BizColors.TextSecondary, fontSize = 13.sp)
+            }
             if (a != null) {
-                val sound = vehicle.soundWord?.let { "     0x50  %08X".format(it) }.orEmpty()
                 val labels = if (vehicle.modelId == "EQ100") "标准字 A  %08X     B  %08X" else "0x60  %08X     0x64  %08X"
-                Text(labels.format(a.word60, a.word64) + sound,
+                Text(labels.format(a.word60, a.word64),
                     fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = BizColors.TextSecondary)
             }
         }
     }
 
+    if (ParkingRadar.supports(vehicle.modelId)) {
+        ParkingRadarPanel(vehicle.parkingRadar.takeIf { fresh }, fresh)
+    }
     BizCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("车模门灯信号", color = BizColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
@@ -165,6 +171,53 @@ internal fun DriverAssistPanel(vehicle: StandardVehicleState, link: ClusterLinkS
                         else -> BizColors.Accent
                     })
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ParkingRadarPanel(radar: ParkingRadar?, fresh: Boolean) {
+    val active = radar?.takeIf { it.pageRequested }
+    BizCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("泊车雷达", modifier = Modifier.weight(1f), color = BizColors.TextPrimary,
+                    fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                IndicatorPill(when {
+                    !fresh -> "等待实时车况"
+                    radar == null -> "无数据"
+                    active == null -> "未请求显示"
+                    else -> "${active.pageGear} 挡 · 已请求显示"
+                }, if (active != null) BizColors.Accent else null)
+            }
+            RadarRow("前方", active?.frontCm, active, ParkingRadar.frontIndices)
+            RadarRow("后方", active?.rearCm, active, ParkingRadar.rearIndices)
+            Text("车头朝上，从左到右显示各区灯色。距离仅分前后，横杠表示无可用读数。",
+                color = BizColors.TextSecondary, fontSize = 13.sp)
+        }
+    }
+}
+
+@Composable
+private fun RadarRow(label: String, cm: Int?, radar: ParkingRadar?, indices: List<Int>) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, color = BizColors.TextPrimary, fontSize = 15.sp)
+        Text(cm?.let { "$it cm" } ?: "—", color = BizColors.TextPrimary, fontWeight = FontWeight.SemiBold)
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        for (index in indices) {
+            val code = radar?.zone(index)
+            val color = when (code) {
+                1 -> BizColors.Ok
+                2 -> BizColors.Warn
+                3 -> BizColors.Danger
+                else -> BizColors.TextSecondary
+            }
+            Box(Modifier.weight(1f).background(color.copy(alpha = .13f), RoundedCornerShape(6.dp))
+                .padding(vertical = 5.dp), contentAlignment = Alignment.Center) {
+                Text(when (code) { 1 -> "绿"; 2 -> "黄"; 3 -> "红"; 0 -> "灭"; else -> "—" },
+                    fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = color)
             }
         }
     }

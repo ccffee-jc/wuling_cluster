@@ -59,7 +59,7 @@ internal object Eq100Decoder {
     fun decode(
         data: ByteBuffer, device: AdapterDeviceInfo, previous: StandardVehicleState?,
         uptimeMs: Long, sequence: Long, flags: Int, allow: Boolean, displayMode: Int,
-        animDone: Boolean, software: String,
+        animDone: Boolean, software: String, powerFilter: InstrumentPowerFilter = InstrumentPowerFilter(4100),
     ): StandardVehicleState {
         val car = body(data)
         val first = (data.u32(4) and (1L shl 10).inv()) or (if (car and 32 != 0) 1L shl 10 else 0L)
@@ -73,7 +73,7 @@ internal object Eq100Decoder {
         val gear = data.u8(0x22).toChar()
         val gearValid = gear in "PRND"
         val raw = data.u16(0x10)
-        val deciKw = raw - 4100
+        val deciKw = powerFilter.sample(raw, previous == null)
         val kw = ((abs(deciKw) + 5) / 10) * (if (deciKw < 0) -1 else 1)
         val mux = data.u8(0x3e)
         val unavailable = mux and 4 != 0
@@ -103,6 +103,12 @@ internal object Eq100Decoder {
         val dated = year <= 2200 && day in 1..lastDay
         val timed = dated && hour < 24 && minute < 60 && second < 60
         val clock = if (timed) hour.toString().padStart(2, '0') + ":" + minute.toString().padStart(2, '0') else "--:--"
+        val volts = data.u16(0x1c)
+        val amps = data.u16(0x1e)
+        // 全零初始化帧还没有电池读数，不能换算成 -1000 A。
+        val hasBattery = volts != 0 || amps != 0
+        val motor = data.u16(0x0e)
+        val limit = data.u32(0x68)
         return StandardVehicleState(
             modelId = device.modelId, screenWidth = device.screenWidth, screenHeight = device.screenHeight,
             uptimeMs = uptimeMs, powertrain = "EV", powertrainCode = 0, themeDark = data.u8(0x6c) and 63 == 1,
@@ -115,6 +121,15 @@ internal object Eq100Decoder {
             curPage = page, pageStatusWord = status.toLong(), allowDisp = allow, dispMode = displayMode,
             animDone = animDone, faultPopupId = data.u8(0x32), adasPopupId = data.u8(0x60),
             driverAssist = assist, vehicleFresh = true, frameSequence = sequence, frameFlags = flags,
+            parkingRadar = ParkingRadarDecoder.decode(device.modelId, data, previous?.parkingRadar),
+            motorSpeedRpm = if (data.u8(3) and 1 != 0 && motor != 0xffff)
+                (motor - 32768) / 100 * 100 else null,
+            batteryVoltageV = volts.takeIf { hasBattery && it != 0xffff },
+            batteryCurrentA = if (hasBattery && amps != 0xffff) (amps - 1000).coerceAtMost(1000) else null,
+            separateSpeedLimitKmh = if (limit and (1L shl 30) != 0L)
+                30 + ((limit ushr 26).toInt() and 15) * 10 else null,
+            soundWord = data.u32(0x48), soundWordHigh = data.u32(0x4c), soundWordExtra = data.u32(0x50),
+            soundProcessingSkipped = data.u8(3) and 0x40 != 0,
             tireKpa = kpa, tireTempC = temps, tirePageUnavailable = unavailable, tireAlert = alerts,
             lampWord1 = first, lampWord2 = lamps2, carBodyWord = car,
             activeLamps = Xg10Protocol.decodeActiveLamps(first, lamps2, assist.frontCollision, 0),

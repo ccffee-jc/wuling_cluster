@@ -25,6 +25,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.wulingcluster.hub.AssetClusterIconProvider
 import org.wulingcluster.sdk.L31SubPanelMode
+import org.wulingcluster.sdk.ParkingRadar
 import org.wulingcluster.sdk.StandardVehicleState
 import org.wulingcluster.theme.ClusterComponent
 import org.wulingcluster.theme.ComponentGroup
@@ -363,7 +364,7 @@ internal fun VehicleExamples(s: StudioState) {
         for (model in ComponentSamples.models) {
             CompactChip(model, selected = s.vehicleModel == model) {
                 s.vehicleModel = model
-                if (model != "F510S") {
+                if (model != "F510S" && model != "F410S") {
                     if (s.driving == "P") s.driving = "N"
                     s.lamps = s.lamps - "hdc"
                 }
@@ -375,7 +376,7 @@ internal fun VehicleExamples(s: StudioState) {
     }
     Bar {
         for ((mode, label) in mapOf("N" to "标准", "E" to "经济", "e" to "经济+", "S" to "运动", "P" to "个性化")) {
-            if (mode != "P" || s.vehicleModel == "F510S") {
+            if (mode != "P" || s.vehicleModel == "F510S" || s.vehicleModel == "F410S") {
                 CompactChip(label, selected = s.driving == mode) { s.driving = mode }
             }
         }
@@ -383,6 +384,14 @@ internal fun VehicleExamples(s: StudioState) {
     Bar {
         listOf("自选", "车辆巡航", "告警", "充电", "智驾", "接管与预警").forEachIndexed { i, label ->
             CompactChip(label, selected = s.scenario == i) { s.scenario = i }
+        }
+        if (ParkingRadar.supports(s.vehicleModel)) {
+            CompactChip("模拟倒车雷达", selected = false) {
+                s.scenario = 0
+                s.demoGear = "R"
+                s.speed = 0
+                s.navPreview = NavigationPreview.IDLE
+            }
         }
         CompactChip("HV 高压上电", selected = "hv" in s.lamps) {
             s.lamps = if ("hv" in s.lamps) s.lamps - "hv" else s.lamps + "hv"

@@ -10,7 +10,7 @@ object NavDriverAssist {
     private const val HALF_PERIOD_MS = 500L
 
     internal fun forVehicle(state: StandardVehicleState): DriverAssistState? =
-        if (DriverAssistState.supports(state.modelId)) state.driverAssist else null
+        if (state.vehicleFresh != false && DriverAssistState.supports(state.modelId)) state.driverAssist else null
 
     /** 真实指示灯即使处于闪烁的灭相也要保留空位，未知状态和无效设定值也不能被样例覆盖。 */
     fun canShowLocalExample(state: StandardVehicleState): Boolean {

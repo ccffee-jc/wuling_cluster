@@ -39,6 +39,7 @@ internal class ComponentRenderer {
         icons: ClusterIconProvider?, accent: Int, numeric: Float?, prefs: L31VisualPrefs,
         lampsOnly: Boolean = false,
         roadCar: Bitmap? = null,
+        colorActive: Boolean = false,
     ) {
         val kind = w.component ?: return
         val saved = canvas.save()
@@ -62,6 +63,7 @@ internal class ComponentRenderer {
                     allowSimSpeed = live?.allowNavRoadSimSpeed == true,
                     allowOfflineFallback = live?.allowNavRoadOfflineFallback == true,
                     prefs = prefs, icons = icons, lampsOnly = lampsOnly, roadCar = roadCar,
+                    colorActive = colorActive,
                 )
                 if (kind == ClusterComponent.MUSIC || kind == ClusterComponent.LYRICS || kind == ClusterComponent.NAV_BAY)
                     live?.setScrolling(w.id, renderer.lyricsScrolling(kind))

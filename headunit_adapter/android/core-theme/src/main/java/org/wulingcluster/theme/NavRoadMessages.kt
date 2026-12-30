@@ -6,16 +6,17 @@ import org.wulingcluster.sdk.StandardVehicleState
 /** 与合成器共用同一判定，原车弹窗无需满足驻车条件。 */
 object NavRoadMessages {
     /** 仅把明确要求当前接管的原车弹窗用于红色方向盘。历史未接管、轻转方向盘不在此列。 */
-    fun requiresTakeover(state: StandardVehicleState): Boolean = when (state.adasPopupId) {
+    fun requiresTakeover(state: StandardVehicleState): Boolean = state.vehicleFresh != false && when (state.adasPopupId) {
         5, 6, 14 -> DriverAssistState.supports(state.modelId)
         in 56..58, 66 -> state.modelId == "F510S"
+        in 60..62 -> state.modelId == "F410S"
         else -> false
     }
 
     internal fun chargingId(modelId: String) = if (modelId == "EQ100") 48 else 62
 
     fun chargingFallbackId(state: StandardVehicleState): Int {
-        if (state.faultPopupId > 0 || !state.gearValid || state.gear != "P" || state.speedKmh != 0 ||
+        if (state.vehicleFresh == false || state.faultPopupId > 0 || !state.gearValid || state.gear != "P" || state.speedKmh != 0 ||
             !DriverAssistState.supports(state.modelId)
         ) return 0
         // 上电时下电页编号可为 0，充电灯和插枪灯仍然有效。
@@ -56,15 +57,18 @@ internal class RoadMessageState {
         private set
 
     fun update(state: StandardVehicleState, display: NavAssistDisplay = NavAssistDisplay.resolve(state)): Boolean {
-        val id = if (state.faultPopupId > 0) state.faultPopupId else NavRoadMessages.chargingFallbackId(state)
-        if (model == state.modelId && vehicleId == id && assistId == state.adasPopupId &&
+        // 外部快照可能只置失联标志，仍保留上一帧的编号和驾驶辅助字。
+        val live = state.vehicleFresh != false
+        val id = if (!live) 0 else if (state.faultPopupId > 0) state.faultPopupId else NavRoadMessages.chargingFallbackId(state)
+        val adasId = if (live) state.adasPopupId else 0
+        if (model == state.modelId && vehicleId == id && assistId == adasId &&
             signals.takeover == display.takeover && signals.laneDeparture == display.laneDeparture &&
             signals.rearCollision == display.rearCollision && signals.memoryDriving == display.memoryDriving
         ) return false
         signals = display
         model = state.modelId
         vehicleId = id
-        assistId = state.adasPopupId
+        assistId = adasId
         val charging = NavRoadMessages.chargingId(model)
         val text = when (id) {
             0 -> null
@@ -82,14 +86,16 @@ internal class RoadMessageState {
             text == null -> RoadMessageTone.VEHICLE
             id in (charging - 1)..(charging + 1) -> RoadMessageTone.CHARGE
             id == 1 || id == 44 || (id == 5 && model != "EQ100") ||
-                ((id == 11 || id == 86) && model == "F510S") ->
+                ((id == 11 || id == 86) && model == "F510S") ||
+                ((id == 11 || id == 85 || id == 87) && model == "F410S") ->
                 RoadMessageTone.URGENT
             else -> RoadMessageTone.VEHICLE
         }
         val known = if (adas == null) 0 else assistId
         val takeoverPopup = NavRoadMessages.requiresTakeover(state)
-        val departurePopup = known == 40 || known == 66
-        val rearPopup = known == 4 || known in 41..44
+        val departurePopup = known == 40 || (model == "F510S" && known == 66) ||
+            (model == "F410S" && known == 60)
+        val rearPopup = known == 4 || known in 41..44 || (model == "F410S" && known in 67..69)
         assistTone = when {
             known in 1..4 || takeoverPopup || (departurePopup && display.laneDeparture == 1) -> RoadMessageTone.URGENT
             departurePopup || rearPopup -> RoadMessageTone.WARNING

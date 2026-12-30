@@ -20,9 +20,9 @@ internal fun partialRegion(
     if (motion) mask = mask or motionRegion
     if (musicTick && b.musicStateVersion != Long.MIN_VALUE) mask = mask or (if (navigation) BAY else CENTER)
     if (a != b) {
-        // 官方导航的两类原车提示和驻车充电提示都在道路内，清空时也要还原道路。
+        // 原车提示、驻车充电和泊车雷达都在道路内，清空时也要还原道路。
         if (a.faultPopupId != b.faultPopupId || a.adasPopupId != b.adasPopupId ||
-            a.navChargingFallbackId != b.navChargingFallbackId
+            a.navChargingFallbackId != b.navChargingFallbackId || a.navParkingRadarWord != b.navParkingRadarWord
         ) {
             if (!navigation) return ALL
             mask = mask or CENTER
@@ -36,10 +36,12 @@ internal fun partialRegion(
         val known = a.copy(
             speedKmh = b.speedKmh, powerKw = b.powerKw, powerPct = b.powerPct,
             soc = b.soc, evRangeKm = b.evRangeKm, fuelRangeKm = b.fuelRangeKm, fuelBars = b.fuelBars,
+            yunhaiBatteryLow = b.yunhaiBatteryLow,
             hybridMode = b.hybridMode, fuelIndicator = b.fuelIndicator, odoKm = b.odoKm,
             tripTenths = b.tripTenths, hevOdoKm = b.hevOdoKm, clockText = b.clockText,
             faultPopupId = b.faultPopupId, adasPopupId = b.adasPopupId,
             navChargingFallbackId = b.navChargingFallbackId, navAssistDisplay = b.navAssistDisplay,
+            navParkingRadarWord = b.navParkingRadarWord,
             lampWord1 = b.lampWord1, lampWord2 = b.lampWord2, activeLamps = b.activeLamps,
             autoHighBeamMode = b.autoHighBeamMode, hdcState = b.hdcState,
             adasCollisionState = b.adasCollisionState, brakeRedActive = b.brakeRedActive,
@@ -58,7 +60,8 @@ internal fun partialRegion(
             a.navSetSpeedStyle != b.navSetSpeedStyle
         ) mask = mask or LEFT
         if (a.powerKw != b.powerKw || a.powerPct != b.powerPct) mask = mask or POWER
-        if (a.soc != b.soc || a.evRangeKm != b.evRangeKm || a.fuelRangeKm != b.fuelRangeKm ||
+        if (a.soc != b.soc || a.yunhaiBatteryLow != b.yunhaiBatteryLow ||
+            a.evRangeKm != b.evRangeKm || a.fuelRangeKm != b.fuelRangeKm ||
             a.fuelBars != b.fuelBars || a.hybridMode != b.hybridMode || a.fuelIndicator != b.fuelIndicator
         ) mask = mask or ENERGY
         if (a.odoKm != b.odoKm || a.tripTenths != b.tripTenths || a.hevOdoKm != b.hevOdoKm)

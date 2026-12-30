@@ -91,6 +91,7 @@ internal class InstrumentExtras {
         icons: ClusterIconProvider? = null,
         lampsOnly: Boolean = false,
         roadCar: Bitmap? = null,
+        colorActive: Boolean = false,
     ) {
         if (kind.isOfficialRoad) {
             val renderer = road ?: OfficialRoadComponents().also { road = it }
@@ -251,12 +252,11 @@ internal class InstrumentExtras {
             ClusterComponent.NEEDLE, ClusterComponent.TRAIL, ClusterComponent.SEGMENTS -> {
                 val value = numeric ?: Signals.number(widget.binding, state) ?: return
                 if (!value.isFinite() || widget.max <= widget.min) return
-                val fraction = widget.fraction(value)
                 if (kind == ClusterComponent.SEGMENTS) {
-                    val color = if (widget.binding == "soc" && value <= 20f) p.red else accent
-                    segments(canvas, widget, fraction, p, color)
+                    val color = if (widget.binding == "soc" && state.lowBattery && !colorActive) p.red else accent
+                    segments(canvas, widget, widget.fraction(widget.barValue(state, value)), p, color)
                 } else {
-                    dial(canvas, widget, fraction, p, accent, kind == ClusterComponent.TRAIL)
+                    dial(canvas, widget, widget.fraction(value), p, accent, kind == ClusterComponent.TRAIL)
                 }
             }
             ClusterComponent.POWER_RAIL -> {

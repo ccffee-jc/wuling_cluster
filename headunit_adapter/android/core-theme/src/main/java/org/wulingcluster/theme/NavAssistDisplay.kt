@@ -49,7 +49,7 @@ data class NavAssistDisplay(
         private val TAKEOVER_ONLY = NavAssistDisplay(takeover = 2)
 
         fun takeoverFor(state: StandardVehicleState): Int {
-            if (!DriverAssistState.supports(state.modelId)) return 0
+            if (state.vehicleFresh == false || !DriverAssistState.supports(state.modelId)) return 0
             // 原车明确要求接管时，不能让空白或蓝色图标弱化紧急提示。原始报文保持不变。
             val raw = state.driverAssist?.takeover ?: 0
             return if (raw < 2 && NavRoadMessages.requiresTakeover(state)) 2 else raw
@@ -69,7 +69,7 @@ data class NavAssistDisplay(
             val right = if (isValidLaneLine(a.rightLineType, a.rightLineColor)) a.rightLineType else 0
             // 变道和告警都有独立信号。即使车道线不显示也不能丢弃。
             val change = if (a.laneChange in 1..2) a.laneChange else 0
-            val departure = if (a.laneDeparture in 1..2) a.laneDeparture else 0
+            val departure = if (state.modelId != "EQ100" && a.laneDeparture in 1..2) a.laneDeparture else 0
             if (gap == 0 && target == null && left == 0 && right == 0 && memory == 0 &&
                 change == 0 && departure == 0 && !a.rearCollision && request == 0
             ) return NONE

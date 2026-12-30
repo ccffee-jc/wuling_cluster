@@ -241,7 +241,7 @@ internal class InstrumentSafety {
             2 -> p.amber
             else -> p.sub
         })
-        reading(336f, 0, "仪表限速", "speed_sign", if (a.speedLimitFlash) p.amber else p.ink)
+        reading(336f, 0, "仪表限速", "speed_sign", if (InstrumentSignals.speedSignFlashes(a, s.modelId)) p.amber else p.ink)
         reading(336f, 1, "交通信号灯", "traffic_light", when (a.trafficLight) {
             1 -> p.red
             2 -> p.amber
@@ -312,10 +312,10 @@ internal class InstrumentSafety {
             val km = if (fuel) s.fuelRangeKm else s.evRangeKm
             val value = if (fuel) s.fuelBars else s.soc
             val valid = if (fuel) FuelGauge.valid(value) else value in 0..100
-            val fraction = if (fuel) FuelGauge.fraction(value) else value / 100f
+            val fraction = if (fuel) FuelGauge.fraction(value) else s.batteryBarPercent / 100f
             val color = when {
                 fuel -> if (FuelGauge.low(value)) p.red else p.ice
-                valid && value <= 20 -> p.red
+                valid && s.lowBattery -> p.red
                 else -> p.electric
             }
             if (fuel) {
@@ -326,7 +326,7 @@ internal class InstrumentSafety {
                 box(18f, top + 15f, 26f, 17f, color, 3f)
                 box(20f, top + 17f, 22f, 13f, p.body, 2f)
                 box(45f, top + 20f, 3f, 7f, color, 1f)
-                if (valid && value > 0) box(22f, top + 19f, 18f * value / 100, 9f, color, 1f)
+                if (valid && value > 0) box(22f, top + 19f, 18f * fraction, 9f, color, 1f)
             }
             val reading = if (fuel) FuelGauge.reading(value) else if (valid) "$value%" else "—"
             label(if (fuel) "油表" else "纯电", 76f, top + 24f, 16f, 42f, p.sub)

@@ -241,11 +241,13 @@
     "state:left_line": "左车道线显示",
     "state:memory_driving": "记忆领航图标显示",
     "state:parking_assist": "有泊车辅助提示",
+    "state:parking_radar": "泊车雷达 · 页面请求",
     "state:ready": "READY 就绪灯亮",
     "state:rear_collision": "后碰撞预警亮",
     "state:rear_sound": "后方音效请求",
     "state:right_line": "右车道线显示",
     "state:rolling_switch": "翻页提示位置位",
+    "state:separate_speed_limit": "云朵 · 独立限速显示",
     "state:speed_limit": "仪表限速值有效",
     "state:speed_limit_flash": "仪表限速闪烁",
     "state:takeover": "接管提醒亮",
@@ -346,11 +348,13 @@
     "state:left_line": "左车道线显示",
     "state:memory_driving": "记忆领航图标显示",
     "state:parking_assist": "有泊车辅助提示",
+    "state:parking_radar": "泊车雷达 · 页面请求",
     "state:ready": "READY 就绪灯亮",
     "state:rear_collision": "后碰撞预警亮",
     "state:rear_sound": "后方音效请求",
     "state:right_line": "右车道线显示",
     "state:rolling_switch": "翻页提示位置位",
+    "state:separate_speed_limit": "云朵 · 独立限速显示",
     "state:speed_limit": "仪表限速值有效",
     "state:speed_limit_flash": "仪表限速闪烁",
     "state:takeover": "接管提醒亮",
@@ -471,6 +475,10 @@
     "vehicle.cumulative_fuel_l_per_100km",
     "vehicle.avg_fuel_raw",
     "vehicle.avg_electric_raw",
+    "vehicle.last_50km_electric_kwh_per_100km",
+    "vehicle.combined_fuel_l_per_100km",
+    "vehicle.charging_power_kw",
+    "vehicle.charge_minutes_remaining",
     "vehicle.instrument_month",
     "vehicle.instrument_day",
     "vehicle.instrument_second",
@@ -491,6 +499,7 @@
     "vehicle.lamp_words_active",
     "vehicle.active_lamp_count",
     "vehicle.rear_sound_requested",
+    "vehicle.sound_processing_skipped",
     "vehicle.front_collision_code",
     "vehicle.rear_collision_active",
     "vehicle.speed_limit_flash",
@@ -518,6 +527,25 @@
     "vehicle.cruise_speed",
     "vehicle.following_gap",
     "vehicle.speed_limit",
+    "vehicle.motor_speed_rpm",
+    "vehicle.battery_voltage_v",
+    "vehicle.battery_current_a",
+    "vehicle.separate_speed_limit_kmh",
+    "vehicle.radar_front_cm",
+    "vehicle.radar_rear_cm",
+    "vehicle.radar_page_requested",
+    "vehicle.radar_zone_1",
+    "vehicle.radar_zone_2",
+    "vehicle.radar_zone_3",
+    "vehicle.radar_zone_4",
+    "vehicle.radar_zone_5",
+    "vehicle.radar_zone_6",
+    "vehicle.radar_zone_7",
+    "vehicle.radar_zone_8",
+    "vehicle.radar_zone_9",
+    "vehicle.radar_zone_10",
+    "vehicle.radar_zone_11",
+    "vehicle.radar_zone_12",
     "vehicle.tire_alert_code_0",
     "vehicle.tire_warning_flags_0",
     "vehicle.tire_alert_code_1",
@@ -1070,7 +1098,27 @@
     {
       "id": "vehicle.avg_electric_raw",
       "legacy": "avg_electric_raw",
-      "title": "平均电耗原值（单位待确认）"
+      "title": "平均电耗原值"
+    },
+    {
+      "id": "vehicle.last_50km_electric_kwh_per_100km",
+      "legacy": "last_50km_electric_kwh_per_100km",
+      "title": "近 50 km 平均电耗（kWh/100 km）"
+    },
+    {
+      "id": "vehicle.combined_fuel_l_per_100km",
+      "legacy": "combined_fuel_l_per_100km",
+      "title": "综合油耗（L/100 km）"
+    },
+    {
+      "id": "vehicle.charging_power_kw",
+      "legacy": "charging_power_kw",
+      "title": "充电功率（kW）"
+    },
+    {
+      "id": "vehicle.charge_minutes_remaining",
+      "legacy": "charge_minutes_remaining",
+      "title": "预计充满剩余时间（分钟）"
     },
     {
       "id": "vehicle.instrument_month",
@@ -1171,6 +1219,11 @@
       "id": "vehicle.rear_sound_requested",
       "legacy": "rear_sound_requested",
       "title": "后方音效请求位"
+    },
+    {
+      "id": "vehicle.sound_processing_skipped",
+      "legacy": "sound_processing_skipped",
+      "title": "本帧跳过音效处理"
     },
     {
       "id": "vehicle.front_collision_code",
@@ -1306,6 +1359,101 @@
       "id": "vehicle.speed_limit",
       "legacy": "speed_limit",
       "title": "仪表限速值"
+    },
+    {
+      "id": "vehicle.motor_speed_rpm",
+      "legacy": "motor_speed_rpm",
+      "title": "电机转速（rpm）"
+    },
+    {
+      "id": "vehicle.battery_voltage_v",
+      "legacy": "battery_voltage_v",
+      "title": "动力电池电压（V）"
+    },
+    {
+      "id": "vehicle.battery_current_a",
+      "legacy": "battery_current_a",
+      "title": "动力电池电流（A）"
+    },
+    {
+      "id": "vehicle.separate_speed_limit_kmh",
+      "legacy": "separate_speed_limit_kmh",
+      "title": "独立限速显示（km/h）"
+    },
+    {
+      "id": "vehicle.radar_front_cm",
+      "legacy": "radar_front_cm",
+      "title": "泊车雷达 · 前方距离（cm）"
+    },
+    {
+      "id": "vehicle.radar_rear_cm",
+      "legacy": "radar_rear_cm",
+      "title": "泊车雷达 · 后方距离（cm）"
+    },
+    {
+      "id": "vehicle.radar_page_requested",
+      "legacy": "radar_page_requested",
+      "title": "泊车雷达 · 页面请求"
+    },
+    {
+      "id": "vehicle.radar_zone_1",
+      "legacy": "radar_zone_1",
+      "title": "泊车雷达 · 1 区（0 灭 1 绿 2 黄 3 红）"
+    },
+    {
+      "id": "vehicle.radar_zone_2",
+      "legacy": "radar_zone_2",
+      "title": "泊车雷达 · 2 区（0 灭 1 绿 2 黄 3 红）"
+    },
+    {
+      "id": "vehicle.radar_zone_3",
+      "legacy": "radar_zone_3",
+      "title": "泊车雷达 · 3 区（0 灭 1 绿 2 黄 3 红）"
+    },
+    {
+      "id": "vehicle.radar_zone_4",
+      "legacy": "radar_zone_4",
+      "title": "泊车雷达 · 4 区（0 灭 1 绿 2 黄 3 红）"
+    },
+    {
+      "id": "vehicle.radar_zone_5",
+      "legacy": "radar_zone_5",
+      "title": "泊车雷达 · 5 区（0 灭 1 绿 2 黄 3 红）"
+    },
+    {
+      "id": "vehicle.radar_zone_6",
+      "legacy": "radar_zone_6",
+      "title": "泊车雷达 · 6 区（0 灭 1 绿 2 黄 3 红）"
+    },
+    {
+      "id": "vehicle.radar_zone_7",
+      "legacy": "radar_zone_7",
+      "title": "泊车雷达 · 7 区（0 灭 1 绿 2 黄 3 红）"
+    },
+    {
+      "id": "vehicle.radar_zone_8",
+      "legacy": "radar_zone_8",
+      "title": "泊车雷达 · 8 区（0 灭 1 绿 2 黄 3 红）"
+    },
+    {
+      "id": "vehicle.radar_zone_9",
+      "legacy": "radar_zone_9",
+      "title": "泊车雷达 · 9 区（0 灭 1 绿 2 黄 3 红）"
+    },
+    {
+      "id": "vehicle.radar_zone_10",
+      "legacy": "radar_zone_10",
+      "title": "泊车雷达 · 10 区（0 灭 1 绿 2 黄 3 红）"
+    },
+    {
+      "id": "vehicle.radar_zone_11",
+      "legacy": "radar_zone_11",
+      "title": "泊车雷达 · 11 区（0 灭 1 绿 2 黄 3 红）"
+    },
+    {
+      "id": "vehicle.radar_zone_12",
+      "legacy": "radar_zone_12",
+      "title": "泊车雷达 · 12 区（0 灭 1 绿 2 黄 3 红）"
     },
     {
       "id": "vehicle.tire_alert_code_0",
@@ -1466,6 +1614,11 @@
       "id": "vehicle.sound_word_high",
       "legacy": "sound_word_high",
       "title": "声音请求高字"
+    },
+    {
+      "id": "vehicle.sound_word_extra",
+      "legacy": "sound_word_extra",
+      "title": "云朵声音请求第三字"
     },
     {
       "id": "vehicle.page_status_word",

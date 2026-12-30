@@ -44,6 +44,7 @@ import org.wulingcluster.theme.LiveScene
 import org.wulingcluster.theme.NavAssistDisplay
 import org.wulingcluster.theme.NavCarSignals
 import org.wulingcluster.theme.NavDriverAssist
+import org.wulingcluster.theme.NavParkingRadar
 import org.wulingcluster.theme.NavRoadMessages
 import org.wulingcluster.theme.PriorityRegions
 import org.wulingcluster.theme.SafetyRenderResult
@@ -497,12 +498,14 @@ class ClusterCompositorEngine(
         val navChargingFallbackId: Int = 0,
         val driveLabel: String = "",
         val navCarBodyWord: Int = 0,
+        val navParkingRadarWord: Long = 0L,
         val navAssistDisplay: NavAssistDisplay = NavAssistDisplay.NONE,
         val navWorkingIndicator: Int = 0,
         val navSetSpeedStyle: Int = 0,
         val navSetSpeedKmh: Int? = null,
         val panelAlerts: Long = 0L,
         val tireReadingsUnavailable: Boolean = false,
+        val yunhaiBatteryLow: Boolean? = null,
     )
 
     internal data class SafetyTopBarKey(
@@ -2120,6 +2123,8 @@ class ClusterCompositorEngine(
             val navCarModelId = if (useNav) state.modelId else ""
             val assist = if (mode == ClusterOutputMode.FULL_THEME) navAssist(caps, state) else null
             val speedStyle = NavDriverAssist.visibleStyle(assist)
+            val roadMessages = mode == ClusterOutputMode.FULL_THEME && caps.usesRoadMessages
+            val roadAssist = if (roadMessages) NavAssistDisplay.resolve(state) else NavAssistDisplay.NONE
             return VisibleFingerprint(
                 themeId = themeId,
                 themeIdentityHash = themeIdentityHash,
@@ -2163,6 +2168,8 @@ class ClusterCompositorEngine(
                 tireAlertValues = state.tireAlert.wheelValues(),
                 panelAlerts = L31AuroraWingLogic.panelAlerts(state),
                 tireReadingsUnavailable = state.tirePageUnavailable || state.vehicleFresh == false,
+                yunhaiBatteryLow = if (state.modelId == "F410S")
+                    state.vehicleFresh != false && state.hasLamp("soc_low") else null,
                 animDone = animDone,
                 allowDisp = allowDisp,
                 screenWidth = screenWidth,
@@ -2175,12 +2182,12 @@ class ClusterCompositorEngine(
                 navTrafficLightItemsHash =
                     if (useNav) computeTrafficLightItemsHash(navSnapshot.trafficLight, nowMs) else 0,
                 navCarModelId = navCarModelId,
-                navChargingFallbackId = if (mode == ClusterOutputMode.FULL_THEME && caps.usesRoadMessages)
-                    NavRoadMessages.chargingFallbackId(state) else 0,
+                navChargingFallbackId = if (roadMessages) NavRoadMessages.chargingFallbackId(state) else 0,
                 driveLabel = if (caps.usesL31SafetyTopBar) L31AuroraWingLogic.driveLabel(state) else "",
                 navCarBodyWord = NavCarSignals.visibleWord(navCarModelId, state.carBodyWord),
-                navAssistDisplay = if (mode == ClusterOutputMode.FULL_THEME && caps.usesRoadMessages)
-                    NavAssistDisplay.resolve(state) else NavAssistDisplay.NONE,
+                navParkingRadarWord = if (roadMessages)
+                    NavParkingRadar.visibleWord(state, navSnapshot, nowMs, roadAssist) else 0L,
+                navAssistDisplay = roadAssist,
                 navWorkingIndicator = NavDriverAssist.visibleIndicator(assist),
                 navSetSpeedStyle = speedStyle,
                 navSetSpeedKmh = if (speedStyle != 0) assist?.setSpeedKmh else null,

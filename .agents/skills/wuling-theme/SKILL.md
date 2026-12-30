@@ -35,7 +35,7 @@ python -B "$tool" list conditions 跟车
 python -B "$tool" list lamps
 ```
 
-- APP v1.0.4 的 97 个固定入口共用 `list components`。含 9 个基础节点、多状态图片、1 个车速组预设、7 种图形、46 个原生仪表和 33 个官方模板。`list basic`、`list shapes`、`list instruments`、`list templates` 可分开查。完整目录含 538 个数据绑定、360 个数值源、264 个固定条件和 8 种条件表达式。
+- APP 的 97 个固定入口共用 `list components`。含 9 个基础节点、多状态图片、1 个车速组预设、7 种图形、46 个原生仪表和 33 个官方模板。`list basic`、`list shapes`、`list instruments`、`list templates` 可分开查。当前源码目录含 563 个数据绑定、384 个数值源、266 个固定条件和 8 种条件表达式。新加的宝骏信号需要配套基座，旧版应用可用范围请以对应版本的目录为准。
 - 要编辑组件内部时先读 [分层、状态与行为](references/layers.md)。用 `add 草稿 TPL_MUSIC --id song` 直接生成可编辑音乐卡片，用 `expand 草稿 节点ID` 转换已有原生仪表。用 `tree 草稿 --root song` 取得真实子 ID，再 `edit`。保持原生布局更新时用 `MUSIC`。单独做一张卡片用 `new-component`，成组复用用 `group`、`fit`、`resize`、`save-component`、`insert`。图形、状态、行为和角色色可用 `--state`、`--motion`、`--effects`、`--role` 调整。
 - `list categories` 统计当前信号目录。按 `--category` 查各类 `signals` 和 `numeric`，用 `list conditions` 查固定条件与模板。参考 [信号、条件和素材联动](references/signals.md) 区分仪表、导航、媒体与 App 状态。主题只展示 App 公开的数据，无法直接调用所有 App 功能。区分目录支持、模拟验证与实车实际提供。
 - `variant 工作目录 F410S` 复制主布局作为单独的云海变体。按实时车型切换局部内容用 `--condition model:F410S`，云朵全布局用 `variant 工作目录 EQ100`，局部用 `--condition model:EQ100`，贯穿灯用 `--condition state:eq100_ambient`。云朵按纯电设计。

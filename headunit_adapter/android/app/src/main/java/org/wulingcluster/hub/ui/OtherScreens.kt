@@ -139,8 +139,8 @@ fun DataBusScreen() {
             .padding(22.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        if (fresh && vehicle.modelId == "EQ100") {
-            Text("宝骏云朵 EQ100 仍在适配中。车况与告警请以原车仪表为准。", color = BizColors.Warn, fontSize = 14.sp)
+        if (fresh && (vehicle.modelId == "EQ100" || vehicle.modelId == "F410S")) {
+            Text("部分数据依车型配置提供，缺少读数时显示横杠。安全告警请以原车仪表为准。", color = BizColors.Warn, fontSize = 14.sp)
         }
         SignalBrowser()
         if (fresh && vehicle.hasHybridData) {
@@ -174,6 +174,23 @@ fun DataBusScreen() {
                     Text("实时车况", color = BizColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                     KeyVal("车速 / 挡位 / 模式", "${vehicle.speedKmh} km/h · ${vehicle.gear} · ${vehicle.driveModeReading()}")
                     KeyVal("实时功率 / SOC", "${vehicle.powerKw} kW (${vehicle.powerPct}%) · ${vehicle.soc}%")
+                    when (vehicle.modelId) {
+                        "EQ100" -> {
+                            KeyVal("电机转速", vehicle.motorSpeedRpm?.let { "$it rpm" } ?: "—")
+                            KeyVal("动力电池电压", vehicle.batteryVoltageV?.let { "$it V" } ?: "—")
+                            KeyVal("动力电池电流", vehicle.batteryCurrentA?.let { "$it A" } ?: "—")
+                            KeyVal("独立限速显示", vehicle.separateSpeedLimitKmh?.let { "$it km/h" } ?: "—")
+                        }
+                        "F410S" -> {
+                            KeyVal("近 50 km 平均电耗", vehicle.last50KmElectricKwhPer100Km?.let { "$it kWh/100 km" } ?: "—")
+                            if (vehicle.driverAssist?.chargingPage == 3) {
+                                KeyVal("充电功率", vehicle.chargingPowerKw?.let { "$it kW" } ?: "—")
+                                KeyVal("预计充满还需", vehicle.chargeMinutesRemaining?.let {
+                                    if (it < 60) "$it 分钟" else "${it / 60} 小时 ${it % 60} 分钟"
+                                } ?: "—")
+                            }
+                        }
+                    }
                     KeyVal("纯电 / 燃油续航", "${vehicle.evRangeKm} km / " + if (vehicle.powertrain == "PHEV") "${vehicle.fuelRangeKm} km" else "—")
                     if (vehicle.powertrain == "PHEV") KeyVal("燃油量原值", vehicle.fuelBars.toString())
                     if (vehicle.powertrain == "PHEV") {
@@ -215,6 +232,7 @@ private fun HybridEnergyPanel(vehicle: StandardVehicleState) {
             KeyVal("能量流图中的发动机", InstrumentSignals.text("energy_flow_engine", vehicle) ?: "—")
             KeyVal("瞬时油耗", vehicle.instantFuelLPer100Km?.let { fuel(it) } ?: "暂无独立读数")
             KeyVal("近 50 km 平均油耗", fuel(vehicle.last50KmFuelLPer100Km))
+            if (vehicle.modelId == "F410S") KeyVal("综合油耗", fuel(vehicle.combinedFuelLPer100Km))
             if (vehicle.modelId == "F510C") KeyVal("累计平均油耗", fuel(vehicle.cumulativeFuelLPer100Km))
         }
     }
@@ -227,8 +245,9 @@ private fun InstrumentDiagnostics(sample: StandardVehicleState) {
         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val eq100 = sample.modelId == "EQ100"
             Text(if (eq100) "云朵仪表数据" else "仪表原始数据", color = BizColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Text(if (eq100) "每秒采样一次。灯光、车模和驾驶辅助已转换为通用位序，未确认的数据留空。"
-                else "每秒采样一次。平均电耗的单位待确认，声音请求不代表实际发声。", color = BizColors.TextSecondary, fontSize = 12.sp)
+            Text("每秒采样一次。声音请求不代表实际发声。" +
+                if (eq100) "灯光、车模和驾驶辅助已转换为通用位序。" else "",
+                color = BizColors.TextSecondary, fontSize = 12.sp)
             KeyVal("车型 / 分辨率", "${sample.modelId} · ${sample.screenWidth} × ${sample.screenHeight}")
             KeyVal(if (eq100) "仪表标识 / MCU 版本" else "软件 / MCU 版本", "${signal("sw_version")} / ${signal("mcu_version")}")
             KeyVal("仪表月日 / 时分秒", "${signal("instrument_date")} / ${signal("instrument_clock")}")
@@ -237,7 +256,16 @@ private fun InstrumentDiagnostics(sample: StandardVehicleState) {
             KeyVal("投屏许可 / 显示模式码 / 动画完成", "${signal("allow_disp")} / ${sample.dispMode} / ${signal("anim_done")}")
             KeyVal("当前页 / 翻页字页号 / 翻页提示位", "${sample.curPage} / ${signal("page_status_number")} / ${signal("rolling_switch")}")
             KeyVal("翻页状态字 / 车模门灯字", "${signal("page_status_word")} / 0x${sample.carBodyWord.toString(16).uppercase().padStart(4, '0')}")
-            KeyVal("声音请求低字 / 高字", "${signal("sound_word")} / ${signal("sound_word_high")}")
+            if (eq100) {
+                KeyVal("声音请求 0x48 / 0x4C / 0x50",
+                    "${signal("sound_word")} / ${signal("sound_word_high")} / ${signal("sound_word_extra")}")
+            } else {
+                KeyVal("声音请求 0x50 / 0x54", "${signal("sound_word")} / ${signal("sound_word_high")}")
+            }
+            sample.parkingRadar?.let { radar ->
+                KeyVal("雷达前 / 后距离原值", "${radar.rawFrontCm} / ${radar.rawRearCm}")
+                KeyVal("雷达 1 到 12 区原码", (0..11).joinToString(" ") { radar.rawZone(it).toString() })
+            }
             KeyVal(if (eq100) "驾驶辅助标准字 A / B" else "驾驶辅助 0x60 / 0x64", "${signal("adas_word_60")} / ${signal("adas_word_64")}")
             KeyVal("前方目标类型 / 颜色码", "${signal("target_type")} / ${signal("target_color")}")
             KeyVal("车辆 / 驾驶辅助提示编号", "${sample.faultPopupId} / ${sample.adasPopupId}")

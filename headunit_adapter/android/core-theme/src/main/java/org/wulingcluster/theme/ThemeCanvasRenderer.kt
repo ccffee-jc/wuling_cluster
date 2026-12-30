@@ -458,6 +458,10 @@ class ThemeCanvasRenderer {
                 damage.cover(footprint(w))
             } else if (!toggled && previous != null && w.type == WidgetType.PAGE_CARD) {
                 damage.card(w, previous, state)
+            } else if (previous != null && w.type == WidgetType.PROGRESS_BAR && w.binding == "soc" &&
+                (previous.modelId == "F410S" || state.modelId == "F410S")) {
+                // 灯位与数值可独立变化，1% 还有最小条宽，纯数值差量会漏刷。
+                damage.cover(footprint(w))
             } else if (!toggled && !w.modeTint && previous != null &&
                 (w.type == WidgetType.ARC_GAUGE || w.type == WidgetType.PROGRESS_BAR)) {
                 val before = when (w.binding) {
@@ -990,7 +994,9 @@ class ThemeCanvasRenderer {
         if (w.effects?.shape != null) {
             val fill = w.paintColor(dark, l31VisualPrefs, colorActive)
             if (w.visual.startsWith(OfficialBay.SHAPE) && OfficialBay.drawShape(canvas, w, dst, fill)) return
-            shapes.draw(canvas, w, dst, dark, accent(w, state, colorActive = colorActive), numeric(w, state), fill)
+            val value = numeric(w, state)
+            val bar = if (w.effects.shape.kind == EffectShape.SEGMENTS && value != null) w.barValue(state, value) else value
+            shapes.draw(canvas, w, dst, dark, accent(w, state, colorActive = colorActive), bar, fill)
             return
         }
         if (w.wallpaper != null) {
@@ -1011,7 +1017,7 @@ class ThemeCanvasRenderer {
                 drawCarSkin(canvas, theme, w, dst, state)
             } else components.draw(
                 canvas, w, state, live, iconProvider, accent(w, state, colorActive = colorActive), numeric(w, state), l31VisualPrefs,
-                lampsOnly = lampsOnly,
+                lampsOnly = lampsOnly, colorActive = colorActive,
                 roadCar = if (w.visual == RoadLayer.EGO.visual && asset.isNotBlank()) loadThemeBitmap(theme, asset) else null,
             )
             WidgetType.BACKGROUND -> {
@@ -1130,13 +1136,13 @@ class ThemeCanvasRenderer {
             }
 
             WidgetType.PROGRESS_BAR -> {
-                val pct = w.fraction(numeric(w, state) ?: return)
+                val pct = w.fraction(w.barValue(state, numeric(w, state) ?: return))
                 val r = min(w.cornerRadius, dst.height() / 2f)
                 if (w.visual != BasicTemplates.PROGRESS_FILL) {
                     fillPaint.color = if (dark) 0xFF1E293B.toInt() else 0xFFCBD5E1.toInt()
                     canvas.drawRoundRect(dst, r, r, fillPaint)
                 }
-                fillPaint.color = if (!colorActive && w.binding == "soc" && state.soc <= 20) 0xFFEF4444.toInt()
+                fillPaint.color = if (!colorActive && w.binding == "soc" && state.lowBattery) 0xFFEF4444.toInt()
                 else accent(w, state, 0xFF18A979.toInt(), colorActive)
                 val bar = RectF(dst.left, dst.top, dst.left + dst.width() * pct, dst.bottom)
                 canvas.drawRoundRect(bar, r, r, fillPaint)
@@ -1921,7 +1927,7 @@ class ThemeCanvasRenderer {
                         pts[i].first + 74f, pts[i].second + 28f)
                     textPaint.color = when {
                         !warn -> fg
-                        state.modelId == "F510S" -> F510sSafetyOverlayRenderer.COLOR_SEMANTIC_AMBER
+                        state.modelId == "F510S" || state.modelId == "F410S" -> F510sSafetyOverlayRenderer.COLOR_SEMANTIC_AMBER
                         else -> 0xFFEF4444.toInt()
                     }
                     textPaint.textSize = 26f

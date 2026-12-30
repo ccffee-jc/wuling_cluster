@@ -101,13 +101,15 @@ data class WidgetEffects(
     internal val rules by lazy { predicates.values.toList() }
     private val branches by lazy { states.map { style -> style.conditions.map(predicates::getValue) } }
 
-    internal fun matching(s: StandardVehicleState): StateStyle? {
+    internal fun matching(s: StandardVehicleState, widget: ThemeWidget? = null): StateStyle? {
         val tests = branches
         for (i in tests.indices) {
             val items = tests[i]
             var match = true
             for (j in items.indices) {
-                if (!items[j].matches(s)) {
+                val matches = if (j == 0 && s.modelId == "F410S" && widget?.isDefaultBatteryAlert(states[i]) == true)
+                    s.lowBattery else items[j].matches(s)
+                if (!matches) {
                     match = false
                     break
                 }

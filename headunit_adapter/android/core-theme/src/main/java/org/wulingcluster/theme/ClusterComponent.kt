@@ -142,7 +142,9 @@ internal fun instrumentDate(): String {
     return "%02d/%02d".format(java.util.Locale.ROOT, today.monthValue, today.dayOfMonth)
 }
 
-internal fun ClusterComponent.changed(a: StandardVehicleState, b: StandardVehicleState): Boolean {
+internal fun ClusterComponent.changed(
+    a: StandardVehicleState, b: StandardVehicleState, parkingLayer: Boolean = true,
+): Boolean {
     if (a.modelId != b.modelId) return true
     if ((group == ComponentGroup.NAV || isOfficialRoad || isOfficialWing) &&
         a.driveModeDisplay.paletteKey != b.driveModeDisplay.paletteKey) return true
@@ -151,7 +153,8 @@ internal fun ClusterComponent.changed(a: StandardVehicleState, b: StandardVehicl
             (usesRoad && CAR.changed(a, b)) || a.faultPopupId != b.faultPopupId ||
                 a.adasPopupId != b.adasPopupId || NavAssistDisplay.resolve(a) != NavAssistDisplay.resolve(b) ||
                 NavRoadMessages.chargingFallbackId(a) != NavRoadMessages.chargingFallbackId(b) ||
-                (usesRoad && (a.speedKmh != b.speedKmh || a.gear != b.gear || a.gearValid != b.gearValid))
+                (usesRoad && (a.speedKmh != b.speedKmh || a.gear != b.gear || a.gearValid != b.gearValid ||
+                    parkingLayer && NavParkingRadar.changed(a, b)))
         FRONT_TARGET -> {
             val prev = NavAssistDisplay.resolve(a)
             val next = NavAssistDisplay.resolve(b)
@@ -183,7 +186,7 @@ internal fun ClusterComponent.changed(a: StandardVehicleState, b: StandardVehicl
             a.hybridMode != b.hybridMode || a.driveStatusText() != b.driveStatusText()
         ENERGY, RANGE -> a.evRangeKm != b.evRangeKm || a.fuelRangeKm != b.fuelRangeKm ||
             a.soc != b.soc || a.fuelBars != b.fuelBars || a.fuelIndicator != b.fuelIndicator ||
-            a.powertrain != b.powertrain || a.hybridMode != b.hybridMode
+            a.powertrain != b.powertrain || a.hybridMode != b.hybridMode || this == ENERGY && a.socStyleChanged(b)
         CHARGING -> a.driverAssist?.chargingPage != b.driverAssist?.chargingPage ||
             a.lampStripChanged(b) || a.soc != b.soc
         TRIP -> a.odoKm != b.odoKm || a.hevOdoKm != b.hevOdoKm || a.tripKm != b.tripKm ||

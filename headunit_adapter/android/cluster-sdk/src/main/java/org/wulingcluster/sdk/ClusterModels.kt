@@ -100,9 +100,9 @@ data class LayerSpec(
     }
 }
 
-/** F510S / F510C 原厂胎压页按单轮状态显示，其他车型未确认此约定。 */
+/** F510S、F510C、F410S 共用单轮状态码和压力换算。云朵单独解码。 */
 object F510Tpms {
-    fun supports(modelId: String) = modelId == "F510S" || modelId == "F510C"
+    fun supports(modelId: String) = modelId == "F510S" || modelId == "F510C" || modelId == "F410S"
     fun isAlert(code: Int) = code == 1 || code == 4
     fun hasReading(code: Int) = code == 0 || isAlert(code)
 }
@@ -151,25 +151,34 @@ data class StandardVehicleState(
     val carBodyWord: Int = 0, // 归一化的原厂车模门灯状态。星光 0x10..11，云朵 0x2C..2E，与告警灯字独立
     val driverAssist: DriverAssistState? = null, // 无有效帧、旧版数据或不支持的车型时为空
     val powertrainCode: Int? = null, // pkt10[1]，仅 1 有混动模式图标
-    val soundWord: Long? = null, // pkt10[0x50..0x53] 的声音请求，不代表实际发声或障碍距离
+    val soundWord: Long? = null, // 首个声音请求字，云朵 0x48，其他车型 0x50
     val vehicleFresh: Boolean? = null, // null 表示旧快照或模拟数据，false 表示已失联
     val frameSequence: Long? = null, // 帧头累计变化计数，按 u32 回绕
     val frameFlags: Int? = null, // 帧头标志
     val powerRaw: Int? = null, // 原始功率字，星光 0x20，云朵 0x10
     val avgFuelRaw: Int? = null, // pkt10[0x2C]，近 50 km 平均油耗，保留原始无效码
-    val avgElectricRaw: Int? = null, // pkt10[0x2E]，未确认单位与无效码
+    val avgElectricRaw: Int? = null, // pkt10[0x2E]，目前仅云海确认电耗换算
     val pageStatusWord: Long? = null, // 星光 0x40..43 仅诊断。云朵 0x36 低三位才是真实页码
-    val soundWordHigh: Long? = null, // pkt10[0x54..0x57]，未验证各位含义
+    val soundWordHigh: Long? = null, // 第二个声音请求字，云朵 0x4C，其他车型 0x54
     val instrumentMonth: Int? = null, // 星光 pkt11[0x06]，云朵日期和时间来自 pkt10[0x25..2B]
     val instrumentDay: Int? = null, // pkt11[0x07]
     val instrumentSecond: Int? = null, // pkt11[0x0A]
     val mcuVersionMinor: Int? = null, // pkt11[0x0C]
     val mcuVersionMajor: Int? = null, // pkt11[0x0D]
-    val tirePageUnavailable: Boolean = false, // F510S/C pkt10[0x4E] bit 2，整页不显示数值
+    val tirePageUnavailable: Boolean = false, // 星光和云海 pkt10[0x4E] bit 2，云朵 [0x3E] bit 2，整页不显示数值
     val energyFlowRaw: Int? = null, // pkt10[0x3D]，仅原厂 PHEV 能量流页
     val cumulativeAvgFuelRaw: Int? = null, // 仅 F510C pkt10[0x32]
     // 仅允许明确标注单位的独立读数。已核实的 XG10 车况帧没有已知瞬时油耗来源。
     val reportedInstantFuelLPer100Km: Double? = null,
+    val parkingRadar: ParkingRadar? = null,
+    val motorSpeedRpm: Int? = null,
+    val batteryVoltageV: Int? = null,
+    val batteryCurrentA: Int? = null,
+    val separateSpeedLimitKmh: Int? = null, // 云朵 ADAS_SpdLimit，独立于道路标志和 ACC
+    val soundWordExtra: Long? = null, // 云朵第三个声音请求字 0x50
+    val combinedFuelRaw: Int? = null, // 云海混动 pkt10[0x30]，与近 50 km 油耗分开
+    val chargeMinutesRemaining: Int? = null, // 云海充电中 pkt10[0x28]
+    val soundProcessingSkipped: Boolean? = null, // 原厂跳过本帧音效处理，声音字仍保留供诊断
 ) {
     val hasHybridData: Boolean
         get() = vehicleFresh != false && powertrain == "PHEV" && powertrainCode == 1 &&
@@ -190,6 +199,16 @@ data class StandardVehicleState(
         raw?.takeIf { hasHybridData && it in 0..0xFFFE }?.div(10.0)
 
     val last50KmFuelLPer100Km: Double? get() = fuelAverage(avgFuelRaw)
+    val combinedFuelLPer100Km: Double?
+        get() = if (modelId == "F410S") fuelAverage(combinedFuelRaw) else null
+    val last50KmElectricKwhPer100Km: Double?
+        get() = avgElectricRaw?.takeIf { modelId == "F410S" && vehicleFresh != false && it in 0..0xfffe }
+            ?.let { (it.coerceAtMost(1023) - 500) / 10.0 }
+    private val yunhaiCharging: Boolean
+        get() = modelId == "F410S" && vehicleFresh != false && driverAssist?.chargingPage == 3
+    val chargingPowerKw: Double?
+        get() = powerRaw?.takeIf { yunhaiCharging && it in 0..0x7fff && it - 1020 < 10000 }
+            ?.let { (it - 1020) / 10.0 }
     val cumulativeFuelLPer100Km: Double?
         get() = if (modelId == "F510C") fuelAverage(cumulativeAvgFuelRaw) else null
     val instantFuelLPer100Km: Double?
@@ -216,15 +235,19 @@ data class StandardVehicleState(
     fun tireTemperatureC(index: Int): Int? =
         if (tireReadingAvailable(index)) tireTempC.getOrNull(index)?.takeIf { it in -40..126 } else null
 
+    // 云海整页无读数时仍按单轮码 1/4 标警。车辆失联和整页缺数分开判断。
+    private fun tireStatusAvailable(index: Int): Boolean =
+        vehicleFresh != false && index in 0..3 && (!tirePageUnavailable || modelId == "F410S")
+
     fun isTireCodeAlert(index: Int): Boolean {
-        if (vehicleFresh == false || tirePageUnavailable || index !in 0..3) return false
+        if (!tireStatusAvailable(index)) return false
         val code = tireAlert.getOrNull(index) ?: return false
         return if (usesOemTireAlerts) F510Tpms.isAlert(code) else code > 0
     }
 
     /** 保留每个原车告警码的独立位，切换 1/4 时可识别新告警。数值阈值仅保留给旧规则车型。 */
     fun tireWarningFlags(index: Int): Int {
-        if (vehicleFresh == false || tirePageUnavailable || index !in 0..3) return 0
+        if (!tireStatusAvailable(index)) return 0
         val codeFlag = if (isTireCodeAlert(index)) 1 shl (1 + tireAlert[index].coerceAtMost(7)) else 0
         if (usesOemTireAlerts) return codeFlag
         val kpa = tireKpa.getOrElse(index) { 0 }
@@ -245,9 +268,20 @@ data class StandardVehicleState(
             ((lampWord2 ushr 20) and 3).toInt().takeIf { it in 1..2 } ?: 0 else 0
     val rearSoundRequested: Boolean?
         get() {
+            if (vehicleFresh == false) return null
+            if ((modelId == "EQ100" || modelId == "F410S") && soundProcessingSkipped == true) return null
+            // 原厂 Rear 音效文件的请求条件。不能据此推断扬声器发声或障碍物位置。
+            if (modelId == "EQ100") {
+                val a = soundWord ?: return null
+                val b = soundWordHigh ?: return null
+                val c = soundWordExtra ?: return null
+                return (a ushr 6 and 3L) == 1L || (b ushr 4 and 7L) in 1L..4L ||
+                    (c ushr 16 and 15L) in 6L..11L
+            }
             val mask = when (modelId) {
                 "F510C" -> 0x03FF_C003L
                 "F510S" -> 0xF000_FFC1L
+                "F410S" -> 0xF000_FFDFL
                 else -> return null
             }
             return soundWord?.let { (it and mask) != 0L }
@@ -297,7 +331,19 @@ data class StandardVehicleState(
         put("gearValid", gearValid)
         put("unknownLampState", unknownLampState)
         put("carBodyWord", carBodyWord)
-        put("driverAssist", driverAssist?.toJson() ?: JSONObject.NULL)
+        put("driverAssist", driverAssist?.toJson()?.apply {
+            if (modelId == "EQ100") put("laneDeparture", JSONObject.NULL)
+        } ?: JSONObject.NULL)
+        put("parkingRadar", parkingRadar?.takeIf { vehicleFresh != false && ParkingRadar.supports(modelId) }?.toJson() ?: JSONObject.NULL)
+        val eq = modelId == "EQ100" && vehicleFresh != false
+        put("motorSpeedRpm", motorSpeedRpm?.takeIf { eq } ?: JSONObject.NULL)
+        put("batteryVoltageV", batteryVoltageV?.takeIf { eq } ?: JSONObject.NULL)
+        put("batteryCurrentA", batteryCurrentA?.takeIf { eq } ?: JSONObject.NULL)
+        put("separateSpeedLimitKmh", separateSpeedLimitKmh?.takeIf { eq } ?: JSONObject.NULL)
+        put("soundWordExtra", soundWordExtra?.takeIf { eq } ?: JSONObject.NULL)
+        put("soundProcessingSkipped", soundProcessingSkipped?.takeIf {
+            vehicleFresh != false && (modelId == "F410S" || modelId == "EQ100")
+        } ?: JSONObject.NULL)
         put("powertrainCode", powertrainCode ?: JSONObject.NULL)
         put("hybridMode", hybridMode)
         put("fuelIndicator", fuelIndicator)
@@ -309,6 +355,11 @@ data class StandardVehicleState(
         put("energyFlowCode", energyFlowCode ?: JSONObject.NULL)
         put("energyFlowEngineActive", energyFlowEngineActive ?: JSONObject.NULL)
         put("last50KmFuelLPer100Km", last50KmFuelLPer100Km ?: JSONObject.NULL)
+        put("last50KmElectricKwhPer100Km", last50KmElectricKwhPer100Km ?: JSONObject.NULL)
+        put("combinedFuelRaw", combinedFuelRaw?.takeIf { modelId == "F410S" && hasHybridData } ?: JSONObject.NULL)
+        put("combinedFuelLPer100Km", combinedFuelLPer100Km ?: JSONObject.NULL)
+        put("chargeMinutesRemaining", chargeMinutesRemaining?.takeIf { yunhaiCharging && it in 0..59999 } ?: JSONObject.NULL)
+        put("chargingPowerKw", chargingPowerKw ?: JSONObject.NULL)
         put("cumulativeAvgFuelRaw", cumulativeAvgFuelRaw ?: JSONObject.NULL)
         put("cumulativeFuelLPer100Km", cumulativeFuelLPer100Km ?: JSONObject.NULL)
         put("instantFuelLPer100Km", instantFuelLPer100Km ?: JSONObject.NULL)
@@ -344,13 +395,32 @@ data class StandardVehicleState(
                 if (value !is Int && value !is Long) return null
                 return (value as Number).toLong().takeIf { it in 0L..max }
             }
+            val model = o.optString("modelId", "F510S")
+            val live = o.opt("vehicleFresh") != false
+            val assist = if (DriverAssistState.supports(o.optString("modelId", "")))
+                DriverAssistState.fromJson(o.optJSONObject("driverAssist")) else null
+            fun eqInt(key: String, range: IntRange): Int? {
+                if (model != "EQ100" || !live) return null
+                val value = o.opt(key)
+                if (value !is Int && value !is Long) return null
+                return (value as Number).toLong().takeIf { it in range.first.toLong()..range.last.toLong() }?.toInt()
+            }
             val lamps = mutableListOf<String>()
             val la = o.optJSONArray("activeLamps")
             if (la != null) {
                 for (i in 0 until la.length()) lamps.add(la.optString(i))
             }
             return StandardVehicleState(
-                modelId = o.optString("modelId", "F510S"),
+                modelId = model,
+                parkingRadar = if (live && ParkingRadar.supports(model))
+                    ParkingRadar.fromJson(o.optJSONObject("parkingRadar")) else null,
+                motorSpeedRpm = eqInt("motorSpeedRpm", -32700..32700)?.takeIf { it % 100 == 0 },
+                batteryVoltageV = eqInt("batteryVoltageV", 0..65534),
+                batteryCurrentA = eqInt("batteryCurrentA", -1000..1000),
+                separateSpeedLimitKmh = eqInt("separateSpeedLimitKmh", 30..180)?.takeIf { it % 10 == 0 },
+                soundWordExtra = if (live && model == "EQ100") unsigned("soundWordExtra", 0xFFFF_FFFFL) else null,
+                soundProcessingSkipped = if (live && (model == "F410S" || model == "EQ100"))
+                    o.opt("soundProcessingSkipped") as? Boolean else null,
                 screenWidth = o.optInt("screenWidth", 1280),
                 screenHeight = o.optInt("screenHeight", 480),
                 uptimeMs = o.optLong("uptimeMs", 0L),
@@ -404,6 +474,10 @@ data class StandardVehicleState(
                     ?.takeIf { it >= 0.0 && it.toFloat().isFinite() },
                 avgFuelRaw = unsigned("avgFuelRaw", 65535L)?.toInt(),
                 avgElectricRaw = unsigned("avgElectricRaw", 65535L)?.toInt(),
+                combinedFuelRaw = if (live && model == "F410S" && unsigned("powertrainCode", 255) == 1L &&
+                    o.optString("powertrain") == "PHEV") unsigned("combinedFuelRaw", 65535)?.toInt() else null,
+                chargeMinutesRemaining = if (live && model == "F410S" && assist?.chargingPage == 3)
+                    unsigned("chargeMinutesRemaining", 59999)?.toInt() else null,
                 pageStatusWord = unsigned("pageStatusWord", 0xFFFF_FFFFL),
                 soundWordHigh = unsigned("soundWordHigh", 0xFFFF_FFFFL),
                 instrumentMonth = unsigned("instrumentMonth", 255L)?.toInt()?.takeIf { it in 1..12 },
@@ -411,8 +485,7 @@ data class StandardVehicleState(
                 instrumentSecond = unsigned("instrumentSecond", 255L)?.toInt()?.takeIf { it in 0..59 },
                 mcuVersionMinor = unsigned("mcuVersionMinor", 255L)?.toInt(),
                 mcuVersionMajor = unsigned("mcuVersionMajor", 255L)?.toInt(),
-                driverAssist = if (DriverAssistState.supports(o.optString("modelId", "")))
-                    DriverAssistState.fromJson(o.optJSONObject("driverAssist")) else null,
+                driverAssist = assist,
             )
         }
     }

@@ -2,6 +2,7 @@ package org.wulingcluster.theme
 
 import kotlin.math.roundToInt
 import org.wulingcluster.sdk.DriverAssistState
+import org.wulingcluster.sdk.ParkingRadar
 import org.wulingcluster.sdk.StandardVehicleState
 
 /** 同一份字典供车况页、V2 绑定、条件选择器和独立组件使用。未知值不参与数值比较。 */
@@ -31,13 +32,16 @@ object InstrumentSignals {
         else -> "未显示"
     }
 
-    fun speedSignLabel(a: DriverAssistState): String {
+    internal fun speedSignFlashes(a: DriverAssistState, model: String) =
+        a.speedLimitFlash && a.speedLimitCode >= if (model == "F410S") 2 else 1
+
+    fun speedSignLabel(a: DriverAssistState, model: String = ""): String {
         val sign = when (a.speedLimitCode) {
             0 -> return "无标志"
             1 -> "解除"
             else -> "${a.speedLimitKmh} km/h"
         }
-        return if (a.speedLimitFlash) "$sign 闪烁" else sign
+        return if (speedSignFlashes(a, model)) "$sign 闪烁" else sign
     }
 
     private fun line(type: Int, color: Int): String {
@@ -116,7 +120,14 @@ object InstrumentSignals {
         },
     )
 
-    fun assistReadings(a: DriverAssistState) = assistDetails.map { it.title to (it.read(a) ?: UNAVAILABLE) }
+    private fun Field<DriverAssistState>.reading(a: DriverAssistState, model: String): String? = when {
+        key == "lane_departure" && model == "EQ100" -> null // 仅有 #40 偏离文字，未证实独立等级
+        key == "speed_sign" -> speedSignLabel(a, model)
+        else -> read(a)
+    }
+
+    fun assistReadings(a: DriverAssistState, model: String = "") =
+        assistDetails.map { it.title to (it.reading(a, model) ?: UNAVAILABLE) }
     fun instrumentReadings(s: StandardVehicleState) = instrumentDetails.map { it.title to (it.read(s) ?: UNAVAILABLE) }
 
     // 车身字、告警灯字与挡位是互相独立的信号，不能从制动故障或 R 挡反推刹车灯、倒车灯。
@@ -152,6 +163,7 @@ object InstrumentSignals {
     private val wheels = listOf("左前", "右前", "左后", "右后")
 
     private fun Boolean.flag() = if (this) 1 else 0
+    private val StandardVehicleState.modelRadar get() = parkingRadar?.takeIf { ParkingRadar.supports(modelId) }
     private fun Int.twoDigits() = toString().padStart(2, '0')
     private fun pair(month: Int?, day: Int?, separator: String): String? =
         if (month == null || day == null) null else month.twoDigits() + separator + day.twoDigits()
@@ -182,7 +194,13 @@ object InstrumentSignals {
         Measure("last_50km_fuel_l_per_100km", "近 50 km 平均油耗（L/100 km）") { last50KmFuelLPer100Km },
         Measure("cumulative_fuel_l_per_100km", "累计平均油耗（L/100 km）") { cumulativeFuelLPer100Km },
         Measure("avg_fuel_raw", "平均油耗原值（近 50 km）") { avgFuelRaw },
-        Measure("avg_electric_raw", "平均电耗原值（单位待确认）") { avgElectricRaw },
+        Measure("avg_electric_raw", "平均电耗原值") { avgElectricRaw },
+        Measure("last_50km_electric_kwh_per_100km", "近 50 km 平均电耗（kWh/100 km）") { last50KmElectricKwhPer100Km },
+        Measure("combined_fuel_l_per_100km", "综合油耗（L/100 km）") { combinedFuelLPer100Km },
+        Measure("charging_power_kw", "充电功率（kW）") { chargingPowerKw },
+        Measure("charge_minutes_remaining", "预计充满剩余时间（分钟）") {
+            chargeMinutesRemaining.takeIf { modelId == "F410S" && driverAssist?.chargingPage == 3 }
+        },
         Measure("instrument_month", "仪表月份") { instrumentMonth },
         Measure("instrument_day", "仪表日") { instrumentDay },
         Measure("instrument_second", "仪表秒") { instrumentSecond },
@@ -203,6 +221,9 @@ object InstrumentSignals {
         Measure("lamp_words_active", "任一标准灯位置位") { (lampWord1 != 0L || lampWord2 != 0L).flag() },
         Measure("active_lamp_count", "亮起的指示灯数量") { activeLamps.size },
         Measure("rear_sound_requested", "后方音效请求位") { rearSoundRequested?.flag() },
+        Measure("sound_processing_skipped", "本帧跳过音效处理") {
+            soundProcessingSkipped?.takeIf { modelId == "EQ100" || modelId == "F410S" }?.flag()
+        },
         Measure("front_collision_code", "前碰撞预警码") { assist?.frontCollision },
         Measure("rear_collision_active", "后碰撞预警状态") { assist?.rearCollision?.flag() },
         Measure("speed_limit_flash", "限速闪烁位") { assist?.speedLimitFlash?.flag() },
@@ -223,7 +244,7 @@ object InstrumentSignals {
         Measure("traffic_light_code", "仪表信号灯码") { assist?.trafficLight },
         Measure("target_type", "前方目标类型码") { assist?.targetType },
         Measure("target_color", "前方目标颜色码") { assist?.targetColor },
-        Measure("lane_departure_code", "车道偏离提示码") { assist?.laneDeparture },
+        Measure("lane_departure_code", "车道偏离提示码") { if (modelId == "EQ100") null else assist?.laneDeparture },
         Measure("charging_page_code", "下电充电画面原码") { assist?.chargingPage },
         Measure("combined_range", "综合续航") {
             when {
@@ -237,7 +258,17 @@ object InstrumentSignals {
         Measure("cruise_speed", "巡航设定速度") { assist?.setSpeedKmh },
         Measure("following_gap", "跟车间距档位") { assist?.followingGap },
         Measure("speed_limit", "仪表限速值") { assist?.speedLimitKmh },
+        Measure("motor_speed_rpm", "电机转速（rpm）") { motorSpeedRpm.takeIf { modelId == "EQ100" } },
+        Measure("battery_voltage_v", "动力电池电压（V）") { batteryVoltageV.takeIf { modelId == "EQ100" } },
+        Measure("battery_current_a", "动力电池电流（A）") { batteryCurrentA.takeIf { modelId == "EQ100" } },
+        Measure("separate_speed_limit_kmh", "独立限速显示（km/h）") { separateSpeedLimitKmh.takeIf { modelId == "EQ100" } },
+        Measure("radar_front_cm", "泊车雷达 · 前方距离（cm）") { modelRadar?.frontCm },
+        Measure("radar_rear_cm", "泊车雷达 · 后方距离（cm）") { modelRadar?.rearCm },
+        Measure("radar_page_requested", "泊车雷达 · 页面请求") { modelRadar?.pageRequested?.flag() },
     ).toMutableList().apply {
+        for (i in 0..11) {
+            add(Measure("radar_zone_${i + 1}", "泊车雷达 · ${i + 1} 区（0 灭 1 绿 2 黄 3 红）") { modelRadar?.zone(i) })
+        }
         for ((i, title) in wheels.withIndex()) {
             add(Measure("tire_alert_code_$i", "${title}轮胎原车告警码") { tireAlert.getOrNull(i) })
             add(Measure("tire_warning_flags_$i", "${title}轮胎综合告警位") {
@@ -261,6 +292,7 @@ object InstrumentSignals {
         add(Field<StandardVehicleState>("lamp_word_2", "标准灯字 W2") { lampWord2.hexWord() })
         add(Field<StandardVehicleState>("sound_word", "声音请求低字") { soundWord?.hexWord() })
         add(Field<StandardVehicleState>("sound_word_high", "声音请求高字") { soundWordHigh?.hexWord() })
+        add(Field<StandardVehicleState>("sound_word_extra", "云朵声音请求第三字") { soundWordExtra?.takeIf { modelId == "EQ100" }?.hexWord() })
         add(Field<StandardVehicleState>("page_status_word", "翻页状态原始字") { pageStatusWord?.hexWord() })
         add(Field<StandardVehicleState>("adas_word_60", "驾驶辅助标准字 0x60") { assist?.word60?.hexWord() })
         add(Field<StandardVehicleState>("adas_word_64", "驾驶辅助标准字 0x64") { assist?.word64?.hexWord() })
@@ -280,7 +312,7 @@ object InstrumentSignals {
         add(Field<StandardVehicleState>("speed_ring", "巡航速度环") { assist?.setSpeedStyle?.code("无", "蓝色", "灰色", "深蓝色") })
         addAll(instrumentDetails)
         for (field in assistDetails) {
-            add(Field<StandardVehicleState>(field.key, field.title) { assist?.let(field.read) })
+            add(Field<StandardVehicleState>(field.key, field.title) { assist?.let { field.reading(it, modelId) } })
         }
         for ((i, title) in wheels.withIndex()) {
             add(Field<StandardVehicleState>("tire_alert_$i", "${title}轮胎告警") {
@@ -361,8 +393,10 @@ object InstrumentSignals {
         rule("state:brake_red", "制动系统 · 红灯") { brakeRedActive }
         rule("state:brake_yellow", "制动系统 · 黄灯") { brakeYellowActive && !brakeRedActive }
         rule("state:auto_high_beam", "自动远光 · 蓝灯") { autoHighBeamMode == 2 && hasLamp("high_beam") }
-        rule("state:hdc_red", "陡坡缓降 · 红灯") { modelId == "F510S" && hdcState == 3 }
-        rule("state:hdc_green", "陡坡缓降 · 绿灯") { modelId == "F510S" && hdcState in 1..2 }
+        rule("state:hdc_red", "陡坡缓降 · 红灯") { (modelId == "F510S" || modelId == "F410S") && hdcState == 3 }
+        rule("state:hdc_green", "陡坡缓降 · 绿灯") { (modelId == "F510S" || modelId == "F410S") && hdcState in 1..2 }
+        rule("state:parking_radar", "泊车雷达 · 页面请求") { modelRadar?.pageRequested == true }
+        rule("state:separate_speed_limit", "云朵 · 独立限速显示") { modelId == "EQ100" && separateSpeedLimitKmh != null }
         rule("state:collision_red", "前碰撞预警 · 红灯") { adasCollisionState == 6 }
         rule("state:collision_yellow", "前碰撞预警 · 黄灯") { adasCollisionState in 1..4 }
         rule("state:collision_off", "前碰撞预警 · 灰色 OFF") { adasCollisionState == 5 }
@@ -371,10 +405,12 @@ object InstrumentSignals {
         driver("cruise_speed", "巡航设定速度有效") { setSpeedKmh != null }
         driver("following_gap", "跟车间距档位有效") { followingGap != null }
         driver("speed_limit", "仪表限速值有效") { speedLimitKmh != null }
-        driver("speed_limit_flash", "仪表限速闪烁") { speedLimitCode > 0 && speedLimitFlash }
+        rule("state:speed_limit_flash", "仪表限速闪烁") { assist?.let { speedSignFlashes(it, modelId) } == true }
         driver("rear_collision", "后碰撞预警亮") { rearCollision }
         driver("takeover", "接管提醒亮") { takeover in 1..3 }
-        driver("lane_departure", "车道偏离提醒亮") { laneDeparture in 1..2 }
+        rule("state:lane_departure", "车道偏离提醒亮") {
+            if (modelId == "EQ100") adasPopupId == 40 else assist?.laneDeparture in 1..2
+        }
         driver("lane_left", "变道指示 · 左") { laneChange == 1 }
         driver("lane_right", "变道指示 · 右") { laneChange == 2 }
         driver("left_line", "左车道线显示") { isValidLaneLine(leftLineType, leftLineColor) }
@@ -418,9 +454,15 @@ object InstrumentSignals {
         a.vehicleFresh != b.vehicleFresh || a.screenWidth != b.screenWidth || a.screenHeight != b.screenHeight ||
             a.allowDisp != b.allowDisp || a.dispMode != b.dispMode || a.animDone != b.animDone ||
             a.avgFuelRaw != b.avgFuelRaw || a.avgElectricRaw != b.avgElectricRaw ||
+            a.combinedFuelRaw != b.combinedFuelRaw || a.chargeMinutesRemaining != b.chargeMinutesRemaining ||
+            (a.powerRaw != b.powerRaw && a.chargingPowerKw != b.chargingPowerKw) ||
             a.hasHybridData != b.hasHybridData || a.energyFlowCode != b.energyFlowCode || a.cumulativeAvgFuelRaw != b.cumulativeAvgFuelRaw ||
             a.instantFuelLPer100Km != b.instantFuelLPer100Km ||
             a.pageStatusWord != b.pageStatusWord || a.soundWordHigh != b.soundWordHigh ||
+            a.soundWordExtra != b.soundWordExtra || a.soundProcessingSkipped != b.soundProcessingSkipped ||
+            a.parkingRadar != b.parkingRadar ||
+            a.motorSpeedRpm != b.motorSpeedRpm || a.batteryVoltageV != b.batteryVoltageV ||
+            a.batteryCurrentA != b.batteryCurrentA || a.separateSpeedLimitKmh != b.separateSpeedLimitKmh ||
             a.instrumentMonth != b.instrumentMonth || a.instrumentDay != b.instrumentDay ||
             a.instrumentSecond != b.instrumentSecond || a.clockText != b.clockText ||
             a.mcuVersionMajor != b.mcuVersionMajor || a.mcuVersionMinor != b.mcuVersionMinor ||

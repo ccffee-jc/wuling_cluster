@@ -17,7 +17,7 @@ internal enum class DriveModeDisplay(val label: String, val english: String, val
             "e" -> ECO_PLUS
             "N", "n", "" -> STANDARD
             "S", "s" -> SPORT
-            "P" -> if (modelId == "F510S") PERSONAL else UNKNOWN
+            "P" -> if (modelId == "F510S" || modelId == "F410S") PERSONAL else UNKNOWN
             else -> UNKNOWN
         }
     }

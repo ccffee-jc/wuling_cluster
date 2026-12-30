@@ -881,6 +881,7 @@ object F510sSafetyOverlayRenderer {
 
         val soc = state.soc.coerceIn(0, 100)
         val socColor = when {
+            state.modelId == "F410S" -> if (state.lowBattery) COLOR_M_RED else COLOR_SEMANTIC_GREEN
             soc <= 15 -> COLOR_M_RED
             soc <= 25 -> COLOR_SEMANTIC_AMBER
             else -> COLOR_SEMANTIC_GREEN
@@ -908,7 +909,7 @@ object F510sSafetyOverlayRenderer {
         s.text.textAlign = Paint.Align.LEFT
         s.text.typeface = s.boldTypeface
         s.text.textSize = 54f
-        s.text.color = if (soc <= 15) COLOR_M_RED else COLOR_TEXT_PRIMARY
+        s.text.color = if (socColor == COLOR_M_RED) COLOR_M_RED else COLOR_TEXT_PRIMARY
         canvas.drawText("$soc", left + 18f, top + 92f, s.text)
         val socNumW = s.text.measureText("$soc")
         s.text.textSize = 20f
@@ -936,11 +937,16 @@ object F510sSafetyOverlayRenderer {
         val segments = 20
         val segGap = 3f
         val segW = (barR - barL - segGap * (segments - 1)) / segments
-        val litCount = ((soc / 100f) * segments).toInt().coerceIn(0, segments)
+        val lit = state.batteryBarPercent.coerceIn(0, 100) * segments / 100f
+        val litCount = lit.toInt()
         for (i in 0 until segments) {
             val sx = barL + i * (segW + segGap)
             s.fill.color = if (i < litCount) socColor else 0xFF1C1C22.toInt()
             canvas.drawRect(sx, barT, sx + segW, barB, s.fill)
+            if (state.modelId == "F410S" && i == litCount && lit > i) {
+                s.fill.color = socColor
+                canvas.drawRect(sx, barT, sx + segW * (lit - i), barB, s.fill)
+            }
         }
 
         // 下半区分隔线
