@@ -5,6 +5,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.wulingcluster.theme.ClusterComponent
 import org.wulingcluster.theme.DYNAMIC_COVER
 import org.wulingcluster.theme.DYNAMIC_COVER_AMBIENT
 import org.wulingcluster.theme.TargetProfile
@@ -26,15 +27,19 @@ class BundledAppleTripleThemeTest {
         val dir = assetDir()
         val manifest = ThemeManifest.fromJson(JSONObject(File(dir, "manifest.json").readText()))
         assertEquals("apple_triple_cluster", manifest.id)
-        assertEquals("1.0.0", manifest.version)
+        assertEquals("1.0.2", manifest.version)
         assertEquals("F510C", manifest.modelId)
         assertEquals(1280, manifest.width)
         assertEquals(480, manifest.height)
         assertEquals(2, manifest.schemaVersion)
+        assertEquals(4, manifest.minRuntime)
+        assertEquals(10004, manifest.minAppVersionCode)
 
         val widgets = ThemePackage.parseWidgets(JSONObject(File(dir, "layout.json").readText()), manifest.schemaVersion)
-        assertEquals(83, widgets.size)
+        assertEquals(84, widgets.size)
         val byId = widgets.associateBy { it.id }
+        assertEquals(ClusterComponent.CAR, byId.getValue("tpms_car").component)
+        assertEquals("fuel_gauge_percent", byId.getValue("f_fuel_bar").binding)
         assertEquals(DYNAMIC_COVER_AMBIENT, byId.getValue("bg").dynamic)
         assertEquals(DYNAMIC_COVER, byId.getValue("cover").dynamic)
         assertEquals("fonts/BarlowCondensed-SemiBold.ttf", byId.getValue("speed_val").fontPath)

@@ -6,8 +6,8 @@
   "width": 1280,
   "height": 480,
   "schemaVersion": 2,
-  "minRuntime": 2,
-  "version": "1.0.0",
+  "minRuntime": 4,
+  "version": "1.0.2",
   "author": "#ccffee",
   "requiredSignals": [
     "battery.range",
@@ -39,5 +39,7 @@
     "vehicle.tire_temp_3",
     "vehicle.trip_km"
   ],
-  "variants": {}
+  "variants": {},
+  "minAppVersionCode": 10004,
+  "minAppVersionName": "1.0.4"
 }

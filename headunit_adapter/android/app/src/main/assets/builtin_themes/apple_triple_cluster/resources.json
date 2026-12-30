@@ -1,45 +1,38 @@
 {
   "resources": [
     {
-      "id": "assets/car_silhouette.png",
-      "path": "assets/car_silhouette.png",
-      "size": 14576,
-      "type": "image/png",
-      "sha256": "af2c4ffabc756657797d1e34034a0a2833f2f135092bed57e9d621925f14881a"
-    },
-    {
       "id": "assets/cover.png",
       "path": "assets/cover.png",
+      "type": "assets",
       "size": 120254,
-      "type": "image/png",
       "sha256": "06db0d6182507c99ccf102fde398160a039fea923e7d306c4b4e7dcf13a0029d"
     },
     {
       "id": "assets/range_ring.png",
       "path": "assets/range_ring.png",
+      "type": "assets",
       "size": 5082,
-      "type": "image/png",
       "sha256": "339703c592f98363742f40cebfba0bb4969ee4382e70eb096b688b314049df98"
     },
     {
       "id": "assets/stage_day.png",
       "path": "assets/stage_day.png",
+      "type": "assets",
       "size": 75316,
-      "type": "image/png",
       "sha256": "62ccd64b46f3572cdbf108f796a59fb5c405effe170ea89232d8b3f2fda71c2b"
     },
     {
       "id": "assets/stage_night.png",
       "path": "assets/stage_night.png",
+      "type": "assets",
       "size": 92627,
-      "type": "image/png",
       "sha256": "ec13c79581789dbbb4b16df0dd713acc3ce3bb677fc4bcd4d015d6464cc220d5"
     },
     {
       "id": "fonts/BarlowCondensed-SemiBold.ttf",
       "path": "fonts/BarlowCondensed-SemiBold.ttf",
+      "type": "fonts",
       "size": 109428,
-      "type": "font/ttf",
       "sha256": "7b619d14bc2327509a9ef32b0890f709626f7ecc9ff61191c2a4314c5499d2d9"
     }
   ]
