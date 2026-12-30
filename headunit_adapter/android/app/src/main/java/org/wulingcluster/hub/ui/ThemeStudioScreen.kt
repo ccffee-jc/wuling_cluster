@@ -474,9 +474,10 @@ private fun Tree(s: StudioState, modifier: Modifier) {
                         .heightIn(min = 50.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(
-                            if (drop == w.id) Color(0xFF325E60)
+                            if (drop == w.id) BizColors.Selected
                             else if (chosen) BizColors.AccentSoft else Color.Transparent
                         )
+                        .then(if (drop == w.id) Modifier.border(1.dp, BizColors.Accent, RoundedCornerShape(8.dp)) else Modifier)
                         .pointerInput(w.id) {
                             var y = 0f
                             detectDragGesturesAfterLongPress(
@@ -635,8 +636,8 @@ private fun StudioCanvas(s: StudioState, modifier: Modifier, previewOnly: Boolea
         val scale = fit * s.zoom
         return (touch - origin(scale)) / scale
     }
-    val outline = BizColors.Accent
-    Box(modifier.clipToBounds().background(Color(0xFF0A0E14))) {
+    val previewColors = bizPalette(s.dark)
+    Box(modifier.clipToBounds().background(BizColors.Bg)) {
         Canvas(
             Modifier.fillMaxSize()
                 .onSizeChanged { size = it }
@@ -791,7 +792,7 @@ private fun StudioCanvas(s: StudioState, modifier: Modifier, previewOnly: Boolea
                 val w = editor.displayBounds(id) ?: continue
                 val xy = pos + Offset(w.x * scale, w.y * scale)
                 val wh = Size(w.width * scale, w.height * scale)
-                val color = if (w.locked || !editor.shown(w.id)) BizColors.Warn else outline
+                val color = if (w.locked || !editor.shown(w.id)) previewColors.Warn else previewColors.Accent
                 drawRect(color, xy, wh, style = Stroke(2.dp.toPx()))
                 if (id != s.scopeRoot && !w.locked && editor.shown(w.id))
                     for (i in 0..3) drawCircle(
@@ -804,7 +805,7 @@ private fun StudioCanvas(s: StudioState, modifier: Modifier, previewOnly: Boolea
         if (!previewOnly) Text(
             "${m.width} × ${m.height}   ·   ${(fit*s.zoom*100).roundToInt()}%" +
                 if (1f / fit in .25f..6f && abs(fit * s.zoom - 1f) >= 1e-6f) "   ·   点击 1:1" else "",
-            color = BizColors.TextSecondary,
+            color = Color.White,
             fontSize = 13.sp,
             modifier =
                 Modifier.align(Alignment.BottomStart)

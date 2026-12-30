@@ -229,8 +229,9 @@ private fun PointEditor(shape: ShapeStyle, close: () -> Unit, apply: (List<Float
             }
         }
         Text("拖动顶点，或轻触空白处移动选中的点。坐标以组件宽高的百分比表示。", color = BizColors.TextSecondary, fontSize = 14.sp)
+        val colors = BizColors
         Canvas(
-            Modifier.fillMaxWidth().weight(1f).background(BizColors.Bg)
+            Modifier.fillMaxWidth().weight(1f).background(colors.Bg)
                 .pointerInput(Unit) {
                     val inset = 20.dp.toPx()
                     awaitEachGesture {
@@ -264,8 +265,8 @@ private fun PointEditor(shape: ShapeStyle, close: () -> Unit, apply: (List<Float
             for (i in 0..10) {
                 val x = inset + width * i / 10
                 val y = inset + height * i / 10
-                drawLine(BizColors.Border, Offset(x, inset), Offset(x, inset + height))
-                drawLine(BizColors.Border, Offset(inset, y), Offset(inset + width, y))
+                drawLine(colors.Border, Offset(x, inset), Offset(x, inset + height))
+                drawLine(colors.Border, Offset(inset, y), Offset(inset + width, y))
             }
             fun dot(i: Int) = Offset(inset + points[i * 2] * width, inset + points[i * 2 + 1] * height)
             val outline = Path()
@@ -276,12 +277,12 @@ private fun PointEditor(shape: ShapeStyle, close: () -> Unit, apply: (List<Float
             }
             if (!line && shape.filled && sizeNow >= 3) {
                 outline.close()
-                drawPath(outline, BizColors.AccentSoft)
+                drawPath(outline, colors.AccentSoft)
             }
-            drawPath(outline, BizColors.Accent, style = Stroke(2.dp.toPx()))
-            for (i in 0 until sizeNow) drawCircle(BizColors.TextPrimary, 5.dp.toPx(), dot(i))
-            drawCircle(BizColors.Accent, 9.dp.toPx(), dot(selected))
-            drawCircle(BizColors.Bg, 4.dp.toPx(), dot(selected))
+            drawPath(outline, colors.Accent, style = Stroke(2.dp.toPx()))
+            for (i in 0 until sizeNow) drawCircle(colors.TextPrimary, 5.dp.toPx(), dot(i))
+            drawCircle(colors.Accent, 9.dp.toPx(), dot(selected))
+            drawCircle(colors.Bg, 4.dp.toPx(), dot(selected))
         }
         Row(
             Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),

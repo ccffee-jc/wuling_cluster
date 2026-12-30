@@ -442,12 +442,13 @@ private fun StatePreview(
     }
     val w = item.width ?: n.width
     val h = item.height ?: n.height
+    val previewColors = bizPalette(night)
     Box(
-        Modifier.fillMaxWidth().height(136.dp).background(if (night) BizColors.Bg else BizColors.TextPrimary),
+        Modifier.fillMaxWidth().height(136.dp).background(previewColors.Bg),
         contentAlignment = Alignment.Center,
     ) {
         if (item.hidden || item.opacity == 0) {
-            Text("隐藏", color = BizColors.TextSecondary)
+            Text("隐藏", color = previewColors.TextSecondary)
         } else {
             Canvas(Modifier.fillMaxSize().padding(8.dp)) {
                 val fit = minOf(size.width / w, size.height / h)

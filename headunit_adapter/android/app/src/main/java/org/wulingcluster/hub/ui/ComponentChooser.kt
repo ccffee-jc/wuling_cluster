@@ -13,7 +13,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -260,9 +259,10 @@ private fun ComponentCard(item: ComponentChoice, thumbnails: ComponentThumbnails
             val thumb by produceState<Thumbnail?>(null, item.id, thumbnails) {
                 value = thumbnails.get(item)
             }
+            val previewColors = bizPalette(thumbnails.dark)
             Box(
                 Modifier.fillMaxWidth().height(74.dp).clip(RoundedCornerShape(8.dp))
-                    .background(if (thumbnails.dark) BizColors.Bg else Color(0xFFE6EEF4)),
+                    .background(previewColors.Bg),
                 contentAlignment = Alignment.Center,
             ) {
                 val bitmap = thumb?.image
@@ -271,7 +271,7 @@ private fun ComponentCard(item: ComponentChoice, thumbnails: ComponentThumbnails
                         filterQuality = FilterQuality.Medium)
                 } else if (thumb != null) {
                     Text(thumb?.hint.orEmpty(), fontSize = 13.sp,
-                        color = if (thumbnails.dark) BizColors.TextSecondary else BizColors.Rail)
+                        color = previewColors.TextSecondary)
                 }
             }
         }

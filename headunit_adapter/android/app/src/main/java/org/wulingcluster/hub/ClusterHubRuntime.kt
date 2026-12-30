@@ -7,6 +7,8 @@ import android.content.res.AssetManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.IBinder
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import java.util.concurrent.Executors
 import org.wulingcluster.protocol.ClientWriter
@@ -151,8 +153,14 @@ object ClusterHubRuntime {
     private const val KEY_NAV_PANEL_DISABLED = "nav_panel_disabled"
 
     @Volatile private var initialized = false
-    @Volatile private var started = false
+    private val running = MutableStateFlow(false)
+    internal val serviceState = running.asStateFlow()
+    private val started get() = running.value
     internal val serviceRunning get() = started
+    internal val runtimeReady get() = initialized
+    @Volatile private var standbyRequested = false
+    @Volatile private var standby = false
+    private val powerHandler by lazy { Handler(Looper.getMainLooper()) }
     @Volatile internal var navPreviewActive = false
         private set
     @Volatile private var navBridgeStarted = false
@@ -282,6 +290,8 @@ object ClusterHubRuntime {
         _amapProtocolMode.value = AmapProtocolVersion.fromId(platform.amapProtocolMode).id
         val profile = platform.profile
 
+        // 初始化若在加载主题时失败，重试前先释放上次的图层读取线程。
+        if (::videoManager.isInitialized) videoManager.release()
         videoManager = ExternalVideoManager(profile.width, profile.height,
             onLayersChanged = { list -> _videoLayers.value = list },
             onLog = { lvl, msg -> addLog(lvl, msg) },
@@ -302,6 +312,11 @@ object ClusterHubRuntime {
                         ) {
                             reportDiagnostic("info", "投屏通道 视频=${snapshot.port10010Connected} " +
                                 "车况=${snapshot.port10011Connected} 有效=${snapshot.vehicleFresh} 会话=${snapshot.sessionReady}")
+                        }
+                        if (standbyRequested && old.vehicleFresh != snapshot.vehicleFresh) {
+                            // 先清空旧的下电请求，避免主线程尚未处理断线就已经重连。
+                            if (snapshot.vehicleFresh) standbyRequested = false
+                            powerHandler.post { reconcilePower() }
                         }
                         // Auto-detection often finishes after the persisted theme has loaded.
                         // Schedule disk work outside the receive thread and the vehicle lock.
@@ -349,6 +364,7 @@ object ClusterHubRuntime {
                 }
 
                 override fun onProtocolLog(level: String, message: String) {
+                    if (message.startsWith("仪表重新上电，")) BootDiagnostics.record(appContext, message)
                     if (message.startsWith("视频回执 ") || message.startsWith("视频写入 ") ||
                         message.startsWith("视频会话 ") || message.startsWith("10010 读超时")
                     ) reportDiagnostic(level, message) else addLog(level, message)
@@ -437,30 +453,72 @@ object ClusterHubRuntime {
     @Synchronized
     fun startServices() {
         if (!initialized || started || appContext.packageName.endsWith(".storetest")) return
-        started = true
-        adapter.setPersistEnabled(_persistEnabled.value, _restoreSplash.value)
-        adapter.setPagingRecovery(_pagingAutoResume.value, _pagingGestureResume.value)
-        adapter.start()
-        onlineMusicClient.start()
-        reconcileNavBridge("start_services")
-        telemetryWs.start()
-        videoTcp.start()
-        compositor.start()
+        running.value = true
+        try {
+            adapter.setPersistEnabled(_persistEnabled.value, _restoreSplash.value)
+            adapter.setPagingRecovery(_pagingAutoResume.value, _pagingGestureResume.value)
+            adapter.start()
+            onlineMusicClient.start()
+            reconcileNavBridge("start_services")
+            telemetryWs.start()
+            videoTcp.start()
+            compositor.start()
+            if (standbyRequested) reconcilePower()
+        } catch (e: Exception) {
+            stopServices()
+            throw e
+        }
+    }
+
+    internal fun setPowerStandby(requested: Boolean) {
+        synchronized(vehicleLock) { standbyRequested = requested }
+        if (started) reconcilePower()
+    }
+
+    /** 保留车况和视频端口监听。单独熄屏、有效车况下的提前下电通知都不能打断仪表。 */
+    @Synchronized
+    private fun reconcilePower() {
+        if (!started) return
+        val pause = standbyRequested && !_link.value.vehicleFresh
+        if (pause == standby) return
+        standby = pause
+        // 无车况且无预览时合成器会自动休眠。保留同一个线程，避免快速唤醒时旧线程清除新帧。
+        compositor.setPreviewVisible(!pause && navPreviewActive)
+        if (pause) compositor.trimMemory() else compositor.wake()
+        BootDiagnostics.record(appContext, if (pause) "车况已断开，进入待机，保留仪表监听"
+            else "退出待机，按上电偏好等待投屏")
+        runPowerAction("音乐") {
+            if (pause) onlineMusicClient.stop() else onlineMusicClient.start()
+        }
+        runPowerAction("导航") {
+            reconcileNavBridge(if (pause) "power_off" else "power_on")
+        }
+    }
+
+    private inline fun runPowerAction(name: String, action: () -> Unit) {
+        try {
+            action()
+        } catch (e: Exception) {
+            BootDiagnostics.record(appContext, "${name}切换异常 · ${e.javaClass.simpleName}")
+            android.util.Log.w("ClusterBoot", name, e)
+        }
     }
 
     @Synchronized
     fun stopServices() {
         if (!started) return
-        started = false
+        running.value = false
+        standby = false
+        standbyRequested = false
         synchronized(vehicleLock) { resetThemePagerLocked() }
         setFullWidthNavPreview(false)
         compositor.setPreviewVisible(false)
-        compositor.stop()
-        onlineMusicClient.stop()
-        reconcileNavBridge("stop_services")
-        videoTcp.stop()
-        telemetryWs.stop()
-        adapter.stop()
+        runPowerAction("合成器") { compositor.stop() }
+        runPowerAction("音乐") { onlineMusicClient.stop() }
+        runPowerAction("导航") { reconcileNavBridge("stop_services") }
+        runPowerAction("外部视频") { videoTcp.stop() }
+        runPowerAction("车况总线") { telemetryWs.stop() }
+        runPowerAction("仪表通道") { adapter.stop() }
     }
 
     fun autoImportSideLoadedThemes() {
@@ -696,7 +754,7 @@ object ClusterHubRuntime {
             NavPreview.resume()
         }
         if (initialized) {
-            compositor.setPreviewVisible(active)
+            compositor.setPreviewVisible(active && !standby)
             reconcileNavBridge(if (active) "preview_enter" else "preview_exit")
         }
     }
@@ -744,15 +802,16 @@ object ClusterHubRuntime {
     /** 仅当服务运行或预览页激活且当前主题依赖导航协议时保持真实导航桥接运行。 */
     private fun computeNavBridgeDesired(): Boolean {
         val activeTheme = _activeTheme.value ?: return false
-        return (started || navPreviewActive) && (activeTheme.usesNavigationWidgets || isNavVectorTheme(activeTheme))
+        return !standby && (started || navPreviewActive) &&
+            (activeTheme.usesNavigationWidgets || isNavVectorTheme(activeTheme))
     }
 
     private fun reconcileNavBridge(reason: String) {
         if (!initialized) return
         val desired = computeNavBridgeDesired()
         if (desired && !navBridgeStarted) {
-            navBridgeStarted = true
             navBridgeClient.start()
+            navBridgeStarted = true
             addLog("info", "高德导航协议桥已启动 ($reason)")
         } else if (!desired && navBridgeStarted) {
             navBridgeStarted = false

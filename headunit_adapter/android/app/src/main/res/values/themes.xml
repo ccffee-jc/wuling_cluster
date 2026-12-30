@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 在 Compose 首帧之前按系统明暗显示启动窗口。 -->
+    <style name="HubWindow" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F3F6F9</item>
+        <item name="android:statusBarColor">#E8EFF4</item>
+        <item name="android:navigationBarColor">#E8EFF4</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>

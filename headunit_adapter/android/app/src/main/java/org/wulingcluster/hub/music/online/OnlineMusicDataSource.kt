@@ -15,6 +15,7 @@ import org.wulingcluster.sdk.L31MusicRenderState
 import org.wulingcluster.sdk.L31MusicSnapshot
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 enum class OnlineMusicPhase { IDLE, LOADING, READY, NOT_FOUND, ERROR }
 
@@ -133,7 +134,7 @@ class OnlineMusicDataSource(
         artIo?.shutdownNow()
         artIo = null
         generation++
-        val cover = currentCover
+        // 已发布的封面可能仍被最后一帧或预览持有，交由 GC 释放。
         currentCover = null
         currentLyrics = emptyList()
         selectedKind = SelectedKind.NONE
@@ -144,7 +145,15 @@ class OnlineMusicDataSource(
         cached = L31MusicRenderState(stateVersion = ++ownVersion)
         _snapshotFlow.value = cached.snapshot
         updateStatus(OnlineMusicStatus())
-        if (cover != null && !cover.isRecycled) cover.recycle()
+    }
+
+    private fun ExecutorService.submitWhileActive(task: Runnable) {
+        try {
+            execute(task)
+        } catch (e: RejectedExecutionException) {
+            // 熄火可能恰好发生在工作线程取出执行器之后。
+            if (!isShutdown) throw e
+        }
     }
 
     private fun onStandardAccess(granted: Boolean) {
@@ -279,7 +288,7 @@ class OnlineMusicDataSource(
         )
         val executor = io ?: return
         onLog("info", "音乐：开始匹配歌词 ${s.sourcePackageLabel()} ${s.title} / ${s.artist} / ${s.album} / ${s.durationMs}ms / ${s.mediaId}")
-        executor.execute {
+        executor.submitWhileActive {
             val outcome = engine.lookup(track)
             handler?.post {
                 if (!started || generation != myGeneration || selectedKind == SelectedKind.NONE ||
@@ -300,7 +309,7 @@ class OnlineMusicDataSource(
         if (requestKey == vendorCoverRequestKey) return
         vendorCoverRequestKey = requestKey
         val executor = artIo ?: return
-        executor.execute {
+        executor.submitWhileActive {
             val bytes = engine.fetchArtwork(coverUrl)
             handler?.post {
                 if (!started || generation != forGeneration || selectedKind != SelectedKind.VENDOR ||

@@ -73,12 +73,13 @@ internal fun StorePlaceholder(title: String, text: String, actions: @Composable 
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            val colors = BizColors
             Canvas(Modifier.size(74.dp)) {
                 val stroke = Stroke(5.dp.toPx(), cap = StrokeCap.Round)
-                drawArc(BizColors.Border, 142f, 256f, false, style = stroke)
-                drawArc(BizColors.Accent, 142f, 172f, false, style = stroke)
-                drawCircle(BizColors.Accent, 6.dp.toPx())
-                drawLine(BizColors.Accent, center, center + Offset(size.width * .23f, -size.height * .23f),
+                drawArc(colors.Border, 142f, 256f, false, style = stroke)
+                drawArc(colors.Accent, 142f, 172f, false, style = stroke)
+                drawCircle(colors.Accent, 6.dp.toPx())
+                drawLine(colors.Accent, center, center + Offset(size.width * .23f, -size.height * .23f),
                     4.dp.toPx(), StrokeCap.Round)
             }
             Title(title)

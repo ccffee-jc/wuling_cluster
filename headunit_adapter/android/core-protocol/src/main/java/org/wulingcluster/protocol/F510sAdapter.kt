@@ -86,6 +86,8 @@ class F510sAdapter(
     @Volatile private var gateRestoreSentThisConn = false
     @Volatile private var gateSplashInFlight = false
     @Volatile private var seenFirstTelemThisConn = false
+    private var helloTick = 0L
+    private val powerCycle = InstrumentPowerCycle()
 
     // A START ack echoes the request seq on both the F510S firmware and simulator.
     private data class Pending(val seq: Int, val since: Long)
@@ -210,9 +212,17 @@ class F510sAdapter(
     @Synchronized
     private fun restoreGateIfNeeded() {
         val link = linkRef.get()
+        if (!link.port10010Connected || !link.port10011Connected || !link.animDone || !link.vehicleFresh) return
+        val sample = currentSample() ?: return
+        // 短时掉线不能撤销用户停留原车的选择。只有确认仪表重新上电才重新检查投屏偏好。
+        if (powerCycle.observe(sample, helloTick) && !desiredGateOn && !gateSplashInFlight &&
+            !oemPause.active && !oemPause.pendingHold
+        ) {
+            desiredGateOn = true
+            gateRestoreSentThisConn = false
+            listener.onProtocolLog("info", "仪表重新上电，重新检查投屏恢复设置")
+        }
         if (oemPause.pendingHold) {
-            if (!link.port10010Connected || !link.animDone || !link.vehicleFresh) return
-            val sample = currentSample() ?: return
             if (oemPause.reattach(sample, elapsedMs(), stay = !autoResumeAfterPaging)) {
                 if (link.allowDisp && gestureResume) oemPause.cancel()
                 else {
@@ -223,14 +233,11 @@ class F510sAdapter(
         }
         if (oemPause.active) return
         if (
-            link.port10010Connected &&
-                link.animDone &&
-                !link.allowDisp &&
+            !link.allowDisp &&
                 persistGateEnabled &&
                 desiredGateOn &&
                 !gateRestoreSentThisConn &&
-                !gateSplashInFlight &&
-                currentSample() != null
+                !gateSplashInFlight
         ) {
             gateRestoreSentThisConn = true
             requestGate(true, restoreWithSplash)
@@ -634,6 +641,7 @@ class F510sAdapter(
                         Xg10Protocol.MSG_HELLO_TELEMETRY ->
                             Xg10Protocol.parseTelemetry(frame.payload)?.let { reported ->
                                 val prev = linkRef.get()
+                                helloTick = reported.uptimeMs
                                 val t = filterNativeResume(reported, prev)
                                 observeNativePaging(t, prev)
                                 if (

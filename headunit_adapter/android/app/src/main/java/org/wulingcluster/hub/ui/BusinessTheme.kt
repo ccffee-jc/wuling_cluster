@@ -6,50 +6,72 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** 简约商务车规配色规范：低饱和深墨灰 + 铂金银 + 商务靛蓝 */
-object BizColors {
-    val Bg = Color(0xFF0E1117)
-    val Rail = Color(0xFF131820)
-    val Card = Color(0xFF171D27)
-    val CardSub = Color(0xFF1D2532)
-    val Border = Color(0xFF273142)
-    val TextPrimary = Color(0xFFEEF2F7)
-    val TextSecondary = Color(0xFFADBBCD)
-    val Accent = Color(0xFF71E1CC)
-    val AccentSoft = Color(0x2271E1CC)
-    val Ok = Color(0xFF1A9E74)
-    val OkSoft = Color(0x281A9E74)
-    val Warn = Color(0xFFD4882A)
-    val WarnSoft = Color(0x28D4882A)
-    val Danger = Color(0xFFCE4347)
-    val DangerSoft = Color(0x28CE4347)
+/** 只用于基座界面。投屏和预览的明暗由各自的车辆或样例数据决定。 */
+@Immutable
+internal class BizPalette(val isDark: Boolean) {
+    val Bg = if (isDark) Color(0xFF0E1117) else Color(0xFFF3F6F9)
+    val Rail = if (isDark) Color(0xFF131820) else Color(0xFFE8EFF4)
+    val Card = if (isDark) Color(0xFF171D27) else Color.White
+    val CardSub = if (isDark) Color(0xFF1D2532) else Color(0xFFEBF0F5)
+    val Border = if (isDark) Color(0xFF273142) else Color(0xFFCBD6DF)
+    val TextPrimary = if (isDark) Color(0xFFEEF2F7) else Color(0xFF162433)
+    val TextSecondary = if (isDark) Color(0xFFADBBCD) else Color(0xFF46596B)
+    val Accent = if (isDark) Color(0xFF71E1CC) else Color(0xFF006455)
+    val OnAccent = if (isDark) Color(0xFF092725) else Color.White
+    val Selected = if (isDark) Color(0xFF1D403F) else Color(0xFFCEF1E9)
+    val AccentSoft = Accent.copy(alpha = .12f)
+    val Ok = if (isDark) Color(0xFF66D8A9) else Color(0xFF00603D)
+    val Warn = if (isDark) Color(0xFFFFBE62) else Color(0xFF844500)
+    val Danger = if (isDark) Color(0xFFFF908A) else Color(0xFFA5242E)
+    val Info = if (isDark) Color(0xFF8ABDFF) else Color(0xFF1556A0)
+    val OkSoft = Ok.copy(alpha = .10f)
+    val WarnSoft = Warn.copy(alpha = .10f)
+    val DangerSoft = Danger.copy(alpha = .10f)
+
+    val scheme = (if (isDark) darkColorScheme() else lightColorScheme()).copy(
+        primary = Accent, onPrimary = OnAccent, primaryContainer = Selected, onPrimaryContainer = Accent,
+        secondary = Accent, onSecondary = OnAccent, secondaryContainer = Selected, onSecondaryContainer = Accent,
+        background = Bg, onBackground = TextPrimary,
+        surface = Card, onSurface = TextPrimary, surfaceTint = Accent,
+        surfaceVariant = CardSub, onSurfaceVariant = TextSecondary,
+        surfaceContainerLowest = Bg, surfaceContainerLow = Rail, surfaceContainer = Card,
+        surfaceContainerHigh = Card, surfaceContainerHighest = CardSub,
+        outline = TextSecondary, outlineVariant = Border,
+        error = Danger, onError = OnAccent,
+    )
 }
 
-private val BizDarkScheme = darkColorScheme(
-    primary = BizColors.Accent,
-    onPrimary = Color(0xFF092725),
-    background = BizColors.Bg,
-    surface = BizColors.Card,
-    onBackground = BizColors.TextPrimary,
-    onSurface = BizColors.TextPrimary,
-    outline = BizColors.Border,
-)
+private val dayPalette = BizPalette(isDark = false)
+private val nightPalette = BizPalette(isDark = true)
+internal fun bizPalette(dark: Boolean) = if (dark) nightPalette else dayPalette
+private val LocalBizPalette = staticCompositionLocalOf { nightPalette }
+internal val BizColors: BizPalette
+    @Composable @ReadOnlyComposable get() = LocalBizPalette.current
 
 @Composable
-fun BusinessClusterTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = BizDarkScheme, content = content)
+internal fun BusinessClusterTheme(dark: Boolean, content: @Composable () -> Unit) {
+    val palette = bizPalette(dark)
+    CompositionLocalProvider(LocalBizPalette provides palette, LocalContentColor provides palette.TextPrimary) {
+        MaterialTheme(colorScheme = palette.scheme, content = content)
+    }
 }
 
 @Composable
@@ -103,7 +125,7 @@ fun BizPrimaryButton(
         shape = RoundedCornerShape(10.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = containerColor,
-            contentColor = if (containerColor == BizColors.Accent) Color(0xFF092725) else Color.White,
+            contentColor = BizColors.OnAccent,
         ),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
     ) {
@@ -125,7 +147,7 @@ fun BizOutlineButton(
         border = BorderStroke(1.dp, if (active) BizColors.Accent else BizColors.Border),
         colors = ButtonDefaults.outlinedButtonColors(
             containerColor = if (active) BizColors.AccentSoft else Color.Transparent,
-            contentColor = if (active) Color.White else BizColors.TextSecondary,
+            contentColor = if (active) BizColors.Accent else BizColors.TextSecondary,
         ),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
     ) {

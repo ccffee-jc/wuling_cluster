@@ -19,15 +19,15 @@ import org.wulingcluster.theme.F510sSafetyOverlayRenderer as Lamps
 import org.wulingcluster.theme.InstrumentSignals
 import org.wulingcluster.theme.NavCarSignals
 
-/** 与顶栏共用颜色判定，深色卡片上的文字采用同色系的亮色。 */
-internal fun lampTint(key: String, vehicle: StandardVehicleState): Color =
+/** 与顶栏共用信号语义，文字颜色按应用背景调整。 */
+internal fun BizPalette.lampTint(key: String, vehicle: StandardVehicleState): Color =
     when (Lamps.resolveSemanticColor(key, vehicle)) {
-        Lamps.COLOR_M_RED -> Color(0xFFFF908A)
-        Lamps.COLOR_SEMANTIC_AMBER -> Color(0xFFFFCA72)
-        Lamps.COLOR_M_BLUE -> Color(0xFF8ABDFF)
-        Lamps.COLOR_SEMANTIC_GRAY -> BizColors.TextSecondary
-        Lamps.COLOR_SEMANTIC_GREEN -> Color(0xFF73E4AF)
-        else -> BizColors.TextPrimary
+        Lamps.COLOR_M_RED -> Danger
+        Lamps.COLOR_SEMANTIC_AMBER -> Warn
+        Lamps.COLOR_M_BLUE -> Info
+        Lamps.COLOR_SEMANTIC_GRAY -> TextSecondary
+        Lamps.COLOR_SEMANTIC_GREEN -> Ok
+        else -> TextPrimary
     }
 
 @Composable
@@ -55,9 +55,9 @@ private fun ReadoutGrid(rows: List<Pair<String, String>>, feature: Boolean = fal
                             val tint = when {
                                 value == "—" -> BizColors.TextSecondary
                                 key == "READY" && value == "已点亮" -> BizColors.Accent
-                                value.startsWith("红") || value == "检查雷达 #35" -> Color(0xFFFF908A)
-                                value.startsWith("黄") -> Color(0xFFFFCA72)
-                                value.startsWith("绿") -> Color(0xFF73E4AF)
+                                value.startsWith("红") || value == "检查雷达 #35" -> BizColors.Danger
+                                value.startsWith("黄") -> BizColors.Warn
+                                value.startsWith("绿") -> BizColors.Ok
                                 else -> BizColors.TextPrimary
                             }
                             Text(
@@ -158,10 +158,10 @@ internal fun DriverAssistPanel(vehicle: StandardVehicleState, link: ClusterLinkS
                     val on = body and (1 shl bit) != 0
                     IndicatorPill(name, when {
                         !on -> null
-                        bit <= 5 || bit == 13 -> Color(0xFFFF908A)
-                        bit == 6 -> Color(0xFF73E4AF)
-                        bit == 7 -> Color(0xFF8ABDFF)
-                        bit == 8 || bit == 9 || bit == 12 -> Color(0xFFFFCA72)
+                        bit <= 5 || bit == 13 -> BizColors.Danger
+                        bit == 6 -> BizColors.Ok
+                        bit == 7 -> BizColors.Info
+                        bit == 8 || bit == 9 || bit == 12 -> BizColors.Warn
                         else -> BizColors.Accent
                     })
                 }

@@ -384,7 +384,7 @@ private fun ContributorPill(entry: ContributorEntry) {
     Surface(
         color = BizColors.CardSub,
         shape = RoundedCornerShape(999.dp),
-        border = BorderStroke(1.dp, Color(0xFF2C374A)),
+        border = BorderStroke(1.dp, BizColors.Border),
     ) {
         Row(
             modifier = Modifier.padding(start = 8.dp, end = 16.dp, top = 7.dp, bottom = 7.dp),
@@ -400,7 +400,7 @@ private fun ContributorPill(entry: ContributorEntry) {
             ) {
                 Text(
                     text = entry.badgeText,
-                    color = entry.accentColor,
+                    color = if (BizColors.isDark) entry.accentColor else BizColors.TextPrimary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                 )

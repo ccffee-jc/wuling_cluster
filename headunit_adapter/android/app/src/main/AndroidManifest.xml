@@ -39,6 +39,8 @@
 
         <activity
             android:name=".MainActivity"
+            android:configChanges="uiMode"
+            android:theme="@style/HubWindow"
             android:exported="true"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize"
@@ -61,10 +63,29 @@
 
         <receiver
             android:name=".ClusterBootReceiver"
+            android:directBootAware="true"
             android:enabled="true"
             android:exported="false">
             <intent-filter>
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.ACTION_SHUTDOWN" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 车机厂商的自定义广播可能来自独立的电源服务，限制发送方权限。 -->
+        <receiver
+            android:name=".ClusterPowerReceiver"
+            android:directBootAware="true"
+            android:exported="true"
+            android:permission="android.permission.DEVICE_POWER">
+            <intent-filter>
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="android.intent.action.ACTION_PREBOOT_IPO" />
+                <action android:name="android.intent.action.ACTION_BOOT_IPO" />
+                <action android:name="android.intent.action.ACTION_BOOT_HU" />
+                <action android:name="android.intent.action.ACTION_SHUTDOWN_HU_BEFORE" />
+                <action android:name="android.intent.action.ACTION_SHUTDOWN_HU" />
             </intent-filter>
         </receiver>
 
