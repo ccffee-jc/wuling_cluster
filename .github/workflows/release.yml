@@ -205,6 +205,19 @@ jobs:
           path: ${{ runner.temp }}/release-assets/*
           retention-days: 14
 
+      - name: Summarize commits for the release
+        if: steps.meta.outputs.should_publish == 'true'
+        continue-on-error: true
+        timeout-minutes: 1
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
+        run: |
+          if ! timeout --kill-after=2s 30s python3 .github/scripts/release_notes.py "$RUNNER_TEMP/release-notes.md"; then
+            echo "::warning::更新日志生成失败或超时，继续使用原发布说明。"
+          fi
+
       - name: Publish GitHub Release
         if: steps.meta.outputs.should_publish == 'true'
         uses: softprops/action-gh-release@v2
