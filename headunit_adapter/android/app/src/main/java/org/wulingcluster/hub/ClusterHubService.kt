@@ -10,7 +10,9 @@ import android.content.Intent
 import android.os.Binder
 import android.os.Build
 import android.os.IBinder
+import android.util.Log
 import android.view.Surface
+import kotlinx.coroutines.*
 import org.wulingcluster.sdk.ClusterHubConstants
 import org.wulingcluster.sdk.IClusterDataCallback
 import org.wulingcluster.sdk.IClusterDataService
@@ -24,6 +26,10 @@ import org.wulingcluster.sdk.VideoChannel
  * - 对外暴露 IClusterDataService（开放车况数据）与 IClusterVideoService（零拷贝 Surface 视频合成）
  */
 class ClusterHubService : Service() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var startup: Job? = null
+    private var foreground = false
+    private var explicitStart = false
 
     private val dataBinder = object : IClusterDataService.Stub() {
         override fun subscribe(
@@ -72,18 +78,75 @@ class ClusterHubService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        ClusterHubRuntime.init(applicationContext)
-        startForegroundNotification()
-        ClusterHubRuntime.startServices()
+        // 不在提升前台服务之前扫描主题、导入素材或启动网络模块。
+        try {
+            startForegroundNotification()
+            foreground = true
+            ClusterPower.foregroundResult(null)
+        } catch (e: RuntimeException) {
+            recordFailure("系统未允许前台服务", e)
+            stopSelf()
+            ClusterPower.foregroundResult(e)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        ClusterHubRuntime.startServices()
+        if (!foreground) return START_NOT_STICKY
+        val automatic = intent == null || intent.action == ClusterPower.AUTO_START
+        if (!automatic) {
+            explicitStart = true
+            ClusterHubRuntime.setPowerStandby(false)
+        }
+        // 过期的自动请求不能停掉用户刚手动启动或已经绑定的服务。
+        if (ClusterHubRuntime.serviceRunning || startup?.isActive == true) return START_STICKY
+        if (automatic && !ClusterPower.canStart(this)) {
+            stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
+        explicitStart = !automatic
+        val reason = when {
+            intent == null -> "系统重建"
+            automatic -> "自动启动"
+            else -> "主动启动"
+        }
+        startup = scope.launch {
+            for ((attempt, wait) in PowerCycle.retryDelaysMs.withIndex()) {
+                delay(wait)
+                if (!explicitStart && !ClusterPower.canStart(applicationContext)) break
+                try {
+                    withContext(Dispatchers.IO) { ClusterHubRuntime.init(applicationContext) }
+                    if (!explicitStart && !ClusterPower.canStart(applicationContext)) break
+                    ClusterHubRuntime.startServices()
+                    if (ClusterHubRuntime.serviceRunning) {
+                        BootDiagnostics.record(applicationContext, "$reason · 前台服务已就绪，等待仪表连接")
+                    }
+                    return@launch
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    recordFailure("初始化第 ${attempt + 1} 次失败", e)
+                }
+            }
+            if (!ClusterHubRuntime.serviceRunning) stopSelf()
+        }
         return START_STICKY
     }
 
+    private fun recordFailure(stage: String, error: Exception) {
+        Log.w("ClusterBoot", stage, error)
+        BootDiagnostics.record(applicationContext, "$stage · ${error.javaClass.simpleName}")
+    }
+
     override fun onBind(intent: Intent?): IBinder? {
-        ClusterHubRuntime.startServices()
+        if (!foreground) return null
+        // 直接绑定的外部应用可能先于启动请求到达，交付 Binder 前须保证视频层可用。
+        try {
+            ClusterHubRuntime.init(applicationContext)
+            ClusterHubRuntime.startServices()
+        } catch (e: Exception) {
+            recordFailure("外部绑定初始化失败", e)
+            return null
+        }
         return when (intent?.action) {
             ClusterHubConstants.ACTION_DATA_SERVICE -> dataBinder
             ClusterHubConstants.ACTION_VIDEO_SERVICE -> videoBinder
@@ -93,7 +156,7 @@ class ClusterHubService : Service() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW &&
+        if (ClusterHubRuntime.runtimeReady && level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW &&
             level != ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
             ClusterHubRuntime.compositor.trimMemory()
         }
@@ -101,12 +164,13 @@ class ClusterHubService : Service() {
 
     override fun onLowMemory() {
         super.onLowMemory()
-        ClusterHubRuntime.compositor.trimMemory()
+        if (ClusterHubRuntime.runtimeReady) ClusterHubRuntime.compositor.trimMemory()
     }
 
     override fun onDestroy() {
+        scope.cancel()
+        if (ClusterHubRuntime.serviceRunning) ClusterHubRuntime.stopServices()
         super.onDestroy()
-        ClusterHubRuntime.stopServices()
     }
 
     private fun startForegroundNotification() {

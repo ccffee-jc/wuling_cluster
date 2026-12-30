@@ -31,7 +31,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -163,7 +162,7 @@ fun DataBusScreen() {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     lamps.forEach { lamp ->
                         val on = fresh && vehicle.hasLamp(lamp.key)
-                        IndicatorPill(lamp.label, if (on) lampTint(lamp.key, vehicle) else null)
+                        IndicatorPill(lamp.label, if (on) BizColors.lampTint(lamp.key, vehicle) else null)
                     }
                 }
             }
@@ -268,7 +267,11 @@ fun SettingsScreen() {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             BizCard(modifier = Modifier.weight(1f)) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("车型识别与连接诊断", color = BizColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("车型识别与连接诊断", Modifier.weight(1f), color = BizColors.TextPrimary,
+                            fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        BootDiagnosticsPanel()
+                    }
                     val current = link.deviceInfo.takeIf { link.vehicleFresh }
                     KeyVal("当前车型", current?.displayName ?: "等待仪表车况")
                     KeyVal("识别方式", current?.detectedBy ?: "—")
@@ -379,7 +382,7 @@ fun SettingsScreen() {
                     modifier = Modifier
                         .fillMaxSize()
                         .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFF0A0D13))
+                        .background(BizColors.Bg)
                         .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {

@@ -176,8 +176,10 @@ internal fun WallpaperPreview(
             }
         }
     }, contentAlignment = Alignment.Center) {
-        if (error) Text("无法预览，请检查素材和背景尺寸。", color = BizColors.Warn)
-        else bitmap?.let { Image(it.asImageBitmap(), "壁纸效果", Modifier.fillMaxSize()) } ?: CircularProgressIndicator()
+        val previewColors = bizPalette(dark = true)
+        if (error) Text("无法预览，请检查素材和背景尺寸。", color = previewColors.Warn)
+        else bitmap?.let { Image(it.asImageBitmap(), "壁纸效果", Modifier.fillMaxSize()) }
+            ?: CircularProgressIndicator(color = previewColors.Accent)
     }
 }
 
@@ -202,7 +204,8 @@ internal fun WallpaperPoster(pkg: ThemePackage, draft: WallpaperDraft, imports: 
             if (duration < 0L) Text("无法打开视频，请检查文件。", color = BizColors.Warn)
             if (error.isNotBlank()) Text(error, color = BizColors.Warn)
             Box(Modifier.fillMaxWidth().height(142.dp).background(Color.Black), contentAlignment = Alignment.Center) {
-                poster?.let { Image(it.asImageBitmap(), "视频帧", Modifier.fillMaxSize()) } ?: Text("读取视频帧…")
+                poster?.let { Image(it.asImageBitmap(), "视频帧", Modifier.fillMaxSize()) }
+                    ?: Text("读取视频帧…", color = Color.White)
             }
             if (duration > 0L) {
                 Num("位置 ms", at, Modifier.fillMaxWidth()) { if (!busy) at = it.roundToLong().coerceIn(0, duration - 1) }

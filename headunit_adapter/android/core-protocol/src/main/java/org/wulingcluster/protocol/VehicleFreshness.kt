@@ -1,6 +1,7 @@
 package org.wulingcluster.protocol
 
 import org.wulingcluster.sdk.StandardVehicleState
+import kotlin.math.abs
 
 /** Guarded by the adapter monitor. Valid frames arrive at least once per second. */
 internal class VehicleFreshness {
@@ -34,5 +35,31 @@ internal class VehicleFreshness {
 
     companion object {
         const val TIMEOUT_MS = 1800L
+    }
+}
+
+/** 只跨车况连接保留时钟基准，不把旧车况当作当前显示数据。由适配器锁保护。 */
+internal class InstrumentPowerCycle {
+    private var generation = -1L
+    private var hostMs = 0L
+    private var tick = 0L
+
+    fun observe(sample: VehicleSample, helloTick: Long): Boolean {
+        val current = sample.state.uptimeMs
+        // 两路独立 TCP 报文可能先后到达。等控制和车况时钟一致再判断，以免使用旧连接的首帧。
+        if (current == 0L || helloTick == 0L ||
+            abs((current - helloTick).toInt().toLong()) > VehicleFreshness.TIMEOUT_MS
+        ) return false
+        val elapsed = sample.receivedAtMs - hostMs
+        val ticks = (current - tick) and 0xffff_ffffL
+        // 休眠可能仅暂停仪表时钟。要求计数明确倒退、新起点落在离线期，且排除 32 位自然回绕。
+        val rebooted = generation >= 0 && sample.generation != generation &&
+            tick - current > VehicleFreshness.TIMEOUT_MS &&
+            elapsed >= 0L && current <= elapsed + VehicleFreshness.TIMEOUT_MS &&
+            abs(ticks - elapsed) > 10_000L
+        generation = sample.generation
+        hostMs = sample.receivedAtMs
+        tick = current
+        return rebooted
     }
 }

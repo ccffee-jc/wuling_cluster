@@ -16,6 +16,8 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -32,6 +34,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -80,9 +83,9 @@ internal fun Action(
     click: () -> Unit,
 ) {
     val bg =
-        if (primary) BizColors.Accent else if (selected) Color(0xFF1D403F) else BizColors.CardSub
+        if (primary) BizColors.Accent else if (selected) BizColors.Selected else BizColors.CardSub
     val fg =
-        if (primary) Color(0xFF092725)
+        if (primary) BizColors.OnAccent
         else if (selected) BizColors.Accent else BizColors.TextPrimary
     Surface(
         onClick = click,
@@ -169,10 +172,10 @@ internal fun rememberNotice(): (String) -> Unit {
 }
 
 @Composable
-fun HubRootShell() {
+internal fun HubRootShell(themeMode: AppThemeMode, onThemeMode: (AppThemeMode) -> Unit) {
     var route by rememberSaveable { mutableStateOf("home") }
     var project by rememberSaveable { mutableStateOf("") }
-    val prefs = LocalContext.current.getSharedPreferences("studio_display", 0)
+    val prefs = LocalContext.current.getSharedPreferences(AppThemeMode.DISPLAY_PREFS, 0)
     var top by remember { mutableIntStateOf(prefs.getInt("top", Hub.platform.topOverlayDp)) }
     val repo = Hub.themeRepo
     val scope = rememberCoroutineScope()
@@ -277,7 +280,7 @@ fun HubRootShell() {
                         }
                     else LaunchedEffect(project) { navigate("library") }
                 }
-                else -> SettingsHub(sourceTab, { navigate("store") }, top) {
+                else -> SettingsHub(sourceTab, { navigate("store") }, themeMode, onThemeMode, top) {
                     top = it
                     prefs.edit().putInt("top", it).apply()
                 }
@@ -303,7 +306,7 @@ internal fun CompactChip(
     enabled: Boolean = true,
     click: () -> Unit,
 ) {
-    val bg = if (selected) Color(0xFF1D403F) else BizColors.CardSub
+    val bg = if (selected) BizColors.Selected else BizColors.CardSub
     val fg = if (selected) BizColors.Accent else BizColors.TextPrimary
     Surface(
         onClick = click,
@@ -370,25 +373,26 @@ private fun OverviewLamps(link: ClusterLinkSnapshot) {
     }
     val vehicle by Hub.vehicle.collectWhileStarted(::sameOverviewLamps)
     val live = link.matches(vehicle)
+    val colors = BizColors
     val activeLampEntries = remember(
-        live, vehicle.activeLamps, vehicle.adasCollisionState, vehicle.hdcState,
+        colors, live, vehicle.activeLamps, vehicle.adasCollisionState, vehicle.hdcState,
         vehicle.brakeRedActive, vehicle.driverAssist?.workingIndicator, vehicle.driverAssist?.setSpeedKmh,
     ) {
         if (!live) emptyList() else buildList {
             for (lamp in Xg10Protocol.F510S_LAMP_TABLE) {
-                if (vehicle.hasLamp(lamp.key)) add(lamp.label to lampTint(lamp.key, vehicle))
+                if (vehicle.hasLamp(lamp.key)) add(lamp.label to colors.lampTint(lamp.key, vehicle))
             }
             for (key in vehicle.activeLamps) {
                 if (Xg10Protocol.F510S_LAMP_TABLE.none { it.key == key }) {
                     val label = if (key == "hv") Xg10Protocol.HV_LAMP.label else key
-                    add(label to lampTint(key, vehicle))
+                    add(label to colors.lampTint(key, vehicle))
                 }
             }
             vehicle.driverAssist?.let { assist ->
                 if (assist.workingIndicator in 1..5) {
-                    add("巡航 · ${assist.indicatorLabel()}" to BizColors.Accent)
+                    add("巡航 · ${assist.indicatorLabel()}" to colors.Accent)
                 }
-                assist.setSpeedKmh?.let { add("设定 $it km/h" to BizColors.TextPrimary) }
+                assist.setSpeedKmh?.let { add("设定 $it km/h" to colors.TextPrimary) }
             }
         }
     }
@@ -901,14 +905,16 @@ private fun FullWidthNavPreviewContent(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            NavPreview.Content {
-                if (linkVehicleBlocked) {
-                    Title("等待新车况，仪表暂停投屏")
-                } else if (waitingExternalVideo) {
-                    Title("等待外部视频，收到新画面后自动恢复")
-                } else {
-                    key(previewWidth, previewHeight) {
-                        LivePreview(previewWidth, previewHeight, fullResolution = true)
+            BusinessClusterTheme(dark = true) {
+                NavPreview.Content {
+                    if (linkVehicleBlocked) {
+                        Title("等待新车况，仪表暂停投屏")
+                    } else if (waitingExternalVideo) {
+                        Title("等待外部视频，收到新画面后自动恢复")
+                    } else {
+                        key(previewWidth, previewHeight) {
+                            LivePreview(previewWidth, previewHeight, fullResolution = true)
+                        }
                     }
                 }
             }
@@ -1403,7 +1409,49 @@ private fun ThemeManifest.modelSummary(): String {
 }
 
 @Composable
-private fun SettingsHub(showSource: Boolean, openStore: () -> Unit, top: Int, onTop: (Int) -> Unit) {
+private fun ThemeModeSelector(mode: AppThemeMode, onSelect: (AppThemeMode) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text("主题色", fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = BizColors.TextPrimary)
+            Text("仅调整应用界面，仪表投屏和主题预览保持原设置。", fontSize = 14.sp, color = BizColors.TextSecondary)
+        }
+        Row(
+            Modifier.widthIn(max = 560.dp).fillMaxWidth().selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            AppThemeMode.entries.forEach { option ->
+                val selected = mode == option
+                val shape = RoundedCornerShape(10.dp)
+                Row(
+                    Modifier.weight(1f)
+                        .clip(shape)
+                        .background(if (selected) BizColors.Selected else BizColors.Card)
+                        .border(1.dp, if (selected) BizColors.Accent else BizColors.Border, shape)
+                        .selectable(selected, role = Role.RadioButton, onClick = { onSelect(option) })
+                        .heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                ) {
+                    RadioButton(selected = selected, onClick = null)
+                    Text(
+                        option.label, color = if (selected) BizColors.Accent else BizColors.TextPrimary,
+                        fontSize = 16.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsHub(
+    showSource: Boolean,
+    openStore: () -> Unit,
+    themeMode: AppThemeMode,
+    onThemeMode: (AppThemeMode) -> Unit,
+    top: Int,
+    onTop: (Int) -> Unit,
+) {
     var tab by rememberSaveable { mutableIntStateOf(if (showSource) 2 else 0) }
     val startOnBoot by Hub.startOnBoot.collectWhileStarted()
     val persist by Hub.persistEnabled.collectWhileStarted()
@@ -1429,8 +1477,9 @@ private fun SettingsHub(showSource: Boolean, openStore: () -> Unit, top: Int, on
                     Modifier.padding(24.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
+                    ThemeModeSelector(themeMode, onThemeMode)
                     Toggle("开机自启动", startOnBoot, Hub::setStartOnBoot)
-                    Text("车机开机后在后台启动仪表服务，不打开主界面。", color = BizColors.TextSecondary)
+                    Text("开机或休眠唤醒后在后台启动仪表服务。可在「连接诊断 → 开机与唤醒」查看记录。", color = BizColors.TextSecondary)
                     Toggle("上电恢复投屏", persist) { Hub.setPersistence(it, splash) }
                     Toggle("恢复时显示欢迎画面", splash) { Hub.setPersistence(persist, it) }
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
