@@ -23,7 +23,7 @@ python -B "$scripts/render_theme.py" work/preview.wctheme.zip work/shots --andro
 python -B "$scripts/wctheme.py" check work/shots/roundtrip.wctheme.zip
 ```
 
-脚本先静态校验，再在 Robolectric Android 34 隔离应用环境里运行项目的 `ThemeRepository` 和 `ThemeCanvasRenderer`。它确认导入、导出、重导入的节点一致，并检查及激活自动档案和 `supportedModels` 声明的本地已知车型。未声明时默认检查 F510C、F510S 和 F410S。模拟启用只发生在测试进程中。`roundtrip.wctheme.zip` 供复核，不作为成品替代原始包。每个适用车型生成 32 张 1280×480 的 PNG。固定输入只会触发主题已包含的节点，未放置的组件不会凭空出现。
+脚本先静态校验，再在 Robolectric Android 34 隔离应用环境里运行项目的 `ThemeRepository` 和 `ThemeCanvasRenderer`。它确认导入、导出、重导入的节点一致，并检查及激活自动档案和 `supportedModels` 声明的本地已知车型。未声明时默认检查 F510C、F510S、F410S 和 EQ100。模拟启用只发生在测试进程中。`roundtrip.wctheme.zip` 供复核，不作为成品替代原始包。每个适用车型生成 32 张 1280×480 的 PNG，云朵纯电车型额外生成两张，共 34 张。固定输入只会触发主题已包含的节点，未放置的组件不会凭空出现。
 
 | 文件后缀 | 目视检查 |
 | --- | --- |
@@ -32,6 +32,7 @@ python -B "$scripts/wctheme.py" check work/shots/roundtrip.wctheme.zip
 | `alert` | 接管、偏离等告警能否读全，和胎压页是否冲突 |
 | `ev` | 纯电布局、行程卡，是否残留燃油行 |
 | `idle`、`door` | 无导航、驻车、开门和近光，顶栏和车模是否合适 |
+| `EQ100-ambient`、`EQ100-tail` | 云朵独有。保持贯穿灯信号，比较尾门关闭和打开时的车身与灯光，尾门打开后贯穿灯应隐藏 |
 | `reverse`、`charging`、`tires` | 倒挡与制动和转向灯、充电中、低压高压和缺失轮胎 |
 | `target-1` 至 `target-7` | 分别输入小车、货车、骑行者、行人、锥桶、客车、未分类目标，ACC 关闭 |
 | `navigation`、`cruise`、`cruise-day` | 长路名、服务区、车道、路况、巡航四方向信号灯与日夜壁纸 |
@@ -39,4 +40,4 @@ python -B "$scripts/wctheme.py" check work/shots/roundtrip.wctheme.zip
 | `expired`、`no-media`、`invalid` | 灯组和电子眼到期、音乐源关闭、车况失联及多字段缺失 |
 | `p0`、`p1`、`p2`、`p4`、`p5` | 对五个逻辑页分别截图。检查页内重复、空白或遮挡，另测真实翻页顺序 |
 
-截图来自固定车辆、路线与媒体样例。静帧能查排版，不能证明按键路由、实时延迟、闪烁、歌词滚动、视频合成、实车信号与硬件兼容性。若自定义字体在 Windows 临时目录发生锁定、依赖缺失或版本 API 不一致，保留具体报错，区分模拟环境故障与主题问题。F410S 预览为通用矢量示意车模，支持 5 个门位和 8 个灯位。App 编辑器可切换车型、路线导航、道路巡航、区间测速、提醒过期、无导航及音乐开关。离线脚本给部分 App 指标注入固定示例值，例如版本 DEMO、CPU 17.5%、发送质量 90、绘制 20 帧每秒。这些数字不能作为性能测试结果。系统时间来自模拟环境，未模拟的通道请在 App 中补查。验证报告按实际完成范围写。
+截图来自固定车辆、路线与媒体样例。静帧能查排版，不能证明按键路由、实时延迟、闪烁、歌词滚动、视频合成、实车信号与硬件兼容性。若自定义字体在 Windows 临时目录发生锁定、依赖缺失或版本 API 不一致，保留具体报错，区分模拟环境故障与主题问题。F410S 和 EQ100 使用 APK 内对应车型的车模素材，素材缺失时可能回退到示意车模。云朵的逻辑页 4、5 不模拟原车页码。App 编辑器可切换车型、路线导航、道路巡航、区间测速、提醒过期、无导航及音乐开关。离线脚本给部分 App 指标注入固定示例值，例如版本 DEMO、CPU 17.5%、发送质量 90、绘制 20 帧每秒。这些数字不能作为性能测试结果。系统时间来自模拟环境，未模拟的通道请在 App 中补查。验证报告按实际完成范围写。

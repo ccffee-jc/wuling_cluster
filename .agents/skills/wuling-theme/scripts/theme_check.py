@@ -8,7 +8,7 @@ from pathlib import Path
 CAT = json.loads((Path(__file__).resolve().parents[1] / "references/catalog.json").read_text(encoding="utf-8"))
 DRAW = set("GROUP BACKGROUND IMAGE TEXT ARC_GAUGE PROGRESS_BAR LAMP PAGE_CARD VIDEO_SLOT INSTRUMENT".split())
 DOORS = set("front_left front_right rear_left rear_right tail".split())
-LIGHTS = set("low_beam high_beam turn_left turn_right position rear_fog brake reverse".split())
+LIGHTS = set("low_beam high_beam turn_left turn_right position rear_fog brake reverse ambient".split())
 KNOWN = set(CAT["signals"]) | {"lamp." + key for key in CAT["lamps"]}
 
 

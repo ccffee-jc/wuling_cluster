@@ -19,8 +19,38 @@ from theme_check import CAT, KNOWN, require, verify_scene
 
 M = 1024 * 1024
 RESERVED = {"nav_fullbleed_hud", "music_fullscreen_stage", "apple_triple_cluster"}
-TARGETS = ("MULTI_XG10", "F510C", "F510S", "F410S", "ICV224_XG10")
+DEFAULT_MODELS = ("F510C", "F510S", "F410S", "EQ100")
+TARGETS = ("MULTI_XG10", *DEFAULT_MODELS, "ICV224_XG10")
 ROOTS = {"manifest.json", "layout.json", "resources.json", "preview.png"}
+RUNTIME4_SIGNALS = {
+    "vehicle.fuel_gauge_percent", "vehicle.energy_flow_code", "vehicle.energy_flow_engine_active",
+    "vehicle.energy_flow_engine", "vehicle.last_50km_fuel_l_per_100km",
+    "vehicle.cumulative_fuel_l_per_100km", "vehicle.instant_fuel_l_per_100km",
+}
+RUNTIME4_CONDITIONS = {"state:flow_engine_on", "state:flow_engine_off", "model:EQ100", "state:eq100_ambient"}
+
+
+def layout_runtime(doc):
+    """Use V2 wire fields, including hidden nodes and group visibility rules."""
+    runtime = 1
+    for node in doc["nodes"]:
+        for part in node["components"]:
+            if part["type"] == "Binding" and part["source"] in RUNTIME4_SIGNALS:
+                return 4
+            if part["type"] == "Visibility":
+                cond = part.get("condition", "")
+                if cond in RUNTIME4_CONDITIONS or cond.partition(":")[2].partition(":")[0] in RUNTIME4_SIGNALS:
+                    return 4
+            if part.get("component") == "CAR":
+                params = part.get("params") or {}
+                if isinstance(params, str):
+                    params = json.loads(params) if params.lstrip().startswith("{") else {}
+                if params.get("source") and ("ambient" in params.get("lights", {}) or
+                        any(k.startswith("ambient+") for k in params.get("combinations", {}))):
+                    return 4
+            if "wallpaper" in part:
+                runtime = 3
+    return runtime
 
 
 def encode(obj):
@@ -136,7 +166,9 @@ def validate(path, preview=None, *, draft=False, overlay=None):
     manifest = parse(read("manifest.json"))
     ident = manifest["id"]
     require(re.fullmatch(r"[A-Za-z0-9_-]{1,128}",ident) and manifest["name"].strip(), "主题 ID 或名称错误")
-    require(manifest["schemaVersion"] == 2 and manifest.get("minRuntime",1) in (1,2,3), "仅支持 V2，minRuntime 最高 3")
+    runtime = manifest.get("minRuntime", 1)
+    require(manifest["schemaVersion"] == 2 and type(runtime) is int and 1 <= runtime <= 4,
+            "仅支持 V2，minRuntime 须为 1 至 4 的整数")
     if ident.startswith("preset_") or ident in RESERVED:
         notes.append("内置 ID 会被应用重命名。新主题建议换用独立 ID")
     needs = manifest.get("requiredSignals",[])
@@ -144,23 +176,29 @@ def validate(path, preview=None, *, draft=False, overlay=None):
             "requiredSignals 包含未知信号，查 list signals")
     main = parse(read("layout.json"))
     scene = verify_scene(main, manifest["width"], manifest["height"], "主布局", asset, notes, draft)
-    def has_wallpaper(doc):
-        return any("wallpaper" in c for n in doc["nodes"] for c in n["components"])
-    needs_wallpaper = has_wallpaper(main)
     variants = manifest.get("variants",{})
+    # The app may populate supportedModels for a generic theme. Only explicit targeting needs EQ100 support.
+    eq100 = manifest.get("modelId") == "EQ100" or "EQ100" in variants
+    # A declared minRuntime=3 alone does not imply a scene wallpaper or an App version floor.
+    floor = 4 if runtime == 4 or eq100 or RUNTIME4_SIGNALS.intersection(needs) else layout_runtime(main)
     for target, key in variants.items():
         require(key.startswith("variants/") and key.endswith(".json"), f"变体路径错误 {key}")
         if target not in TARGETS:
             notes.append(f"当前车型档案可能无法匹配 {target}")
         variant = parse(read(key))
-        needs_wallpaper |= has_wallpaper(variant)
         verify_scene(variant,variant["width"],variant["height"],target,asset,notes,draft)
+        floor = max(floor, layout_runtime(variant))
 
-    if needs_wallpaper and manifest.get("minRuntime", 1) < 3:
-        require(data is None, "壁纸主题的 minRuntime 须为 3")
-        manifest["minRuntime"] = 3
-        files["manifest.json"] = encode(manifest)
-        notes.append("打包时将壁纸主题 minRuntime 提升为 3，布局保持 V2")
+    if floor >= 3:
+        code = manifest.get("minAppVersionCode", 1)
+        require(type(code) is int and 1 <= code <= 2147483647, "minAppVersionCode 须为正整数")
+        code = max(10004 if floor == 4 else 10002, code)
+        name = f"{code // 10000}.{code // 100 % 100}.{code % 100}"
+        if runtime < floor or manifest.get("minAppVersionCode") != code or manifest.get("minAppVersionName") != name:
+            require(data is None, f"此主题须声明 minRuntime={floor}、minAppVersionCode={code}、minAppVersionName={name}")
+            manifest.update(minRuntime=floor, minAppVersionCode=code, minAppVersionName=name)
+            files["manifest.json"] = encode(manifest)
+            notes.append(f"打包时将声明 minRuntime={floor}，最低 App 版本 {name}（{code}），布局保持 V2")
     if any(key.startswith("videos/") for key in sizes):
         notes.append("仅校验 MP4 结构、尺寸与时长，解码及播放需使用新版 App 确认")
     for key in sorted(set(sizes) | set(variants.values())):
@@ -298,9 +336,10 @@ def create_variant(args):
     root = args.directory.resolve()
     require(root.is_dir() and not (root/"project.json").exists(), "请指定新建或解包的工作目录")
     manifest = root/"manifest.json"
-    require(not manifest.is_symlink(), "清单不能是符号链接")
-    data, _ = validate(root, draft=True)
-    original = data["manifest.json"]
+    require(not manifest.is_symlink() and manifest.stat().st_size <= safe("manifest.json"), "清单无效")
+    # Compare against the unmodified draft, not the in-memory manifest prepared for packing.
+    original = manifest.read_bytes()
+    data, _ = validate(root, draft=True, overlay={"manifest.json": original})
     doc = parse(original)
     variants = doc.setdefault("variants", {})
     key = f"variants/{args.target}.json"
@@ -388,7 +427,7 @@ def main():
     p.add_argument("directory",type=Path)
     p.add_argument("--name",required=True)
     p.add_argument("--base",choices=("blank","basic","nav","tour"),default="blank",help="默认 blank，从零节点开始")
-    p.add_argument("--model",default="MULTI_XG10")
+    p.add_argument("--model",default="MULTI_XG10",help="显示档案，默认 MULTI_XG10，可选 " + "、".join(TARGETS))
     p.add_argument("--author",default="user")
     p.add_argument("--id")
     p=cmds.add_parser("variant",help="从主布局复制一份独立车型变体")

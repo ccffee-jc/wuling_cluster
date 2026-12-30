@@ -29,7 +29,7 @@ python -B "$tool" check work/draft --draft
 - 每条规则的 `style` 保留首项，`additionalStyles` 数组按顺序放后续各项，`intervalSeconds` 与 `style` 同级。每项都可独立裁剪、调色和设置播放参数。静态兼容导出和不支持轮播的旧版壁纸读取器取首项，静态视频画面使用其封面。
 - 共用的 `default` 始终放在末尾。可单独设 `night`、`day`，也可设 `parked`、`charging`、`driving`、`navigation`、`cruise`、`eco`、`eco_plus`、`normal`、`sport`，后九项支持 `+day` 或 `+night` 后缀，合计 30 个唯一条件。`navigation` 表示路线导航，`cruise` 表示高德道路巡航，车辆定速巡航或 ACC 不触发它。旧版 App 可能无法导入含巡航规则的主题。充电和驻车同时匹配时，将更具体的充电规则排在前面。
 - `style.kind` 支持 `solid`、`gradient`、`image`、`video`。图像的 `asset` 与 MP4 的 `poster` 位于 `assets/`。MP4 的 `asset` 在 `videos/`，单文件不超过 16 MiB，长边不超过 1920，短边不超过 1088。建议 1280×480 H.264，播放时忽略音轨。壁纸节点区域最多 2,097,152 像素。
-- `pack` 遇到壁纸时将包内 `minRuntime` 提升为 3，布局保持 V2。需要旧版支持时，在新版 App 使用静态兼容导出。它会保留日夜画面，舍去动态视频和车辆状态切换。模拟脚本生成的封面副本仍需运行时 3。
+- `pack` 检查主布局和所有车型变体。只要其中一份使用场景壁纸，包内最低要求就会提升至运行时 3、App 1.0.2（10002），布局保持 V2。需要旧版支持时，在新版 App 使用静态兼容导出。它会保留日夜画面，舍去动态视频和车辆状态切换。模拟脚本生成的封面副本仍需运行时 3，使用云朵专属功能等更高版本特性时保留更高下限。
 
 ## 可重复使用的 --set 参数
 

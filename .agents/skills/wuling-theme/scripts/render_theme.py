@@ -131,6 +131,7 @@ def render(args):
     out = args.output.expanduser().absolute()
     require(not out.exists() and not out.is_symlink(), f"请使用尚不存在的目录 {out}")
     out = out.resolve()
+    import wctheme
     subprocess.run([sys.executable, "-B", "-X", "utf8", str(HERE / "wctheme.py"), "check", str(archive)], check=True)
     android = location(args.android_root, "--android-root")
     apk = need_file(android / "app/build/outputs/apk/debug/app-debug.apk")
@@ -177,15 +178,14 @@ def render(args):
                             "-d", compiled, "-cp", runtime_cp, HERE / "render/ImportSmoke.java"],
                            cwd=stage, check=True)
             subprocess.run([*jvm, f"-DthemeZip={preview_archive}", f"-Dshots={shots}", f"-Dapk={apk}",
-                            f"-DappVersionCode={version}",
+                            f"-DappVersionCode={version}", f"-DdefaultModels={','.join(wctheme.DEFAULT_MODELS)}",
                             f"-Dicons={res / 'assets/f510s_icons'}", "-Drobolectric.offline=true",
                             f"-Drobolectric.dependency.dir={deps}", "-Xmx1536m", "-cp", runtime_cp,
                             "org.junit.runner.JUnitCore", "local.ImportSmoke"], cwd=stage, check=True)
             roundtrip = need_file(shots / "roundtrip.wctheme.zip")
             with zipfile.ZipFile(roundtrip) as archive_out:
                 declared = json.loads(archive_out.read("manifest.json")).get("supportedModels")
-            import wctheme
-            models = [m for m in (declared or ("F510C", "F510S", "F410S"))
+            models = [m for m in (declared or wctheme.DEFAULT_MODELS)
                       if m in wctheme.TARGETS and m != "MULTI_XG10"]
             require(models, "主题没有可预览的车型")
             if posters:
@@ -196,8 +196,10 @@ def render(args):
             scenes.extend(f"target-{n}" for n in range(1, 8))
             import theme_check
             scenes.extend(f"p{n}" for n in theme_check.CAT["pages"])
-            missing = [f"{model}-{scene}.png" for model in models for scene in scenes
-                       if not (shots / f"{model}-{scene}.png").is_file()]
+            expected = [f"{model}-{scene}.png" for model in models for scene in scenes]
+            if "EQ100" in models:
+                expected.extend(["EQ100-ambient.png", "EQ100-tail.png"])
+            missing = [name for name in expected if not (shots / name).is_file()]
             require(not missing, f"车型截图缺失 {missing}")
             for item in shots.iterdir():
                 shutil.move(str(item), str(out / item.name))

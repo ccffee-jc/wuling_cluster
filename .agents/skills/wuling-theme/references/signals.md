@@ -20,6 +20,19 @@ python -B "$tool" list lamps
 | `media` | 歌曲、播放状态、时间、歌词、进度及音乐桥提供的数据。`media.lyric_progress` 显示本句进度百分比。封面使用 `IMAGE` 的 `dynamic=media.cover` 或 `COVER`，氛围背景使用 `BACKGROUND` 的 `dynamic=media.cover_ambient`。 |
 | `system`、`app` | 系统日期、时间、应用版本、连接状态及实时性能等。可用 `app.sessionReady`、`app.vehicleFresh`、`app.cpuPercent`、`app.sentQuality`、`app.drawFps` 观察会话、车况、CPU、发送质量和绘制帧率。车端与系统时钟来源不同。应用的操作按钮、管理功能和外部服务仍由 App 提供。 |
 
+## 宝骏云朵 EQ100
+
+- `model:EQ100` 匹配云朵。按纯电处理，优先展示电量、纯电续航和功率。发动机、油量、燃油续航和油耗组件请仅在混动布局且信号有效时显示。仪表时钟和门灯由云朵专用解码器提供，主题使用标准信号。
+- `state:eq100_ambient` 同时要求云朵车身信号有效、贯穿灯亮、尾门关闭。独立车模用 `params.lights.ambient`，独立图片或文字用这个可见条件。不要把贯穿灯当作示宽灯或通用警告灯。
+- 原车只有两页或三页的配置，主题仍可编辑五个逻辑页。预览中的 `p4`、`p5` 不代表仪表会上报原生页号 4 或 5。云朵仍在适配中，实车告警需核对原车显示。
+
+## 能量流和巡航
+
+- 星光、星光 S、云海混动版用 `vehicle.energy_flow_code` 选择 0–13 的能量流素材。例如 `eq:vehicle.energy_flow_code:3` 只在原厂工况 3 显示。无数据时隐藏图层，工况 0 仍是有效值。
+- `vehicle.energy_flow_engine` 显示原厂能量流图中的发动机状态，`vehicle.energy_flow_engine_active` 提供 1 或 0。发动机图标可使用 `state:flow_engine_on` 和 `state:flow_engine_off`。没有有效工况时两个条件都不成立。不要用 EV/HEV 模式替代发动机工作指示，也不要据此推算喷油量。
+- `vehicle.last_50km_fuel_l_per_100km` 为近 50 km 平均油耗，`vehicle.cumulative_fuel_l_per_100km` 为星光 F510C 累计平均油耗。`vehicle.instant_fuel_l_per_100km` 只接收独立瞬时读数，目前 XG10 实车帧没有已确认来源。用 `has:vehicle.instant_fuel_l_per_100km` 控制读数和单位同时出现。
+- 高德巡航收到明确无秒绿灯时，方向灯条件仍成立，例如 `nav:light.straight.green`。用 `has:nav.light.straight.seconds` 控制数字和秒单位，避免显示 0 秒。巡航车道由 `NAVIGATION`、`NAV_LANES` 和全幅地图按有效车道数据绘制，未指定推荐车道时不高亮。
+
 ## 在车机上核对读数
 
 打开「车况数据」中的「查看主题数据」，按字段 ID、旧键或中文名搜索。面板每秒读取一次已有快照，关闭后停止取样。它不启动高德导航，也不主动切歌。仪表告警验证请以实车为准。位置、路线和曲目信息可能涉及个人隐私，分享截图前检查画面。
@@ -36,7 +49,7 @@ python -B "$tool" list lamps
 
 - `list signals` 的字段可给 `TEXT` 使用。`list numeric` 是可供进度条、指针、弧表和数值比较的子集。布尔状态为数值时，用 `eq:字段:1` 判断开启。`has:字段` 表示数据可用，有效的 0 也可用。`missing:字段` 可显示缺值提示。多个条件可放在父组与子节点，逐级相交。
 - 数值比较用 `lt`、`le`、`gt`、`ge`、`eq`、`ne`，依次为小于、小于等于、大于、大于等于、等于、不等于。按字段原单位比较。有效性与是否开启要分别核对。针对浮点量优先使用阈值。文字不能直接和数值比较，查 `list conditions` 选现成条件。
-- 独立 `IMAGE` 通过 `--condition` 切换。把素材放进主题目录的 `assets/`，相同坐标叠放条件互斥的图片。`--bind` 不会自动将一个数值转成文件路径。用 `--set assetLight=...` 和 `--set assetDark=...` 配日夜两套图。车身和门灯可整体使用 `skin` 导入。车型差异优先加 `model:F410S`、`model:F510C`、`model:F510S`，只在确定按显示档案加载时使用完整布局变体。
+- 独立 `IMAGE` 通过 `--condition` 切换。把素材放进主题目录的 `assets/`，相同坐标叠放条件互斥的图片。`--bind` 不会自动将一个数值转成文件路径。用 `--set assetLight=...` 和 `--set assetDark=...` 配日夜两套图。车身和门灯可整体使用 `skin` 导入。车型差异优先加 `model:F410S`、`model:F510C`、`model:F510S`、`model:EQ100`，只在确定按显示档案加载时使用完整布局变体。
 - 下面的 `node` 只打印可用片段。换成 `add 工作目录` 后分别放置并检查冲突。先建立分组，用父条件约束子节点。多向灯组不一定有唯一主灯，逐方向查询 `left`、`straight`、`right` 和 `uturn`。
 
 ```powershell
@@ -58,4 +71,4 @@ python -B "$tool" node IMAGE --condition body:front_left --set assetDark=assets/
 
 ## 验证边界
 
-按 [预览指南](preview.md) 先测有值、缺值、失联、过期与三车型页面布局。模拟输入无法证明某车某版固件、音乐桥或高德实际推送所有字段。原始帧、坐标、目的地和媒体信息按需求使用，分享截图前检查是否含个人信息。不要把未经确认的码解释为车辆故障或控制状态。
+按 [预览指南](preview.md) 先测有值、缺值、失联、过期与四车型页面布局。模拟输入无法证明某车某版固件、音乐桥或高德实际推送所有字段。原始帧、坐标、目的地和媒体信息按需求使用，分享截图前检查是否含个人信息。不要把未经确认的码解释为车辆故障或控制状态。
