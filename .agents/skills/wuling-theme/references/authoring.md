@@ -73,13 +73,17 @@ p.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf8")
 
 `manifest.json` 中保留 `schemaVersion=2` 和独立 ID。普通主题使用 `minRuntime=2`，有[壁纸规则](wallpaper.md)的主题至少需要 `minRuntime=3`、`minAppVersionCode=10002`、`minAppVersionName=1.0.2`。
 
+普通仪表组件、动态内容和边框至少需要 APP 1.0.2，打包会记录相应下限。`requiredSignals` 只声明主题真正依赖的信号，上限 512 条，不能将整个可用信号目录复制进清单。
+
 以下内容需要 `minRuntime=4`、`minAppVersionCode=10004`、`minAppVersionName=1.0.4` 或更高版本。
 
+- 使用 [分层图形、状态和行为](layers.md)、`native.*` 专用绘制、`params.colorRole`、道路参数或无静态回退的实时封面。
+- 使用 `alert.*`、`bay.currentPage`、`media:bay.*` 或 `state:tire_warning`。
 - 指定 `modelId=EQ100`、声明 `EQ100` 变体、使用 `model:EQ100` 或 `state:eq100_ambient` 条件，或在独立车模中加入 `ambient` 灯图层或组合。通用主题仅在 `supportedModels` 列出云朵不会因此提高下限。
 - 使用 `vehicle.fuel_gauge_percent`、[能量流或油耗新字段](signals.md#能量流和巡航)，包括 `requiredSignals`、绑定和可见条件。发动机状态条件 `state:flow_engine_on` 和 `state:flow_engine_off` 也有相同要求。
 
 工具按主布局及所有变体检查。打包会在 ZIP 内提升清单下限，保留更高的版本号。检查已有 ZIP 时声明过低会报错，需先解包再重新打包。
 
-图片放 `assets/` 下，支持 PNG、WebP、JPG、JPEG。`IMAGE` 至少提供 `assetDark` 或 `assetLight`，`imageFit` 用 `fit`、`crop` 或 `stretch`。动态封面用 `media.cover` 并留静态回退图，背景氛围用 `media.cover_ambient`，会增加动态绘制。字体用 `fonts/*.ttf` 或 `fonts/*.otf`，确认字形、来源和使用授权。只需要系统字体时省略 `fontPath`。
+图片放 `assets/` 下，支持 PNG、WebP、JPG、JPEG。普通 `IMAGE` 至少提供 `assetDark` 或 `assetLight`，多状态图片也可只配置状态图。`imageFit` 用 `fit`、`crop` 或 `stretch`。动态封面用 `media.cover`，可提供静态回退图；无回退图时需要运行时 4，并自行安排无封面占位，背景氛围用 `media.cover_ambient`，会增加动态绘制。字体用 `fonts/*.ttf` 或 `fonts/*.otf`，确认字形、来源和使用授权。只需要系统字体时省略 `fontPath`。
 
 `pack` 读取主布局和变体引用，重建 `resources.json`，不收集旧预览、未引用素材或编辑器状态。需要封面时显式传 `--preview`。每份 JSON 最多 4 MiB，单个二进制文件最多 16 MiB，图片最多 8,388,608 像素。整个 ZIP 解压后最多 96 MiB 和 1024 项，工具还为 App 再导出预留空间。使用相对路径和正斜杠。优先小素材，避免不必要的全屏透明图层。

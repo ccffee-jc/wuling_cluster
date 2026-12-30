@@ -1,0 +1,234 @@
+{
+  "nodes": [
+    {
+      "id": "template_root", "label": "官方左翼车速、功率与巡航", "parentId": "", "zIndex": 10, "locked": false, "topSafety": true,
+      "transform": {"x": 0, "y": 0, "width": 380, "height": 376},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "halo", "label": "表盘环境光", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 32, "width": 288, "height": 300},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.dial.halo", "params": {"viewBox": [0, 32, 288, 300]}, "colorDark": "#8adfff", "colorLight": "#005d85", "effects": {"shape": {"kind": "ELLIPSE"}}, "cornerRadius": 0, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "mode_light", "label": "驾驶模式氛围光", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 13, "y": 34, "width": 362, "height": 320},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.dial.modeHalo", "params": {"viewBox": [13, 34, 362, 320]}, "colorDark": "#8adfff", "colorLight": "#005d85", "effects": {"shape": {"kind": "ELLIPSE"}}, "cornerRadius": 0, "max": 100, "min": 0, "modeTint": true, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "power_light", "label": "功率底部光晕", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 78, "y": 316, "width": 236, "height": 36},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.dial.baseHalo", "params": {"viewBox": [78, 316, 236, 36]}, "colorDark": "#8adfff", "colorLight": "#005d85", "effects": {"shape": {"kind": "ELLIPSE"}}, "cornerRadius": 0, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "base_line", "label": "功率底部光线", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 92, "y": 343, "width": 208, "height": 1},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.dial.baseLine", "params": {"viewBox": [92, 343, 208, 1]}, "colorDark": "#8adfff", "colorLight": "#005d85", "effects": {"shape": {}}, "cornerRadius": 0, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "arc0", "label": "车速轨道", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 43, "y": 21, "width": 306, "height": 306},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.dial.arc0", "params": {"viewBox": [43, 21, 306, 306], "radius": 151, "alpha": 1}, "colorDark": "#ff324f69", "colorLight": "#ff9db8cd", "effects": {"shape": {"kind": "ARC", "filled": false}}, "arcStart": 128, "arcSweep": 168, "cornerRadius": 0, "max": 100, "min": 0, "overflow": "fit", "stroke": 1.25}
+      ]
+    },
+    {
+      "id": "arc1", "label": "外侧光圈", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 41, "y": 19, "width": 310, "height": 310},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.dial.arc1", "params": {"viewBox": [41, 19, 310, 310], "radius": 153, "alpha": 0.5}, "colorDark": "#336687a2", "colorLight": "#337593aa", "effects": {"shape": {"kind": "ARC", "filled": false}}, "arcStart": 128, "arcSweep": 168, "cornerRadius": 0, "max": 100, "min": 0, "overflow": "fit", "stroke": 0.5}
+      ]
+    },
+    {
+      "id": "arc2", "label": "内圈一", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 57, "y": 35, "width": 278, "height": 278},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.dial.arc2", "params": {"viewBox": [57, 35, 278, 278], "radius": 137, "alpha": 0.39}, "colorDark": "#636687a2", "colorLight": "#637593aa", "effects": {"shape": {"kind": "ARC", "filled": false}}, "arcStart": 128, "arcSweep": 168, "cornerRadius": 0, "max": 100, "min": 0, "overflow": "fit", "stroke": 0.75}
+      ]
+    },
+    {
+      "id": "arc3", "label": "内圈二", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 62, "y": 40, "width": 268, "height": 268},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.dial.arc3", "params": {"viewBox": [62, 40, 268, 268], "radius": 132, "alpha": 0.26}, "colorDark": "#426687a2", "colorLight": "#427593aa", "effects": {"shape": {"kind": "ARC", "filled": false}}, "arcStart": 128, "arcSweep": 168, "cornerRadius": 0, "max": 100, "min": 0, "overflow": "fit", "stroke": 0.5}
+      ]
+    },
+    {
+      "id": "arc4", "label": "内圈三", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 69, "y": 47, "width": 254, "height": 254},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.dial.arc4", "params": {"viewBox": [69, 47, 254, 254], "radius": 125, "alpha": 0.11}, "colorDark": "#1c6687a2", "colorLight": "#1c7593aa", "effects": {"shape": {"kind": "ARC", "filled": false}}, "arcStart": 128, "arcSweep": 168, "cornerRadius": 0, "max": 100, "min": 0, "overflow": "fit", "stroke": 0.800000011920929}
+      ]
+    },
+    {
+      "id": "ticks", "label": "车速刻度", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 43, "y": 21, "width": 306, "height": 306},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.dial.ticks", "params": {"viewBox": [43, 21, 306, 306]}, "colorDark": "#6687a2", "colorLight": "#7593aa", "effects": {"shape": {"kind": "TICKS", "count": 37, "length": 11, "majorEvery": 8}}, "arcStart": 128, "arcSweep": 168, "cornerRadius": 0, "max": 100, "min": 0, "overflow": "fit", "stroke": 1.7999999523162842}
+      ]
+    },
+    {
+      "id": "mark_0", "label": "刻度 0", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 79, "y": 295, "width": 30, "height": 18},
+      "components": [
+        {"type": "TEXT", "visual": "native.dial.mark0", "params": {"viewBox": [79, 295, 30, 18], "textSize": 13, "speed": 0, "radius": 165}, "format": "0", "fontSize": 13, "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "mark_40", "label": "刻度 40", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 21, "y": 207, "width": 30, "height": 18},
+      "components": [
+        {"type": "TEXT", "visual": "native.dial.mark40", "params": {"viewBox": [21, 207, 30, 18], "textSize": 13, "speed": 40, "radius": 165}, "format": "40", "fontSize": 13, "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "mark_80", "label": "刻度 80", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 29, "y": 101, "width": 30, "height": 18},
+      "components": [
+        {"type": "TEXT", "visual": "native.dial.mark80", "params": {"viewBox": [29, 101, 30, 18], "textSize": 13, "speed": 80, "radius": 165}, "format": "80", "fontSize": 13, "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "mark_120", "label": "刻度 120", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 99, "y": 22, "width": 30, "height": 18},
+      "components": [
+        {"type": "TEXT", "visual": "native.dial.mark120", "params": {"viewBox": [99, 22, 30, 18], "textSize": 13, "speed": 120, "radius": 165}, "format": "120", "fontSize": 13, "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "mark_160", "label": "刻度 160", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 202, "y": 1, "width": 30, "height": 18},
+      "components": [
+        {"type": "TEXT", "visual": "native.dial.mark160", "params": {"viewBox": [202, 1, 30, 18], "textSize": 13, "speed": 160, "radius": 165}, "format": "160", "fontSize": 13, "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "mark_180", "label": "刻度 180", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 253, "y": 17, "width": 30, "height": 18},
+      "components": [
+        {"type": "TEXT", "visual": "native.dial.mark180", "params": {"viewBox": [253, 17, 30, 18], "textSize": 13, "speed": 180, "radius": 165}, "format": "180", "fontSize": 13, "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "trail", "label": "弧形拖尾与流光", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 22, "y": 0, "width": 348, "height": 348},
+      "components": [
+        {"type": "INSTRUMENT", "component": "TRAIL", "visual": "native.dial.trail", "params": {"viewBox": [22, 0, 348, 348]}, "arcStart": 128, "arcSweep": 168, "max": 180, "min": 0, "modeTint": true, "overflow": "fit", "stroke": 2.5},
+        {"source": "vehicle.speed", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "needle", "label": "车速指针与光晕", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 22, "y": 0, "width": 348, "height": 348},
+      "components": [
+        {"type": "INSTRUMENT", "component": "TRAIL", "visual": "native.dial.needle", "params": {"viewBox": [22, 0, 348, 348]}, "arcStart": 128, "arcSweep": 168, "max": 180, "min": 0, "modeTint": true, "overflow": "fit", "stroke": 2.5999999046325684},
+        {"source": "vehicle.speed", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "speed", "label": "车速数字", "parentId": "template_root", "zIndex": 10, "locked": false, "topSafety": true,
+      "transform": {"x": 72, "y": 82, "width": 240, "height": 130},
+      "components": [
+        {"type": "TEXT", "visual": "native.dial.speed", "params": {"viewBox": [72, 82, 240, 130], "textSize": 118}, "fontSize": 118, "bold": true, "colorDark": "#f1f8ff", "colorLight": "#112a3f", "max": 180, "min": 0, "overflow": "fit"},
+        {"source": "vehicle.speed", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "unit", "label": "车速单位", "parentId": "template_root", "zIndex": 10, "locked": false, "topSafety": true,
+      "transform": {"x": 146, "y": 202, "width": 100, "height": 30},
+      "components": [
+        {"type": "TEXT", "visual": "native.dial.unit", "params": {"viewBox": [146, 202, 100, 30], "textSize": 19}, "format": "km/h", "fontSize": 19, "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "power", "label": "功率数字", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 116, "y": 245, "width": 142, "height": 41},
+      "components": [
+        {"type": "TEXT", "visual": "native.dial.kw", "params": {"viewBox": [116, 245, 142, 41], "textSize": 29}, "fontSize": 29, "bold": true, "colorDark": "#f1f8ff", "colorLight": "#112a3f", "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "vehicle.power", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "power_unit", "label": "功率单位", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 162, "y": 255, "width": 100, "height": 32},
+      "components": [
+        {"type": "TEXT", "visual": "native.dial.kwUnit", "params": {"viewBox": [162, 255, 100, 32], "textSize": 17}, "format": " kW", "fontSize": 17, "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "vehicle.power", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "power_percent", "label": "输出与回收百分比", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 110, "y": 288, "width": 172, "height": 28},
+      "components": [
+        {"type": "TEXT", "visual": "native.dial.percent", "params": {"viewBox": [110, 288, 172, 28], "textSize": 16}, "fontSize": 16, "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": -100, "overflow": "fit"},
+        {"source": "vehicle.power_pct", "type": "Binding"},
+        {"condition": "ne:vehicle.power_pct:0", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "rail", "label": "驱动与回收双向功率条", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 112, "y": 312, "width": 168, "height": 24},
+      "components": [
+        {"type": "INSTRUMENT", "component": "POWER_RAIL", "visual": "native.dial.rail", "params": {"viewBox": [112, 312, 168, 24]}, "max": 100, "min": -100, "overflow": "fit"},
+        {"source": "vehicle.power_pct", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "takeover", "label": "接管提醒方向盘", "parentId": "template_root", "zIndex": 10, "locked": false, "topSafety": true,
+      "transform": {"x": 310, "y": 21, "width": 64, "height": 52},
+      "components": [
+        {"type": "INSTRUMENT", "component": "TAKEOVER", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "cruise", "label": "车辆巡航", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 311, "y": 78, "width": 62, "height": 156},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "cruise_lamp", "label": "巡航工作灯", "parentId": "cruise", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 62, "height": 62},
+      "components": [
+        {"type": "INSTRUMENT", "component": "CRUISE", "visual": "native.cruise.indicator", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "state:cruise_indicator", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "cruise_ring", "label": "巡航速度环", "parentId": "cruise", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 67, "width": 62, "height": 62},
+      "components": [
+        {"type": "INSTRUMENT", "component": "CRUISE", "visual": "native.cruise.ring", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "state:cruise_speed", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "cruise_speed", "label": "巡航设定速度", "parentId": "cruise", "zIndex": 10, "locked": false,
+      "transform": {"x": 9, "y": 80, "width": 44, "height": 36},
+      "components": [
+        {"type": "TEXT", "visual": "native.dial.cruiseValue", "params": {"viewBox": [9, 80, 44, 36], "textSize": 23}, "fontSize": 23, "bold": true, "colorDark": "#f1f8ff", "colorLight": "#112a3f", "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "vehicle.cruise_speed", "type": "Binding"},
+        {"condition": "state:cruise_speed", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "cruise_label", "label": "设定速度说明", "parentId": "cruise", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 131, "width": 62, "height": 24},
+      "components": [
+        {"type": "TEXT", "visual": "native.dial.cruiseLabel", "params": {"viewBox": [0, 131, 62, 24], "textSize": 15}, "format": "设定", "fontSize": 15, "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "state:cruise_speed", "page": -1, "type": "Visibility"}
+      ]
+    }
+  ]
+}

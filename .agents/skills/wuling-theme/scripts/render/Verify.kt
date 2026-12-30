@@ -49,9 +49,16 @@ object Verify {
         ),
         coverBitmap = cover, coverRevision = 1, stateVersion = 1
     ) }
-    private val source = object : L31MusicDataSource {
-        override fun snapshotMusic() = playback
-        override fun musicStateVersion() = 1L
+    private val paused by lazy { playback.copy(
+        snapshot = playback.snapshot.copy(
+            title = "从海边出发沿着暮色中的公路一直到远方", coverRevision = 0,
+            playbackState = L31MusicSnapshot.PLAYBACK_PAUSED,
+        ),
+        coverBitmap = null, coverRevision = 0, stateVersion = 2,
+    ) }
+    private fun source(track: L31MusicRenderState) = object : L31MusicDataSource {
+        override fun snapshotMusic() = track
+        override fun musicStateVersion() = track.stateVersion
     }
     private val guide = NavGuideData(
         curRoadName = "云杉路", nextRoadName = "银杏大道", turnIcon = 2, segRemainDis = 320,
@@ -120,7 +127,9 @@ object Verify {
         ) else sample
         fun shot(
             name: String, state: StandardVehicleState, nav: ClusterNavSnapshot = route,
-            mode: L31SubPanelMode = L31SubPanelMode.MUSIC, music: Boolean = true
+            mode: L31SubPanelMode = L31SubPanelMode.MUSIC, music: Boolean = true,
+            track: L31MusicRenderState = playback, tone: L31ColorTone = L31ColorTone.BLUE,
+            acknowledged: Long = 0L,
         ) {
             val previous = ThemeRuntimeSource.provider
             val fresh = state.vehicleFresh != false
@@ -140,9 +149,10 @@ object Verify {
             try {
                 renderer.setIconProvider(icons)
                 renderer.setL31VisualPrefs(L31VisualPrefs(
-                    colorTone = L31ColorTone.BLUE, followVehicleDayNight = true, subPanelMode = mode
+                    colorTone = tone, followVehicleDayNight = true, subPanelMode = mode,
+                    manualPanelAlerts = acknowledged,
                 ))
-                renderer.setL31MusicDataSource(if (music) source else null)
+                renderer.setL31MusicDataSource(if (music) source(track) else null)
                 renderer.syncMusicSignals(3000L)
                 renderer.preview(
                     Canvas(bitmap), pkg, state, elapsedMs = 3000L, navSnapshot = nav,
@@ -198,7 +208,27 @@ object Verify {
             lampWord1 = (1L shl 11) or (1L shl 12), activeLamps = listOf("charging_line", "charging_status")
         ), ClusterNavSnapshot.EMPTY, music = false)
         shot("tires", base.copy(tireKpa = intArrayOf(178, 239, 310, 0),
-            tireAlert = intArrayOf(1, 0, 2, 0)), mode = L31SubPanelMode.TPMS)
+            tireAlert = intArrayOf(1, 0, 4, 0)), mode = L31SubPanelMode.TPMS)
+
+        // Preserve the previous mask, not the current one, when a new fault follows a manual turn.
+        val fault = base.copy(activeLamps = base.activeLamps + "vehicle_fault", lampWord2 = 1L shl 2)
+        val faults = fault.copy(
+            activeLamps = fault.activeLamps + listOf("airbag", "tire_pressure"),
+            lampWord1 = fault.lampWord1 or (1L shl 28), lampWord2 = fault.lampWord2 or (1L shl 3),
+            tireKpa = intArrayOf(178, 239, 238, 239), tireAlert = intArrayOf(1, 0, 0, 0),
+        )
+        val oldAlerts = L31AuroraWingLogic.panelAlerts(fault)
+        check(oldAlerts != 0L && (L31AuroraWingLogic.panelAlerts(faults) and oldAlerts.inv()) != 0L)
+        shot("fault", fault)
+        shot("faults", faults)
+        shot("reminder", fault, mode = L31SubPanelMode.TRIP, acknowledged = oldAlerts)
+        shot("new-alert", faults, mode = L31SubPanelMode.TRIP, acknowledged = oldAlerts)
+        shot("paused", base, track = paused)
+        shot("gold", base, tone = L31ColorTone.GOLD)
+        shot("regen", base.copy(
+            powerKw = -15, powerPct = -22, powerRaw = if (eq100) 3950 else 870,
+            activeLamps = base.activeLamps + "power_recycle", lampWord1 = base.lampWord1 or (1L shl 16),
+        ))
         // Include unassisted SR targets. Receiving a target does not imply that ACC is active.
         for (target in NavFrontTarget.entries) {
             val raw = (target.code.toLong() shl 16) or (1L shl 20)
@@ -207,6 +237,7 @@ object Verify {
         shot("navigation", base.copy(driveMode = "S"), busyRoute)
         shot("cruise", base.copy(driveMode = "N"), cruiseRoad)
         shot("cruise-day", base.copy(themeDark = false, driveMode = "e"), cruiseRoad)
+        shot("cruise-lanes", base.copy(driverAssist = assist), cruiseRoad.copy(lanes = busyRoute.lanes))
         shot("camera", base, route.copy(camera = camera))
         shot("violation", base, cruiseRoad.copy(camera = camera.copy(cameraName = "", breakRuleSubTypes = listOf(17))))
         shot("interval", base, route.copy(camera = camera.copy(cameraName = "", breakRuleSubTypes = emptyList(),

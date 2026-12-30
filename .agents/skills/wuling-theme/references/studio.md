@@ -19,11 +19,14 @@ python -B "$tool" check work/empty --boxes
 
 ## 基础组件和预设
 
+[分层编辑与状态行为](layers.md) 介绍 `TPL_` 可编辑模板和 `SHAPE_` 图形的添加方法、原生节点拆分、编辑树、独立组件文件夹及跨主题复用。
+
 | 类型 | 用法 |
 | --- | --- |
 | `GROUP` | 空节点或分组。先创建父节点，子项指定 `--parent 组ID`。新子项默认从父级局部原点开始。 |
 | `TEXT` | 固定文字用 `--set "format=行驶里程"`。实时数据使用 `--bind vehicle.trip_km --set "format=%s km" --set precision=1`。换绑会重置格式，按新单位重设。`--bind -` 恢复固定文字。 |
 | `IMAGE` | 先把图片复制到主题的 `assets/`，再用 `--set assetDark=assets/night.png --set assetLight=assets/day.png --set imageFit=fit`。可设 `lampKey`。 |
+| `STATE_IMAGE` | 用 `--state` 按条件选图，未命中时默认隐藏。状态素材也会进入资源索引。 |
 | `BACKGROUND` | 可设置日夜色、图片、圆角和描边。全屏底默认锁定、层级 -100，需直角时指定 `cornerRadius=0`。透明程度用 `opacity` 控制。 |
 | `PROGRESS_BAR` | 数值进度条。例 `--bind battery.soc --set min=0 --set max=100 --set cornerRadius=8`。 |
 | `ARC_GAUGE` | 弧形表。例 `--bind vehicle.speed --set arcStart=138 --set arcSweep=264 --set stroke=10`。 |
@@ -32,7 +35,7 @@ python -B "$tool" check work/empty --boxes
 | `VIDEO_SLOT` | 每个可见视频槽用独立 `slotName`，默认 center。为外部通道提供坐标、尺寸和默认圆角，视频内容及合成次序由外部通道和 App 控制，不能靠主题的分页或透明度开关外部视频。 |
 | `SPEED_GROUP` | 仅在根级新建，生成 3 个节点。`--id speed` 得到 `speed`、`speed_value` 和 `speed_unit`。初次指定 `--box` 时子项按比例调整，之后可分别编辑。 |
 
-其余 46 个组件由 `list instruments` 查询。`--box X Y W H` 默认用 1280×480 的设计坐标，`--parent` 下为局部坐标。非原生设计画布应显式传坐标和大小。`edit` 保留未指定的属性，`--replace` 保留 ID、层级、几何、显示条件与不透明度，使用新组件的样式和绑定，并保留原有或新组件要求的置顶状态。新建预设不可用作单个节点的替换目标。
+46 个原生仪表组件由 `list instruments` 查询。`--box X Y W H` 默认用 1280×480 的设计坐标，`--parent` 下为局部坐标。非原生设计画布应显式传坐标和大小。`edit` 保留未指定的属性，`--replace` 保留 ID、层级、几何、显示条件与不透明度，使用新组件的样式和绑定，并保留原有或新组件要求的置顶状态。预设和模板是多节点结构，不可用作单节点替换目标。空白画布没有覆盖全屏的背景时，车速组的数字和单位在日间也使用浅色。更换背景后需核对对比度。
 
 ## 属性、分组和变体
 

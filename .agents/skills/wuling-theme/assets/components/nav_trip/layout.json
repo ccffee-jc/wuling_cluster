@@ -1,0 +1,38 @@
+{
+  "nodes": [
+    {
+      "id": "template_root", "label": "剩余里程时间与预计到达", "parentId": "", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 336, "height": 36},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "distance", "label": "剩余距离", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 6, "y": 0, "width": 114, "height": 34},
+      "components": [
+        {"type": "TEXT", "visual": "native.nav.distance", "fontSize": 25.5, "bold": true, "align": "left", "colorDark": "#f1f8ff", "colorLight": "#112a3f", "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "nav.routeRemainDis", "type": "Binding"},
+        {"condition": "has:nav.routeRemainDis", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "time", "label": "剩余时间", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 132, "y": 0, "width": 99, "height": 36},
+      "components": [
+        {"type": "TEXT", "fontSize": 22.5, "align": "left", "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "nav.routeTimeText", "type": "Binding"},
+        {"condition": "has:nav.routeTimeText", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "eta", "label": "预计到达", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 243, "y": 0, "width": 93, "height": 36},
+      "components": [
+        {"type": "TEXT", "visual": "native.nav.eta", "fontSize": 22.5, "align": "left", "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "nav.etaText", "type": "Binding"},
+        {"condition": "nav:eta", "page": -1, "type": "Visibility"}
+      ]
+    }
+  ]
+}

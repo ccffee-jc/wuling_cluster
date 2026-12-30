@@ -1,0 +1,20 @@
+{
+  "nodes": [
+    {
+      "id": "template_root", "label": "当前道路", "parentId": "", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 264, "height": 44},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "name", "label": "当前道路", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 2, "y": 2, "width": 260, "height": 42},
+      "components": [
+        {"type": "TEXT", "bold": true, "colorDark": "#f1f8ff", "colorLight": "#112a3f", "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "nav.curRoadName", "type": "Binding"},
+        {"condition": "nav:road", "page": -1, "type": "Visibility"}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,678 @@
+{
+  "nodes": [
+    {
+      "id": "template_root", "label": "官方智能副舱（音乐、行程、胎压）", "parentId": "", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 304, "height": 220},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "music", "label": "音乐页", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 304, "height": 220},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "media:bay.music", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "music_album", "label": "专辑封面", "parentId": "music", "zIndex": 10, "locked": false,
+      "transform": {"x": 1, "y": 27, "width": 68, "height": 68},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "music_album_placeholder", "label": "封面底色", "parentId": "music_album", "zIndex": 10, "locked": false,
+      "transform": {"x": 1, "y": 1, "width": 66, "height": 66},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.bay.shape.slot", "colorDark": "#263f54", "colorLight": "#b9cfdf", "params": {"colorRole": "slot"}, "effects": {"shape": {}}, "cornerRadius": 9, "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "eq:media.has_cover:0", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "music_album_ring_26", "label": "唱片纹路 26", "parentId": "music_album", "zIndex": 10, "locked": false,
+      "transform": {"x": 7, "y": 7, "width": 54, "height": 54},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.bay.shape.ring", "colorDark": "#9ea6bfd4", "colorLight": "#9e405b70", "params": {"colorRole": "sub"}, "effects": {"shape": {"kind": "ELLIPSE", "filled": false}}, "cornerRadius": 0, "max": 100, "min": 0, "overflow": "fit", "stroke": 1.600000023841858},
+        {"condition": "eq:media.has_cover:0", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "music_album_ring_20", "label": "唱片纹路 20", "parentId": "music_album", "zIndex": 10, "locked": false,
+      "transform": {"x": 13, "y": 13, "width": 42, "height": 42},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.bay.shape.ring", "colorDark": "#9ea6bfd4", "colorLight": "#9e405b70", "params": {"colorRole": "sub"}, "effects": {"shape": {"kind": "ELLIPSE", "filled": false}}, "cornerRadius": 0, "max": 100, "min": 0, "overflow": "fit", "stroke": 1.600000023841858},
+        {"condition": "eq:media.has_cover:0", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "music_album_ring_14", "label": "唱片纹路 14", "parentId": "music_album", "zIndex": 10, "locked": false,
+      "transform": {"x": 19, "y": 19, "width": 30, "height": 30},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.bay.shape.ring", "colorDark": "#9ea6bfd4", "colorLight": "#9e405b70", "params": {"colorRole": "sub"}, "effects": {"shape": {"kind": "ELLIPSE", "filled": false}}, "cornerRadius": 0, "max": 100, "min": 0, "overflow": "fit", "stroke": 1.600000023841858},
+        {"condition": "eq:media.has_cover:0", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "music_album_ring_8", "label": "唱片纹路 8", "parentId": "music_album", "zIndex": 10, "locked": false,
+      "transform": {"x": 25, "y": 25, "width": 18, "height": 18},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.bay.shape.ring", "colorDark": "#9ea6bfd4", "colorLight": "#9e405b70", "params": {"colorRole": "sub"}, "effects": {"shape": {"kind": "ELLIPSE", "filled": false}}, "cornerRadius": 0, "max": 100, "min": 0, "overflow": "fit", "stroke": 1.600000023841858},
+        {"condition": "eq:media.has_cover:0", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "music_album_note", "label": "唱片圆心", "parentId": "music_album", "zIndex": 10, "locked": false,
+      "transform": {"x": 29, "y": 29, "width": 10, "height": 10},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.bay.shape.center", "colorDark": "#92d7ff", "colorLight": "#005a89", "params": {"colorRole": "turn"}, "effects": {"shape": {"kind": "ELLIPSE"}}, "cornerRadius": 0, "max": 100, "min": 0, "overflow": "fit", "stroke": 1.600000023841858},
+        {"condition": "eq:media.has_cover:0", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "music_album_art", "label": "实时封面", "parentId": "music_album", "zIndex": 10, "locked": false,
+      "transform": {"x": 1, "y": 1, "width": 66, "height": 66},
+      "components": [
+        {"type": "IMAGE", "visual": "native.bay.cover", "cornerRadius": 9, "dynamic": "media.cover", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "music_album_edge", "label": "封面边线", "parentId": "music_album", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 68, "height": 68},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.bay.shape.edge", "colorDark": "#69a6bfd4", "colorLight": "#69405b70", "params": {"colorRole": "sub"}, "effects": {"shape": {"filled": false}}, "cornerRadius": 10, "max": 100, "min": 0, "overflow": "fit", "stroke": 1}
+      ]
+    },
+    {
+      "id": "music_title", "label": "歌名", "parentId": "music", "zIndex": 10, "locked": false,
+      "transform": {"x": 84, "y": 29, "width": 156, "height": 30},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.text", "fontSize": 21, "bold": true, "align": "left", "colorDark": "#f1f8ff", "colorLight": "#112a3f", "params": {"textSize": 21, "colorRole": "ink", "lineHeight": 30, "baseline": 22}, "effects": {"states": [{"colorDark": "#a6bfd4", "format": "未知曲目", "conditions": ["missing:media.title", "eq:media.playing:0"], "colorLight": "#405b70"}, {"format": "未知曲目", "conditions": ["missing:media.title"]}, {"colorDark": "#a6bfd4", "conditions": ["eq:media.playing:0"], "colorLight": "#405b70"}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "media.title", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "music_artist", "label": "歌手", "parentId": "music", "zIndex": 10, "locked": false,
+      "transform": {"x": 84, "y": 61, "width": 220, "height": 26},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.text", "fontSize": 16, "align": "left", "colorDark": "#a6bfd4", "colorLight": "#405b70", "params": {"textSize": 16, "colorRole": "sub", "lineHeight": 26, "baseline": 18}, "effects": {"states": [{"format": "未知歌手", "conditions": ["missing:media.artist"]}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "media.artist", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "music_playing", "label": "播放频谱", "parentId": "music", "zIndex": 10, "locked": false,
+      "transform": {"x": 252, "y": 35, "width": 52, "height": 24},
+      "components": [
+        {"type": "INSTRUMENT", "component": "NAV_BAY", "visual": "native.bay.spectrum", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "music_position", "label": "播放进度与端点光晕", "parentId": "music", "zIndex": 10, "locked": false,
+      "transform": {"x": 76, "y": 88, "width": 228, "height": 16},
+      "components": [
+        {"type": "INSTRUMENT", "component": "NAV_BAY", "visual": "native.bay.progress", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "has:media.progress", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "music_prev", "label": "上一句歌词", "parentId": "music", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 110, "width": 304, "height": 25},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.text", "fontSize": 17, "align": "left", "colorDark": "#a6bfd4", "colorLight": "#405b70", "params": {"textSize": 17, "lyric": true, "colorRole": "sub", "lineHeight": 25, "baseline": 18}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "media.lyric_prev", "type": "Binding"},
+        {"condition": "has:media.lyric_prev", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "music_current", "label": "当前歌词", "parentId": "music", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 135, "width": 304, "height": 40},
+      "components": [
+        {"type": "TEXT", "visual": "native.music.lyric", "bold": true, "align": "left", "colorDark": "#e1f1fb", "colorLight": "#193d55", "params": {"textSize": 24, "lyric": true, "colorRole": "lyric", "lineHeight": 40, "baseline": 30}, "effects": {"motions": [{"kind": "SCROLL", "durationMs": 5800}], "states": [{"colorDark": "#a6bfd4", "conditions": ["eq:media.playing:0"], "colorLight": "#405b70"}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "media.lyric_current", "type": "Binding"},
+        {"condition": "has:media.lyric_current", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "music_no_lyrics", "label": "暂无歌词", "parentId": "music", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 140, "width": 304, "height": 40},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.text", "format": "暂无歌词", "fontSize": 17, "align": "left", "colorDark": "#a6bfd4", "colorLight": "#405b70", "params": {"textSize": 17, "lyric": true, "colorRole": "sub", "lineHeight": 40, "baseline": 25}, "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "missing:media.lyric_current", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "music_next", "label": "下一句歌词", "parentId": "music", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 179, "width": 304, "height": 28},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.text", "fontSize": 18, "align": "left", "colorDark": "#a6bfd4", "colorLight": "#405b70", "params": {"textSize": 18, "lyric": true, "colorRole": "sub", "lineHeight": 28, "baseline": 20}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "media.lyric_next", "type": "Binding"},
+        {"condition": "has:media.lyric_next", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "trip", "label": "行程页", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 304, "height": 220},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "media:bay.trip", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "trip_title", "label": "行程信息", "parentId": "trip", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 5, "width": 96, "height": 24},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.text", "format": "行程信息", "fontSize": 18, "bold": true, "align": "left", "colorDark": "#f1f8ff", "colorLight": "#112a3f", "params": {"textSize": 18, "colorRole": "ink", "lineHeight": 24, "baseline": 18}, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "trip_trip_label", "label": "小计里程", "parentId": "trip", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 42, "width": 120, "height": 24},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.text", "format": "小计里程", "fontSize": 15, "align": "left", "colorDark": "#a6bfd4", "colorLight": "#405b70", "params": {"textSize": 15, "colorRole": "sub", "lineHeight": 24, "baseline": 17}, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "trip_trip", "label": "小计里程数值", "parentId": "trip", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 64, "width": 304, "height": 42},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.text", "fontSize": 32, "bold": true, "align": "right", "colorDark": "#f1f8ff", "colorLight": "#112a3f", "params": {"textSize": 32, "colorRole": "ink", "unitSize": 16, "lineHeight": 42, "baseline": 32}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "vehicle.trip_km", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "trip_trip_unit", "label": "小计里程单位", "parentId": "trip", "zIndex": 10, "locked": false,
+      "transform": {"x": 278, "y": 79, "width": 26, "height": 23},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.text", "format": "km", "fontSize": 16, "align": "right", "colorDark": "#a6bfd4", "colorLight": "#405b70", "params": {"textSize": 16, "colorRole": "sub", "lineHeight": 23, "baseline": 17}, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "trip_divider", "label": "分隔线", "parentId": "trip", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 113, "width": 304, "height": 1},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.bay.shape.rule", "colorDark": "#355c78", "colorLight": "#9bb6cb", "params": {"colorRole": "divider"}, "effects": {"shape": {}}, "cornerRadius": 0, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "trip_odo_label", "label": "总里程", "parentId": "trip", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 126, "width": 120, "height": 24},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.text", "format": "总里程", "fontSize": 15, "align": "left", "colorDark": "#a6bfd4", "colorLight": "#405b70", "params": {"textSize": 15, "colorRole": "sub", "lineHeight": 24, "baseline": 17}, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "trip_odo", "label": "总里程数值", "parentId": "trip", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 145, "width": 304, "height": 32},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.text", "bold": true, "align": "right", "colorDark": "#f1f8ff", "colorLight": "#112a3f", "params": {"textSize": 24, "colorRole": "ink", "unitSize": 15, "lineHeight": 32, "baseline": 24}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "vehicle.odo_km", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "trip_odo_unit", "label": "总里程单位", "parentId": "trip", "zIndex": 10, "locked": false,
+      "transform": {"x": 280, "y": 153, "width": 24, "height": 22},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.text", "format": "km", "fontSize": 15, "align": "right", "colorDark": "#a6bfd4", "colorLight": "#405b70", "params": {"textSize": 15, "colorRole": "sub", "lineHeight": 22, "baseline": 16}, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "trip_hev_label", "label": "混动累计里程", "parentId": "trip", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 187, "width": 116, "height": 25},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.text", "format": "混动累计里程", "fontSize": 14, "align": "left", "colorDark": "#a6bfd4", "colorLight": "#405b70", "params": {"textSize": 14, "colorRole": "sub", "lineHeight": 25, "baseline": 17}, "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "powertrain:PHEV", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "trip_hev", "label": "混动累计里程数值", "parentId": "trip", "zIndex": 10, "locked": false,
+      "transform": {"x": 124, "y": 186, "width": 180, "height": 25},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.text", "fontSize": 18, "bold": true, "align": "right", "colorDark": "#e2c18a", "colorLight": "#805313", "params": {"textSize": 18, "colorRole": "fuel", "unitSize": 14, "lineHeight": 25, "baseline": 18}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "vehicle.hev_odo_km", "type": "Binding"},
+        {"condition": "powertrain:PHEV", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "trip_hev_unit", "label": "混动累计里程单位", "parentId": "trip", "zIndex": 10, "locked": false,
+      "transform": {"x": 282, "y": 190, "width": 22, "height": 20},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.text", "format": "km", "fontSize": 14, "align": "right", "colorDark": "#a6bfd4", "colorLight": "#405b70", "params": {"textSize": 14, "colorRole": "sub", "lineHeight": 20, "baseline": 14}, "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "powertrain:PHEV", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "tires", "label": "胎压页", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 304, "height": 220},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "media:bay.tires", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "tires_bg", "label": "胎压告警底色", "parentId": "tires", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 304, "height": 220},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.bay.alert.panel", "colorDark": "#13ffc45a", "colorLight": "#13804c00", "cornerRadius": 6, "effects": {"shape": {}}, "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "state:tire_warning", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "tires_line", "label": "胎压告警分隔线", "parentId": "tires", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 40, "width": 304, "height": 1},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.bay.alert.panel", "colorDark": "#57ffc45a", "colorLight": "#57804c00", "cornerRadius": 0, "effects": {"shape": {}}, "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "state:tire_warning", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "tires_check", "label": "检查胎压提示", "parentId": "tires", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 186, "width": 224, "height": 29},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.alert.text", "fontSize": 16, "colorDark": "#ffc45a", "colorLight": "#804c00", "format": "请检查轮胎压力 · kPa", "align": "left", "params": {"baseline": 19, "lineHeight": 29}, "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "state:tire_warning", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "tires_title", "label": "胎压页标题", "parentId": "tires", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 99, "height": 33},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.alert.text", "fontSize": 18, "colorDark": "#f1f8ff", "colorLight": "#112a3f", "format": "轮胎状态", "align": "left", "bold": true, "params": {"baseline": 23, "lineHeight": 33, "colorRole": "ink"}, "effects": {"states": [{"conditions": ["state:tire_warning"], "colorDark": "#ffc45a", "colorLight": "#804c00", "format": "胎压异常"}]}, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "tires_unit", "label": "胎压单位", "parentId": "tires", "zIndex": 10, "locked": false,
+      "transform": {"x": 258, "y": 2, "width": 46, "height": 27},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.alert.text", "fontSize": 14, "colorDark": "#a6bfd4", "colorLight": "#405b70", "format": "kPa", "align": "right", "params": {"baseline": 21, "lineHeight": 27, "colorRole": "sub"}, "effects": {"states": [{"conditions": ["state:tire_warning"], "hidden": true}, {"conditions": ["state:critical"], "dy": 191}]}, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "wheel0", "label": "左前轮", "parentId": "tires", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 44, "width": 142, "height": 85},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "wheel0_tile", "label": "左前轮底色", "parentId": "wheel0", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 10, "width": 142, "height": 58},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.bay.alert.tile", "colorDark": "#0f819db4", "colorLight": "#0f516977", "cornerRadius": 5, "effects": {"shape": {}, "states": [{"conditions": ["state:tire_alert_0"], "colorDark": "#24ffc45a", "colorLight": "#24804c00"}]}, "params": {"colorRole": "mute"}, "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "state:tire_warning", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "wheel0_edge", "label": "左前轮告警边框", "parentId": "wheel0", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 10, "width": 142, "height": 58},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.bay.alert.edge", "colorDark": "#a6ffc45a", "colorLight": "#a6804c00", "cornerRadius": 5, "stroke": 1, "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "state:tire_alert_0", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "wheel0_name", "label": "左前轮位", "parentId": "wheel0", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 42, "height": 26},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.alert.text", "fontSize": 14, "colorDark": "#a6bfd4", "colorLight": "#405b70", "format": "左前", "align": "left", "params": {"baseline": 18, "lineHeight": 26, "colorRole": "sub"}, "effects": {"states": [{"conditions": ["state:tire_alert_0"], "colorDark": "#ffc45a", "colorLight": "#804c00", "dx": 10, "dy": 12}, {"conditions": ["state:tire_warning"], "dx": 10, "dy": 12}]}, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "wheel0_sign", "label": "左前轮警示图标", "parentId": "wheel0", "zIndex": 10, "locked": true,
+      "transform": {"x": 43, "y": 11, "width": 26, "height": 26},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.bay.alert.sign", "colorDark": "#ffc45a", "colorLight": "#804c00", "cornerRadius": 0, "effects": {"shape": {}}, "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "state:tire_alert_0", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "wheel0_pressure", "label": "左前胎压", "parentId": "wheel0", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 23, "width": 72, "height": 39},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.alert.text", "fontSize": 28, "colorDark": "#f1f8ff", "colorLight": "#112a3f", "align": "left", "bold": true, "params": {"baseline": 30, "lineHeight": 39, "colorRole": "ink"}, "effects": {"states": [{"conditions": ["state:tire_alert_0"], "colorDark": "#ffc45a", "colorLight": "#804c00", "dx": 10, "dy": 4, "fontSize": 22}, {"conditions": ["state:tire_warning"], "dx": 10, "dy": 4, "fontSize": 22}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"type": "Binding", "source": "vehicle.tire_kpa_0"}
+      ]
+    },
+    {
+      "id": "wheel0_temp", "label": "左前胎温", "parentId": "wheel0", "zIndex": 10, "locked": false,
+      "transform": {"x": 74, "y": 32, "width": 68, "height": 28},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.alert.text", "fontSize": 15, "colorDark": "#a6bfd4", "colorLight": "#405b70", "format": "%s°C", "align": "right", "params": {"baseline": 20, "lineHeight": 28, "colorRole": "sub"}, "effects": {"states": [{"conditions": ["state:tire_warning", "missing:vehicle.tire_temp_0"], "format": "—", "dx": 10, "dy": 4, "width": 48, "fontSize": 13}, {"conditions": ["state:tire_warning"], "dx": 10, "dy": 4, "width": 48, "fontSize": 13}, {"conditions": ["missing:vehicle.tire_temp_0"], "format": "—"}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"type": "Binding", "source": "vehicle.tire_temp_0"}
+      ]
+    },
+    {
+      "id": "wheel1", "label": "右前轮", "parentId": "tires", "zIndex": 10, "locked": false,
+      "transform": {"x": 162, "y": 44, "width": 142, "height": 85},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "wheel1_tile", "label": "右前轮底色", "parentId": "wheel1", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 10, "width": 142, "height": 58},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.bay.alert.tile", "colorDark": "#0f819db4", "colorLight": "#0f516977", "cornerRadius": 5, "effects": {"shape": {}, "states": [{"conditions": ["state:tire_alert_1"], "colorDark": "#24ffc45a", "colorLight": "#24804c00"}]}, "params": {"colorRole": "mute"}, "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "state:tire_warning", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "wheel1_edge", "label": "右前轮告警边框", "parentId": "wheel1", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 10, "width": 142, "height": 58},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.bay.alert.edge", "colorDark": "#a6ffc45a", "colorLight": "#a6804c00", "cornerRadius": 5, "stroke": 1, "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "state:tire_alert_1", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "wheel1_name", "label": "右前轮位", "parentId": "wheel1", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 42, "height": 26},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.alert.text", "fontSize": 14, "colorDark": "#a6bfd4", "colorLight": "#405b70", "format": "右前", "align": "left", "params": {"baseline": 18, "lineHeight": 26, "colorRole": "sub"}, "effects": {"states": [{"conditions": ["state:tire_alert_1"], "colorDark": "#ffc45a", "colorLight": "#804c00", "dx": 10, "dy": 12}, {"conditions": ["state:tire_warning"], "dx": 10, "dy": 12}]}, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "wheel1_sign", "label": "右前轮警示图标", "parentId": "wheel1", "zIndex": 10, "locked": true,
+      "transform": {"x": 43, "y": 11, "width": 26, "height": 26},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.bay.alert.sign", "colorDark": "#ffc45a", "colorLight": "#804c00", "cornerRadius": 0, "effects": {"shape": {}}, "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "state:tire_alert_1", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "wheel1_pressure", "label": "右前胎压", "parentId": "wheel1", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 23, "width": 72, "height": 39},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.alert.text", "fontSize": 28, "colorDark": "#f1f8ff", "colorLight": "#112a3f", "align": "left", "bold": true, "params": {"baseline": 30, "lineHeight": 39, "colorRole": "ink"}, "effects": {"states": [{"conditions": ["state:tire_alert_1"], "colorDark": "#ffc45a", "colorLight": "#804c00", "dx": 10, "dy": 4, "fontSize": 22}, {"conditions": ["state:tire_warning"], "dx": 10, "dy": 4, "fontSize": 22}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"type": "Binding", "source": "vehicle.tire_kpa_1"}
+      ]
+    },
+    {
+      "id": "wheel1_temp", "label": "右前胎温", "parentId": "wheel1", "zIndex": 10, "locked": false,
+      "transform": {"x": 74, "y": 32, "width": 68, "height": 28},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.alert.text", "fontSize": 15, "colorDark": "#a6bfd4", "colorLight": "#405b70", "format": "%s°C", "align": "right", "params": {"baseline": 20, "lineHeight": 28, "colorRole": "sub"}, "effects": {"states": [{"conditions": ["state:tire_warning", "missing:vehicle.tire_temp_1"], "format": "—", "dx": 10, "dy": 4, "width": 48, "fontSize": 13}, {"conditions": ["state:tire_warning"], "dx": 10, "dy": 4, "width": 48, "fontSize": 13}, {"conditions": ["missing:vehicle.tire_temp_1"], "format": "—"}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"type": "Binding", "source": "vehicle.tire_temp_1"}
+      ]
+    },
+    {
+      "id": "wheel2", "label": "左后轮", "parentId": "tires", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 120, "width": 142, "height": 85},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "wheel2_tile", "label": "左后轮底色", "parentId": "wheel2", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 142, "height": 58},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.bay.alert.tile", "colorDark": "#0f819db4", "colorLight": "#0f516977", "cornerRadius": 5, "effects": {"shape": {}, "states": [{"conditions": ["state:tire_alert_2"], "colorDark": "#24ffc45a", "colorLight": "#24804c00"}]}, "params": {"colorRole": "mute"}, "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "state:tire_warning", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "wheel2_edge", "label": "左后轮告警边框", "parentId": "wheel2", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 142, "height": 58},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.bay.alert.edge", "colorDark": "#a6ffc45a", "colorLight": "#a6804c00", "cornerRadius": 5, "stroke": 1, "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "state:tire_alert_2", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "wheel2_name", "label": "左后轮位", "parentId": "wheel2", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 12, "width": 42, "height": 26},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.alert.text", "fontSize": 14, "colorDark": "#a6bfd4", "colorLight": "#405b70", "format": "左后", "align": "left", "params": {"baseline": 18, "lineHeight": 26, "colorRole": "sub"}, "effects": {"states": [{"conditions": ["state:tire_alert_2"], "colorDark": "#ffc45a", "colorLight": "#804c00", "dx": 10, "dy": -10}, {"conditions": ["state:tire_warning"], "dx": 10, "dy": -10}]}, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "wheel2_sign", "label": "左后轮警示图标", "parentId": "wheel2", "zIndex": 10, "locked": true,
+      "transform": {"x": 43, "y": 1, "width": 26, "height": 26},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.bay.alert.sign", "colorDark": "#ffc45a", "colorLight": "#804c00", "cornerRadius": 0, "effects": {"shape": {}}, "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "state:tire_alert_2", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "wheel2_pressure", "label": "左后胎压", "parentId": "wheel2", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 35, "width": 72, "height": 39},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.alert.text", "fontSize": 28, "colorDark": "#f1f8ff", "colorLight": "#112a3f", "align": "left", "bold": true, "params": {"baseline": 30, "lineHeight": 39, "colorRole": "ink"}, "effects": {"states": [{"conditions": ["state:tire_alert_2"], "colorDark": "#ffc45a", "colorLight": "#804c00", "dx": 10, "dy": -18, "fontSize": 22}, {"conditions": ["state:tire_warning"], "dx": 10, "dy": -18, "fontSize": 22}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"type": "Binding", "source": "vehicle.tire_kpa_2"}
+      ]
+    },
+    {
+      "id": "wheel2_temp", "label": "左后胎温", "parentId": "wheel2", "zIndex": 10, "locked": false,
+      "transform": {"x": 74, "y": 44, "width": 68, "height": 28},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.alert.text", "fontSize": 15, "colorDark": "#a6bfd4", "colorLight": "#405b70", "format": "%s°C", "align": "right", "params": {"baseline": 20, "lineHeight": 28, "colorRole": "sub"}, "effects": {"states": [{"conditions": ["state:tire_warning", "missing:vehicle.tire_temp_2"], "format": "—", "dx": 10, "dy": -18, "width": 48, "fontSize": 13}, {"conditions": ["state:tire_warning"], "dx": 10, "dy": -18, "width": 48, "fontSize": 13}, {"conditions": ["missing:vehicle.tire_temp_2"], "format": "—"}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"type": "Binding", "source": "vehicle.tire_temp_2"}
+      ]
+    },
+    {
+      "id": "wheel3", "label": "右后轮", "parentId": "tires", "zIndex": 10, "locked": false,
+      "transform": {"x": 162, "y": 120, "width": 142, "height": 85},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "wheel3_tile", "label": "右后轮底色", "parentId": "wheel3", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 142, "height": 58},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.bay.alert.tile", "colorDark": "#0f819db4", "colorLight": "#0f516977", "cornerRadius": 5, "effects": {"shape": {}, "states": [{"conditions": ["state:tire_alert_3"], "colorDark": "#24ffc45a", "colorLight": "#24804c00"}]}, "params": {"colorRole": "mute"}, "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "state:tire_warning", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "wheel3_edge", "label": "右后轮告警边框", "parentId": "wheel3", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 142, "height": 58},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.bay.alert.edge", "colorDark": "#a6ffc45a", "colorLight": "#a6804c00", "cornerRadius": 5, "stroke": 1, "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "state:tire_alert_3", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "wheel3_name", "label": "右后轮位", "parentId": "wheel3", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 12, "width": 42, "height": 26},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.alert.text", "fontSize": 14, "colorDark": "#a6bfd4", "colorLight": "#405b70", "format": "右后", "align": "left", "params": {"baseline": 18, "lineHeight": 26, "colorRole": "sub"}, "effects": {"states": [{"conditions": ["state:tire_alert_3"], "colorDark": "#ffc45a", "colorLight": "#804c00", "dx": 10, "dy": -10}, {"conditions": ["state:tire_warning"], "dx": 10, "dy": -10}]}, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "wheel3_sign", "label": "右后轮警示图标", "parentId": "wheel3", "zIndex": 10, "locked": true,
+      "transform": {"x": 43, "y": 1, "width": 26, "height": 26},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.bay.alert.sign", "colorDark": "#ffc45a", "colorLight": "#804c00", "cornerRadius": 0, "effects": {"shape": {}}, "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "state:tire_alert_3", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "wheel3_pressure", "label": "右后胎压", "parentId": "wheel3", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 35, "width": 72, "height": 39},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.alert.text", "fontSize": 28, "colorDark": "#f1f8ff", "colorLight": "#112a3f", "align": "left", "bold": true, "params": {"baseline": 30, "lineHeight": 39, "colorRole": "ink"}, "effects": {"states": [{"conditions": ["state:tire_alert_3"], "colorDark": "#ffc45a", "colorLight": "#804c00", "dx": 10, "dy": -18, "fontSize": 22}, {"conditions": ["state:tire_warning"], "dx": 10, "dy": -18, "fontSize": 22}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"type": "Binding", "source": "vehicle.tire_kpa_3"}
+      ]
+    },
+    {
+      "id": "wheel3_temp", "label": "右后胎温", "parentId": "wheel3", "zIndex": 10, "locked": false,
+      "transform": {"x": 74, "y": 44, "width": 68, "height": 28},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.alert.text", "fontSize": 15, "colorDark": "#a6bfd4", "colorLight": "#405b70", "format": "%s°C", "align": "right", "params": {"baseline": 20, "lineHeight": 28, "colorRole": "sub"}, "effects": {"states": [{"conditions": ["state:tire_warning", "missing:vehicle.tire_temp_3"], "format": "—", "dx": 10, "dy": -18, "width": 48, "fontSize": 13}, {"conditions": ["state:tire_warning"], "dx": 10, "dy": -18, "width": 48, "fontSize": 13}, {"conditions": ["missing:vehicle.tire_temp_3"], "format": "—"}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"type": "Binding", "source": "vehicle.tire_temp_3"}
+      ]
+    },
+    {
+      "id": "faults", "label": "车辆警报详情", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 304, "height": 220},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "media:bay.faults", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "faults_bg", "label": "警报底色", "parentId": "faults", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 304, "height": 220},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.bay.alert.panel", "colorDark": "#13ff626b", "colorLight": "#13ad1936", "cornerRadius": 6, "effects": {"shape": {}}, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "faults_sign", "label": "警报图标", "parentId": "faults", "zIndex": 10, "locked": true,
+      "transform": {"x": 3, "y": 8, "width": 26, "height": 26},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.bay.alert.sign", "colorDark": "#ff626b", "colorLight": "#ad1936", "cornerRadius": 0, "effects": {"shape": {}}, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "faults_title", "label": "警报标题", "parentId": "faults", "zIndex": 10, "locked": false,
+      "transform": {"x": 38, "y": 1, "width": 161, "height": 37},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.alert.text", "fontSize": 22, "colorDark": "#ff626b", "colorLight": "#ad1936", "format": "车辆警报", "align": "left", "bold": true, "params": {"baseline": 27, "lineHeight": 37}, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "faults_count", "label": "警报总数", "parentId": "faults", "zIndex": 10, "locked": false,
+      "transform": {"x": 210, "y": 3, "width": 82, "height": 33},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.alert.text", "fontSize": 16, "colorDark": "#a6bfd4", "colorLight": "#405b70", "format": "%s 项", "align": "right", "params": {"baseline": 24, "lineHeight": 33, "colorRole": "sub"}, "max": 100, "min": 0, "overflow": "fit"},
+        {"type": "Binding", "source": "alert.count"}
+      ]
+    },
+    {
+      "id": "faults_line", "label": "警报分隔线", "parentId": "faults", "zIndex": 10, "locked": false,
+      "transform": {"x": 10, "y": 40, "width": 284, "height": 1},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.bay.alert.panel", "colorDark": "#57ff626b", "colorLight": "#57ad1936", "cornerRadius": 0, "effects": {"shape": {}}, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "faults_list", "label": "故障明细列表", "parentId": "faults", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 41, "width": 304, "height": 140},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "faults_line_0", "label": "警报条目 1", "parentId": "faults_list", "zIndex": 10, "locked": false,
+      "transform": {"x": 9, "y": 0, "width": 138, "height": 28},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.alert.item", "fontSize": 18, "colorDark": "#f1f8ff", "colorLight": "#112a3f", "bold": true, "params": {"colorRole": "ink"}, "effects": {"states": [{"conditions": ["eq:alert.count:1", "state:tire_warning"], "colorDark": "#ffc45a", "colorLight": "#804c00", "dx": 3, "dy": 48, "width": 280, "height": 44, "fontSize": 32}, {"conditions": ["eq:alert.count:1"], "dx": 3, "dy": 48, "width": 280, "height": 44, "fontSize": 32}, {"conditions": ["eq:alert.count:2"], "dx": 3, "dy": 18, "width": 280, "height": 34, "fontSize": 24}, {"conditions": ["eq:alert.count:3"], "dx": 3, "dy": 6, "width": 280, "height": 34, "fontSize": 24}, {"conditions": ["eq:alert.count:4"], "dx": 3, "dy": 1, "width": 280, "height": 34, "fontSize": 24}, {"conditions": ["eq:alert.count:5"], "dy": 9}, {"conditions": ["eq:alert.count:6"], "dy": 9}, {"conditions": ["eq:alert.count:7"], "dy": 4}, {"conditions": ["eq:alert.count:8"], "dy": 4}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"type": "Binding", "source": "alert.item.0"},
+        {"condition": "has:alert.item.0", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "faults_line_1", "label": "警报条目 2", "parentId": "faults_list", "zIndex": 10, "locked": false,
+      "transform": {"x": 157, "y": 0, "width": 138, "height": 28},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.alert.item", "fontSize": 18, "colorDark": "#f1f8ff", "colorLight": "#112a3f", "bold": true, "params": {"colorRole": "ink"}, "effects": {"states": [{"conditions": ["eq:alert.count:2", "state:tire_warning"], "colorDark": "#ffc45a", "colorLight": "#804c00", "dx": -145, "dy": 88, "width": 280, "height": 34, "fontSize": 24}, {"conditions": ["eq:alert.count:2"], "dx": -145, "dy": 88, "width": 280, "height": 34, "fontSize": 24}, {"conditions": ["eq:alert.count:3"], "dx": -145, "dy": 53, "width": 280, "height": 34, "fontSize": 24}, {"conditions": ["eq:alert.count:4"], "dx": -145, "dy": 36, "width": 280, "height": 34, "fontSize": 24}, {"conditions": ["eq:alert.count:5"], "dy": 9}, {"conditions": ["eq:alert.count:6"], "dy": 9}, {"conditions": ["eq:alert.count:7"], "dy": 4}, {"conditions": ["eq:alert.count:8"], "dy": 4}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"type": "Binding", "source": "alert.item.1"},
+        {"condition": "has:alert.item.1", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "faults_line_2", "label": "警报条目 3", "parentId": "faults_list", "zIndex": 10, "locked": false,
+      "transform": {"x": 9, "y": 28, "width": 138, "height": 28},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.alert.item", "fontSize": 18, "colorDark": "#f1f8ff", "colorLight": "#112a3f", "bold": true, "params": {"colorRole": "ink"}, "effects": {"states": [{"conditions": ["eq:alert.count:3", "state:tire_warning"], "colorDark": "#ffc45a", "colorLight": "#804c00", "dx": 3, "dy": 72, "width": 280, "height": 34, "fontSize": 24}, {"conditions": ["eq:alert.count:3"], "dx": 3, "dy": 72, "width": 280, "height": 34, "fontSize": 24}, {"conditions": ["eq:alert.count:4"], "dx": 3, "dy": 43, "width": 280, "height": 34, "fontSize": 24}, {"conditions": ["eq:alert.count:5"], "dy": 28}, {"conditions": ["eq:alert.count:6"], "dy": 28}, {"conditions": ["eq:alert.count:7"], "dy": 11}, {"conditions": ["eq:alert.count:8"], "dy": 11}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"type": "Binding", "source": "alert.item.2"},
+        {"condition": "has:alert.item.2", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "faults_line_3", "label": "警报条目 4", "parentId": "faults_list", "zIndex": 10, "locked": false,
+      "transform": {"x": 157, "y": 28, "width": 138, "height": 28},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.alert.item", "fontSize": 18, "colorDark": "#f1f8ff", "colorLight": "#112a3f", "bold": true, "params": {"colorRole": "ink"}, "effects": {"states": [{"conditions": ["eq:alert.count:4", "state:tire_warning"], "colorDark": "#ffc45a", "colorLight": "#804c00", "dx": -145, "dy": 78, "width": 280, "height": 34, "fontSize": 24}, {"conditions": ["eq:alert.count:4"], "dx": -145, "dy": 78, "width": 280, "height": 34, "fontSize": 24}, {"conditions": ["eq:alert.count:5"], "dy": 28}, {"conditions": ["eq:alert.count:6"], "dy": 28}, {"conditions": ["eq:alert.count:7"], "dy": 11}, {"conditions": ["eq:alert.count:8"], "dy": 11}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"type": "Binding", "source": "alert.item.3"},
+        {"condition": "has:alert.item.3", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "faults_line_4", "label": "警报条目 5", "parentId": "faults_list", "zIndex": 10, "locked": false,
+      "transform": {"x": 9, "y": 56, "width": 138, "height": 28},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.alert.item", "fontSize": 18, "colorDark": "#f1f8ff", "colorLight": "#112a3f", "bold": true, "params": {"colorRole": "ink"}, "effects": {"states": [{"conditions": ["eq:alert.count:5", "state:tire_warning"], "colorDark": "#ffc45a", "colorLight": "#804c00", "dy": 47}, {"conditions": ["eq:alert.count:5"], "dy": 47}, {"conditions": ["eq:alert.count:6"], "dy": 47}, {"conditions": ["eq:alert.count:7"], "dy": 18}, {"conditions": ["eq:alert.count:8"], "dy": 18}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"type": "Binding", "source": "alert.item.4"},
+        {"condition": "has:alert.item.4", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "faults_line_5", "label": "警报条目 6", "parentId": "faults_list", "zIndex": 10, "locked": false,
+      "transform": {"x": 157, "y": 56, "width": 138, "height": 28},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.alert.item", "fontSize": 18, "colorDark": "#f1f8ff", "colorLight": "#112a3f", "bold": true, "params": {"colorRole": "ink"}, "effects": {"states": [{"conditions": ["eq:alert.count:6", "state:tire_warning"], "colorDark": "#ffc45a", "colorLight": "#804c00", "dy": 47}, {"conditions": ["eq:alert.count:6"], "dy": 47}, {"conditions": ["eq:alert.count:7"], "dy": 18}, {"conditions": ["eq:alert.count:8"], "dy": 18}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"type": "Binding", "source": "alert.item.5"},
+        {"condition": "has:alert.item.5", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "faults_line_6", "label": "警报条目 7", "parentId": "faults_list", "zIndex": 10, "locked": false,
+      "transform": {"x": 9, "y": 84, "width": 138, "height": 28},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.alert.item", "fontSize": 18, "colorDark": "#f1f8ff", "colorLight": "#112a3f", "bold": true, "params": {"colorRole": "ink"}, "effects": {"states": [{"conditions": ["eq:alert.count:7", "state:tire_warning"], "colorDark": "#ffc45a", "colorLight": "#804c00", "dy": 25}, {"conditions": ["eq:alert.count:7"], "dy": 25}, {"conditions": ["eq:alert.count:8"], "dy": 25}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"type": "Binding", "source": "alert.item.6"},
+        {"condition": "has:alert.item.6", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "faults_line_7", "label": "警报条目 8", "parentId": "faults_list", "zIndex": 10, "locked": false,
+      "transform": {"x": 157, "y": 84, "width": 138, "height": 28},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.alert.item", "fontSize": 18, "colorDark": "#f1f8ff", "colorLight": "#112a3f", "bold": true, "params": {"colorRole": "ink"}, "effects": {"states": [{"conditions": ["eq:alert.count:8", "state:tire_warning"], "colorDark": "#ffc45a", "colorLight": "#804c00", "dy": 25}, {"conditions": ["eq:alert.count:8"], "dy": 25}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"type": "Binding", "source": "alert.item.7"},
+        {"condition": "has:alert.item.7", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "faults_line_8", "label": "警报条目 9", "parentId": "faults_list", "zIndex": 10, "locked": false,
+      "transform": {"x": 9, "y": 112, "width": 138, "height": 28},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.alert.item", "fontSize": 18, "colorDark": "#f1f8ff", "colorLight": "#112a3f", "bold": true, "params": {"colorRole": "ink"}, "effects": {"states": [{"conditions": ["eq:alert.count:9", "state:tire_warning"], "colorDark": "#ffc45a", "colorLight": "#804c00"}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"type": "Binding", "source": "alert.item.8"},
+        {"condition": "has:alert.item.8", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "faults_line_9", "label": "警报条目 10", "parentId": "faults_list", "zIndex": 10, "locked": false,
+      "transform": {"x": 157, "y": 112, "width": 138, "height": 28},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.alert.item", "fontSize": 18, "colorDark": "#f1f8ff", "colorLight": "#112a3f", "bold": true, "params": {"colorRole": "ink"}, "effects": {"states": [{"conditions": ["eq:alert.count:10", "state:tire_warning"], "colorDark": "#ffc45a", "colorLight": "#804c00"}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"type": "Binding", "source": "alert.item.9"},
+        {"condition": "has:alert.item.9", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "faults_notice", "label": "停车提示", "parentId": "faults", "zIndex": 10, "locked": false,
+      "transform": {"x": 6, "y": 184, "width": 292, "height": 35},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.alert.text", "fontSize": 17, "colorDark": "#ff626b", "colorLight": "#ad1936", "format": "请安全停车，留意原车提示", "bold": true, "params": {"baseline": 23, "lineHeight": 35}, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "reminder", "label": "手动翻页告警提醒", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 304, "height": 220},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "media:bay.reminder", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "reminder_sign", "label": "提醒图标", "parentId": "reminder", "zIndex": 10, "locked": true,
+      "transform": {"x": 195, "y": 2, "width": 26, "height": 26},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.bay.alert.sign", "colorDark": "#ffc45a", "colorLight": "#804c00", "cornerRadius": 0, "effects": {"shape": {}, "states": [{"conditions": ["state:critical"], "colorDark": "#ff626b", "colorLight": "#ad1936", "dx": -100}]}, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "reminder_summary", "label": "告警摘要", "parentId": "reminder", "zIndex": 10, "locked": false,
+      "transform": {"x": 226, "y": 0, "width": 77, "height": 31},
+      "components": [
+        {"type": "TEXT", "visual": "native.bay.alert.text", "fontSize": 18, "colorDark": "#ffc45a", "colorLight": "#804c00", "align": "left", "bold": true, "params": {"baseline": 22, "lineHeight": 31}, "effects": {"states": [{"conditions": ["state:critical"], "colorDark": "#ff626b", "colorLight": "#ad1936", "dx": -100, "width": 177}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"type": "Binding", "source": "alert.summary"}
+      ]
+    }
+  ]
+}

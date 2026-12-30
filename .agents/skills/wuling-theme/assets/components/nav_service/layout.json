@@ -1,0 +1,77 @@
+{
+  "nodes": [
+    {
+      "id": "template_root", "label": "沿途服务区", "parentId": "", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 240, "height": 33},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "icon", "label": "设施类型", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 1, "width": 30, "height": 30},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "nav:service", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "icon_roof", "label": "屋顶", "parentId": "icon", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 30, "height": 30},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#64DBCC", "colorLight": "#006759", "effects": {"shape": {"kind": "PATH", "filled": false, "points": [0, 0.3888889, 0.5, 0.055555556, 1, 0.3888889]}}, "cornerRadius": 0, "max": 100, "min": 0, "overflow": "fit", "stroke": 3},
+        {"condition": "ne:nav.sapaType:4", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "icon_wall", "label": "外墙", "parentId": "icon", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 30, "height": 30},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#64DBCC", "colorLight": "#006759", "effects": {"shape": {"kind": "PATH", "filled": false, "points": [0.11111111, 0.33333334, 0.11111111, 0.8888889, 0.8888889, 0.8888889, 0.8888889, 0.33333334]}}, "cornerRadius": 0, "max": 100, "min": 0, "overflow": "fit", "stroke": 3},
+        {"condition": "ne:nav.sapaType:4", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "icon_door", "label": "入口", "parentId": "icon", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 30, "height": 30},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#64DBCC", "colorLight": "#006759", "effects": {"shape": {"kind": "PATH", "filled": false, "points": [0.3888889, 0.8888889, 0.3888889, 0.5, 0.6111111, 0.5, 0.6111111, 0.8888889]}}, "cornerRadius": 0, "max": 100, "min": 0, "overflow": "fit", "stroke": 3},
+        {"condition": "ne:nav.sapaType:4", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "icon_frame", "label": "停车区边框", "parentId": "icon", "zIndex": 10, "locked": false,
+      "transform": {"x": 2, "y": 2, "width": 26, "height": 26},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#64DBCC", "colorLight": "#006759", "effects": {"shape": {"filled": false}}, "cornerRadius": 4, "max": 100, "min": 0, "overflow": "fit", "stroke": 3},
+        {"condition": "eq:nav.sapaType:4", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "icon_parking", "label": "停车标志", "parentId": "icon", "zIndex": 10, "locked": false,
+      "transform": {"x": 4, "y": 2, "width": 22, "height": 26},
+      "components": [
+        {"type": "TEXT", "format": "P", "fontSize": 20, "bold": true, "colorDark": "#64DBCC", "colorLight": "#006759", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "eq:nav.sapaType:4", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "name", "label": "沿途设施名称", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 39, "y": 0, "width": 122, "height": 33},
+      "components": [
+        {"type": "TEXT", "fontSize": 21, "align": "left", "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "nav.sapaName", "type": "Binding"},
+        {"condition": "nav:service", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "distance", "label": "设施距离", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 165, "y": 0, "width": 75, "height": 33},
+      "components": [
+        {"type": "TEXT", "visual": "native.nav.distance", "fontSize": 21, "bold": true, "align": "right", "colorDark": "#64DBCC", "colorLight": "#006759", "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "nav.sapaDist", "type": "Binding"},
+        {"condition": "nav:service", "page": -1, "type": "Visibility"}
+      ]
+    }
+  ]
+}

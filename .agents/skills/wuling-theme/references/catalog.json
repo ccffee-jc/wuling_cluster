@@ -3,6 +3,40 @@
     1280,
     480
   ],
+  "colorRoles": {
+    "divider": {
+      "colorDark": "#355c78",
+      "colorLight": "#9bb6cb"
+    },
+    "fuel": {
+      "colorDark": "#e2c18a",
+      "colorLight": "#805313"
+    },
+    "ink": {
+      "colorDark": "#f1f8ff",
+      "colorLight": "#112a3f"
+    },
+    "lyric": {
+      "colorDark": "#e1f1fb",
+      "colorLight": "#193d55"
+    },
+    "mute": {
+      "colorDark": "#819db4",
+      "colorLight": "#516977"
+    },
+    "slot": {
+      "colorDark": "#263f54",
+      "colorLight": "#b9cfdf"
+    },
+    "sub": {
+      "colorDark": "#a6bfd4",
+      "colorLight": "#405b70"
+    },
+    "turn": {
+      "colorDark": "#92d7ff",
+      "colorLight": "#005a89"
+    }
+  },
   "components": {
     "ALERTS": {
       "group": "SAFETY",
@@ -2412,7 +2446,10 @@
     "gear:N": "N 挡",
     "gear:P": "P 挡",
     "gear:R": "R 挡",
+    "media:bay.faults": "智能副舱显示关键故障详情",
     "media:bay.music": "智能副舱显示音乐",
+    "media:bay.reminder": "智能副舱显示未解除的告警提醒",
+    "media:bay.tires": "智能副舱显示胎压或胎压告警",
     "media:bay.trip": "智能副舱显示行程",
     "media:bridge": "音乐桥可用",
     "media:cover": "有封面",
@@ -2626,6 +2663,7 @@
     "state:tire_flag_1": "右前轮原车告警位有效",
     "state:tire_flag_2": "左后轮原车告警位有效",
     "state:tire_flag_3": "右后轮原车告警位有效",
+    "state:tire_warning": "胎压总灯或任一轮胎异常",
     "state:traffic_green": "仪表信号灯 · 绿",
     "state:traffic_red": "仪表信号灯 · 红",
     "state:traffic_yellow": "仪表信号灯 · 黄",
@@ -2678,6 +2716,7 @@
     "state:parking_assist",
     "state:rear_sound",
     "state:critical",
+    "state:tire_warning",
     "state:alert",
     "state:brake_red",
     "state:brake_yellow",
@@ -2810,6 +2849,9 @@
     "media:bridge",
     "media:bay.music",
     "media:bay.trip",
+    "media:bay.tires",
+    "media:bay.faults",
+    "media:bay.reminder",
     "on:hv_ready",
     "off:hv_ready",
     "on:side_marker",
@@ -2958,6 +3000,24 @@
     "adas_popup_id": "vehicle.adas_popup_id",
     "adas_word_60": "vehicle.adas_word_60",
     "adas_word_64": "vehicle.adas_word_64",
+    "alert.active": "alert.active",
+    "alert.count": "alert.count",
+    "alert.item.0": "alert.item.0",
+    "alert.item.1": "alert.item.1",
+    "alert.item.2": "alert.item.2",
+    "alert.item.3": "alert.item.3",
+    "alert.item.4": "alert.item.4",
+    "alert.item.5": "alert.item.5",
+    "alert.item.6": "alert.item.6",
+    "alert.item.7": "alert.item.7",
+    "alert.item.8": "alert.item.8",
+    "alert.item.9": "alert.item.9",
+    "alert.level": "alert.level",
+    "alert.message": "alert.message",
+    "alert.summary": "alert.summary",
+    "alert.takeover": "alert.takeover",
+    "alert.title": "alert.title",
+    "alert.type": "alert.type",
     "allow_disp": "vehicle.allow_disp",
     "anim_done": "vehicle.anim_done",
     "app.allowDisp": "app.allowDisp",
@@ -3086,6 +3146,7 @@
     "auto_high_beam_code": "vehicle.auto_high_beam_code",
     "avg_electric_raw": "vehicle.avg_electric_raw",
     "avg_fuel_raw": "vehicle.avg_fuel_raw",
+    "bay.currentPage": "bay.currentPage",
     "body_brake": "vehicle.body_brake",
     "body_brake_active": "vehicle.body_brake_active",
     "body_front_left": "vehicle.body_front_left",
@@ -3471,6 +3532,15 @@
     "vehicle_fresh": "vehicle.vehicle_fresh",
     "working_indicator": "vehicle.working_indicator"
   },
+  "motions": [
+    "ROTATE",
+    "TRANSLATE_X",
+    "TRANSLATE_Y",
+    "SCALE",
+    "OPACITY",
+    "BLINK",
+    "SCROLL"
+  ],
   "numeric": [
     "vehicle.speed",
     "vehicle.power_pct",
@@ -3782,6 +3852,10 @@
     "system.hour",
     "system.minute",
     "system.second",
+    "alert.active",
+    "alert.level",
+    "alert.count",
+    "alert.takeover",
     "lamp.hv",
     "lamp.hv_ready",
     "lamp.side_marker",
@@ -3845,7 +3919,425 @@
     4,
     5
   ],
+  "shapes": {
+    "SHAPE_ARC": {
+      "groupLabel": "图形",
+      "label": "圆弧 / 扇形",
+      "node": {
+        "components": [
+          {
+            "accentColor": "#2F7CF6",
+            "align": "center",
+            "arcStart": 138,
+            "arcSweep": 264,
+            "assetDark": "",
+            "assetLight": "",
+            "blinkMs": 0,
+            "bold": false,
+            "colorDark": "#71E1CC",
+            "colorLight": "#137566",
+            "cornerRadius": 0,
+            "effects": {
+              "shape": {
+                "count": 16,
+                "filled": false,
+                "kind": "ARC",
+                "length": 16
+              }
+            },
+            "fontPath": "",
+            "fontSize": 24,
+            "format": "%s",
+            "imageFit": "stretch",
+            "lampKey": "",
+            "max": 100,
+            "min": 0,
+            "opacity": 100,
+            "overflow": "fit",
+            "precision": -1,
+            "reverse": false,
+            "slotName": "",
+            "stroke": 8,
+            "type": "BACKGROUND"
+          }
+        ],
+        "id": "shape_arc",
+        "label": "圆弧 / 扇形",
+        "locked": false,
+        "parentId": "",
+        "topSafety": false,
+        "transform": {
+          "anchor": 0,
+          "height": 240,
+          "width": 240,
+          "x": 520,
+          "y": 120
+        },
+        "visible": true,
+        "zIndex": 10
+      }
+    },
+    "SHAPE_ELLIPSE": {
+      "groupLabel": "图形",
+      "label": "圆形 / 椭圆",
+      "node": {
+        "components": [
+          {
+            "accentColor": "#2F7CF6",
+            "align": "center",
+            "arcStart": 138,
+            "arcSweep": 264,
+            "assetDark": "",
+            "assetLight": "",
+            "blinkMs": 0,
+            "bold": false,
+            "colorDark": "#71E1CC",
+            "colorLight": "#137566",
+            "cornerRadius": 0,
+            "effects": {
+              "shape": {
+                "count": 16,
+                "kind": "ELLIPSE",
+                "length": 16
+              }
+            },
+            "fontPath": "",
+            "fontSize": 24,
+            "format": "%s",
+            "imageFit": "stretch",
+            "lampKey": "",
+            "max": 100,
+            "min": 0,
+            "opacity": 100,
+            "overflow": "fit",
+            "precision": -1,
+            "reverse": false,
+            "slotName": "",
+            "stroke": 3,
+            "type": "BACKGROUND"
+          }
+        ],
+        "id": "shape_ellipse",
+        "label": "圆形 / 椭圆",
+        "locked": false,
+        "parentId": "",
+        "topSafety": false,
+        "transform": {
+          "anchor": 0,
+          "height": 148,
+          "width": 148,
+          "x": 566,
+          "y": 166
+        },
+        "visible": true,
+        "zIndex": 10
+      }
+    },
+    "SHAPE_LINE": {
+      "groupLabel": "图形",
+      "label": "线条",
+      "node": {
+        "components": [
+          {
+            "accentColor": "#2F7CF6",
+            "align": "center",
+            "arcStart": 138,
+            "arcSweep": 264,
+            "assetDark": "",
+            "assetLight": "",
+            "blinkMs": 0,
+            "bold": false,
+            "colorDark": "#71E1CC",
+            "colorLight": "#137566",
+            "cornerRadius": 0,
+            "effects": {
+              "shape": {
+                "count": 16,
+                "filled": false,
+                "kind": "LINE",
+                "length": 16
+              }
+            },
+            "fontPath": "",
+            "fontSize": 24,
+            "format": "%s",
+            "imageFit": "stretch",
+            "lampKey": "",
+            "max": 100,
+            "min": 0,
+            "opacity": 100,
+            "overflow": "fit",
+            "precision": -1,
+            "reverse": false,
+            "slotName": "",
+            "stroke": 3,
+            "type": "BACKGROUND"
+          }
+        ],
+        "id": "shape_line",
+        "label": "线条",
+        "locked": false,
+        "parentId": "",
+        "topSafety": false,
+        "transform": {
+          "anchor": 0,
+          "height": 16,
+          "width": 220,
+          "x": 530,
+          "y": 232
+        },
+        "visible": true,
+        "zIndex": 10
+      }
+    },
+    "SHAPE_PATH": {
+      "groupLabel": "图形",
+      "label": "自定义路径",
+      "node": {
+        "components": [
+          {
+            "accentColor": "#2F7CF6",
+            "align": "center",
+            "arcStart": 138,
+            "arcSweep": 264,
+            "assetDark": "",
+            "assetLight": "",
+            "blinkMs": 0,
+            "bold": false,
+            "colorDark": "#71E1CC",
+            "colorLight": "#137566",
+            "cornerRadius": 0,
+            "effects": {
+              "shape": {
+                "count": 16,
+                "kind": "PATH",
+                "length": 16
+              }
+            },
+            "fontPath": "",
+            "fontSize": 24,
+            "format": "%s",
+            "imageFit": "stretch",
+            "lampKey": "",
+            "max": 100,
+            "min": 0,
+            "opacity": 100,
+            "overflow": "fit",
+            "precision": -1,
+            "reverse": false,
+            "slotName": "",
+            "stroke": 3,
+            "type": "BACKGROUND"
+          }
+        ],
+        "id": "shape_path",
+        "label": "自定义路径",
+        "locked": false,
+        "parentId": "",
+        "topSafety": false,
+        "transform": {
+          "anchor": 0,
+          "height": 114,
+          "width": 150,
+          "x": 565,
+          "y": 183
+        },
+        "visible": true,
+        "zIndex": 10
+      }
+    },
+    "SHAPE_RECT": {
+      "groupLabel": "图形",
+      "label": "矩形",
+      "node": {
+        "components": [
+          {
+            "accentColor": "#2F7CF6",
+            "align": "center",
+            "arcStart": 138,
+            "arcSweep": 264,
+            "assetDark": "",
+            "assetLight": "",
+            "blinkMs": 0,
+            "bold": false,
+            "colorDark": "#71E1CC",
+            "colorLight": "#137566",
+            "cornerRadius": 14,
+            "effects": {
+              "shape": {
+                "count": 16,
+                "length": 16
+              }
+            },
+            "fontPath": "",
+            "fontSize": 24,
+            "format": "%s",
+            "imageFit": "stretch",
+            "lampKey": "",
+            "max": 100,
+            "min": 0,
+            "opacity": 100,
+            "overflow": "fit",
+            "precision": -1,
+            "reverse": false,
+            "slotName": "",
+            "stroke": 3,
+            "type": "BACKGROUND"
+          }
+        ],
+        "id": "shape_rect",
+        "label": "矩形",
+        "locked": false,
+        "parentId": "",
+        "topSafety": false,
+        "transform": {
+          "anchor": 0,
+          "height": 128,
+          "width": 240,
+          "x": 520,
+          "y": 176
+        },
+        "visible": true,
+        "zIndex": 10
+      }
+    },
+    "SHAPE_SEGMENTS": {
+      "groupLabel": "图形",
+      "label": "可调分段条",
+      "node": {
+        "components": [
+          {
+            "accentColor": "#2F7CF6",
+            "align": "center",
+            "arcStart": 138,
+            "arcSweep": 264,
+            "assetDark": "",
+            "assetLight": "",
+            "blinkMs": 0,
+            "bold": false,
+            "colorDark": "#71E1CC",
+            "colorLight": "#137566",
+            "cornerRadius": 4,
+            "effects": {
+              "shape": {
+                "count": 16,
+                "kind": "SEGMENTS",
+                "length": 16
+              }
+            },
+            "fontPath": "",
+            "fontSize": 24,
+            "format": "%s",
+            "imageFit": "stretch",
+            "lampKey": "",
+            "max": 100,
+            "min": 0,
+            "opacity": 100,
+            "overflow": "fit",
+            "precision": -1,
+            "reverse": false,
+            "slotName": "",
+            "stroke": 3,
+            "type": "BACKGROUND"
+          },
+          {
+            "source": "battery.soc",
+            "type": "Binding"
+          }
+        ],
+        "id": "shape_segments",
+        "label": "可调分段条",
+        "locked": false,
+        "parentId": "",
+        "topSafety": false,
+        "transform": {
+          "anchor": 0,
+          "height": 24,
+          "width": 240,
+          "x": 520,
+          "y": 228
+        },
+        "visible": true,
+        "zIndex": 10
+      }
+    },
+    "SHAPE_TICKS": {
+      "groupLabel": "图形",
+      "label": "仪表刻度",
+      "node": {
+        "components": [
+          {
+            "accentColor": "#2F7CF6",
+            "align": "center",
+            "arcStart": 138,
+            "arcSweep": 264,
+            "assetDark": "",
+            "assetLight": "",
+            "blinkMs": 0,
+            "bold": false,
+            "colorDark": "#71E1CC",
+            "colorLight": "#137566",
+            "cornerRadius": 0,
+            "effects": {
+              "shape": {
+                "count": 41,
+                "filled": false,
+                "kind": "TICKS",
+                "length": 16
+              }
+            },
+            "fontPath": "",
+            "fontSize": 24,
+            "format": "%s",
+            "imageFit": "stretch",
+            "lampKey": "",
+            "max": 100,
+            "min": 0,
+            "opacity": 100,
+            "overflow": "fit",
+            "precision": -1,
+            "reverse": false,
+            "slotName": "",
+            "stroke": 3,
+            "type": "BACKGROUND"
+          }
+        ],
+        "id": "shape_ticks",
+        "label": "仪表刻度",
+        "locked": false,
+        "parentId": "",
+        "topSafety": false,
+        "transform": {
+          "anchor": 0,
+          "height": 240,
+          "width": 240,
+          "x": 520,
+          "y": 120
+        },
+        "visible": true,
+        "zIndex": 10
+      }
+    }
+  },
   "signals": {
+    "alert.active": "当前有关键故障或胎压告警",
+    "alert.count": "告警项数（胎压合计一项）",
+    "alert.item.0": "告警明细第 1 项",
+    "alert.item.1": "告警明细第 2 项",
+    "alert.item.2": "告警明细第 3 项",
+    "alert.item.3": "告警明细第 4 项",
+    "alert.item.4": "告警明细第 5 项",
+    "alert.item.5": "告警明细第 6 项",
+    "alert.item.6": "告警明细第 7 项",
+    "alert.item.7": "告警明细第 8 项",
+    "alert.item.8": "告警明细第 9 项",
+    "alert.item.9": "告警明细第 10 项",
+    "alert.level": "告警等级（0 正常、1 胎压、2 关键故障）",
+    "alert.message": "全部告警内容",
+    "alert.summary": "副舱告警简述",
+    "alert.takeover": "告警正在抢占副舱",
+    "alert.title": "当前告警标题",
+    "alert.type": "最高告警类型（none / tire / critical）",
     "app.allowDisp": "允许投屏",
     "app.allowedCount": "允许应用数量",
     "app.amapProtocol": "高德协议设置",
@@ -3970,6 +4462,7 @@
     "app.writeP95Ms": "写入P95ms",
     "battery.range": "纯电续航",
     "battery.soc": "电量",
+    "bay.currentPage": "副舱实际页面（music / trip / tires / faults）",
     "fuel.bars": "油量原始值",
     "fuel.range": "燃油续航",
     "lamp.abs_fault": "指示灯 · ABS故障",

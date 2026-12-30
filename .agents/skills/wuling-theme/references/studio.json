@@ -1,46 +1,622 @@
 {
-  "basic": {
-    "GROUP": {"label":"空节点 / 分组","groupLabel":"基础","node":{"topSafety":false,"transform":{"anchor":0,"x":540,"width":200,"y":192,"height":96},"components":[{"type":"GROUP","overflow":"fit"}],"visible":true,"id":"group","label":"空节点 / 分组","locked":false,"zIndex":10}},
-    "TEXT": {"label":"文字","groupLabel":"基础","node":{"topSafety":false,"transform":{"anchor":0,"x":540,"width":200,"y":210,"height":60},"components":[{"type":"TEXT","overflow":"fit","format":"新文字","fontSize":36}],"visible":true,"id":"text","label":"文字","locked":false,"zIndex":10}},
-    "IMAGE": {"label":"图片","groupLabel":"基础","node":{"topSafety":false,"transform":{"anchor":0,"x":540,"width":200,"y":192,"height":96},"components":[{"type":"IMAGE","overflow":"fit"}],"visible":true,"id":"image","label":"图片","locked":false,"zIndex":10}},
-    "BACKGROUND": {"label":"背景","groupLabel":"基础","node":{"topSafety":false,"transform":{"anchor":0,"x":0,"width":1280,"y":0,"height":480},"components":[{"type":"BACKGROUND","overflow":"fit","colorDark":"#0E1926","colorLight":"#EFF5FB"}],"visible":true,"id":"background","label":"背景","locked":true,"zIndex":-100}},
-    "PROGRESS_BAR": {"label":"进度条","groupLabel":"基础","node":{"topSafety":false,"transform":{"anchor":0,"x":530,"width":220,"y":231,"height":18},"components":[{"type":"PROGRESS_BAR","overflow":"fit"},{"source":"battery.soc","type":"Binding"}],"visible":true,"id":"progress_bar","label":"进度条","locked":false,"zIndex":10}},
-    "ARC_GAUGE": {"label":"弧形表","groupLabel":"基础","node":{"topSafety":false,"transform":{"anchor":0,"x":520,"width":240,"y":120,"height":240},"components":[{"type":"ARC_GAUGE","overflow":"fit","max":180},{"source":"vehicle.speed","type":"Binding"}],"visible":true,"id":"arc_gauge","label":"弧形表","locked":false,"zIndex":10}},
-    "LAMP": {"label":"指示灯","groupLabel":"基础","node":{"topSafety":true,"transform":{"anchor":0,"x":616,"width":48,"y":216,"height":48},"components":[{"type":"LAMP","overflow":"fit","lampKey":"turn_left"}],"visible":true,"id":"lamp","label":"指示灯","locked":false,"zIndex":10}},
-    "PAGE_CARD": {"label":"分页卡片","groupLabel":"基础","node":{"topSafety":false,"transform":{"anchor":0,"x":320,"width":640,"y":48,"height":384},"components":[{"type":"PAGE_CARD","overflow":"fit"}],"visible":true,"id":"page_card","label":"分页卡片","locked":false,"zIndex":10}},
-    "VIDEO_SLOT": {"label":"视频槽","groupLabel":"基础","node":{"topSafety":false,"transform":{"anchor":0,"x":320,"width":640,"y":48,"height":384},"components":[{"type":"VIDEO_SLOT","slotName":"center","overflow":"fit"}],"visible":true,"id":"video_slot","label":"视频槽","locked":false,"zIndex":10}}
-  },
-  "presets": {
-    "SPEED_GROUP": {"label":"车速组预设","groupLabel":"基础","nodes":[{"topSafety":false,"transform":{"anchor":0,"x":540,"width":200,"y":165,"height":150},"components":[{"type":"GROUP","overflow":"fit"}],"visible":true,"id":"speed_group","label":"车速组","locked":false,"zIndex":10},{"topSafety":true,"transform":{"anchor":0,"x":0,"width":200,"y":0,"height":108},"components":[{"type":"TEXT","overflow":"fit","max":100,"format":"%s","bold":true,"fontSize":90},{"source":"vehicle.speed","type":"Binding"}],"visible":true,"id":"speed_group_value","label":"车速数字","locked":false,"parentId":"speed_group","zIndex":10},{"topSafety":true,"transform":{"anchor":0,"x":0,"width":200,"y":108,"height":40},"components":[{"type":"TEXT","overflow":"fit","format":"km/h","bold":true,"fontSize":22}],"visible":true,"id":"speed_group_unit","label":"速度单位","locked":false,"parentId":"speed_group","zIndex":10}]}
-  },
   "aliases": {
     "ALERTS": "故障弹窗 告警 ADAS",
-    "DRIVER_ASSIST": "智驾 ADAS 车道 前车 跟车",
-    "BACKGROUND": "壁纸 图片 MP4 动态视频 渐变 压暗 裁剪",
-    "NAV_BACKDROP": "官方导航 底图 分割线 壁纸 图片 MP4 动态视频 压暗 裁剪",
-    "NAV_LEFT_WING": "官方导航 左侧 时速 车速数字 定速 ACC 双向功率条 回收",
-    "NAV_RIGHT_WING": "官方导航 右侧 油量 燃油 电量 SOC 纯电 综合续航",
-    "NAV_ODO": "官方导航 ODO TRIP 里程表 小计里程",
-    "NAV_BAY": "官方导航 翻页 分页 副屏 歌词 胎压 音乐 行程",
-    "NAV_TOP_BAR": "官方导航 原车 45灯 灯带 指示灯 状态栏",
-    "NAVIGATION": "高德 中央 路线 导航全景 车模 智驾 车道",
-    "NAV_LIGHT": "高德 巡航 多方向 红绿灯 倒计时 红灯 绿灯 黄灯",
-    "NAV_EVENTS": "电子眼 区间测速 违法抓拍 违章 安全设施",
-    "NAV_ROAD": "高德 巡航 道路 路名",
-    "NAV_LANES": "高德 车道 引导",
-    "NAV_SERVICE": "收费站 服务区",
     "ASSIST_ROAD": "官方导航 智驾 ADAS ACC 车道 变道 前方目标 路面 记忆领航",
-    "FRONT_TARGET": "智驾 ADAS 前车 非机动车 骑行者 自行车 行人 锥桶 小车 大车 货车 客车",
-    "ROAD_MESSAGES": "智驾 ADAS 地面 告警 弹窗 故障 接管 记忆领航 充电中",
-    "TAKEOVER": "智驾 ADAS 接管告警 方向盘图标",
-    "REAR_WARNING": "智驾 ADAS 后车 后方碰撞 告警",
-    "LANE_DEPARTURE": "智驾 ADAS 偏离预警",
-    "LANE_CHANGE": "智驾 ADAS 换道 左变道 右变道",
+    "BACKGROUND": "壁纸 图片 MP4 动态视频 渐变 压暗 裁剪",
     "CAR": "F510C F510S F410S EQ100 宝骏 云海 云朵 星光 自定义车模 车模换肤 车门 车灯 刹车 转向 远光 近光 雾灯",
-    "POWER_STATE": "READY HV 经济+ 运动 模式",
-    "ENERGY": "能源 SOC",
     "CRUISE": "定速 ACC",
+    "DRIVER_ASSIST": "智驾 ADAS 车道 前车 跟车",
+    "ENERGY": "能源 SOC",
+    "FRONT_TARGET": "智驾 ADAS 前车 非机动车 骑行者 自行车 行人 锥桶 小车 大车 货车 客车",
     "INDICATOR": "READY HV 灯光",
-    "POWER_RAIL": "能量回收"
+    "LANE_CHANGE": "智驾 ADAS 换道 左变道 右变道",
+    "LANE_DEPARTURE": "智驾 ADAS 偏离预警",
+    "NAVIGATION": "高德 中央 路线 导航全景 车模 智驾 车道",
+    "NAV_BACKDROP": "官方导航 底图 分割线 壁纸 图片 MP4 动态视频 压暗 裁剪",
+    "NAV_BAY": "官方导航 翻页 分页 副屏 歌词 胎压 音乐 行程",
+    "NAV_EVENTS": "电子眼 区间测速 违法抓拍 违章 安全设施",
+    "NAV_LANES": "高德 车道 引导",
+    "NAV_LEFT_WING": "官方导航 左侧 时速 车速数字 定速 ACC 双向功率条 回收",
+    "NAV_LIGHT": "高德 巡航 多方向 红绿灯 倒计时 红灯 绿灯 黄灯",
+    "NAV_ODO": "官方导航 ODO TRIP 里程表 小计里程",
+    "NAV_RIGHT_WING": "官方导航 右侧 油量 燃油 电量 SOC 纯电 综合续航",
+    "NAV_ROAD": "高德 巡航 道路 路名",
+    "NAV_SERVICE": "收费站 服务区",
+    "NAV_TOP_BAR": "官方导航 原车 45灯 灯带 指示灯 状态栏",
+    "POWER_RAIL": "能量回收",
+    "POWER_STATE": "READY HV 经济+ 运动 模式",
+    "REAR_WARNING": "智驾 ADAS 后车 后方碰撞 告警",
+    "ROAD_MESSAGES": "智驾 ADAS 地面 告警 弹窗 故障 接管 记忆领航 充电中",
+    "STATE_IMAGE": "状态图 条件图片",
+    "TAKEOVER": "智驾 ADAS 接管告警 方向盘图标"
+  },
+  "basic": {
+    "ARC_GAUGE": {
+      "groupLabel": "基础",
+      "label": "弧形表",
+      "node": {
+        "components": [
+          {
+            "accentColor": "#2F7CF6",
+            "align": "center",
+            "arcStart": 138,
+            "arcSweep": 264,
+            "assetDark": "",
+            "assetLight": "",
+            "blinkMs": 0,
+            "bold": false,
+            "colorDark": "#E8EDF4",
+            "colorLight": "#080D11",
+            "cornerRadius": 14,
+            "fontPath": "",
+            "fontSize": 24,
+            "format": "%s",
+            "imageFit": "stretch",
+            "lampKey": "",
+            "max": 180,
+            "min": 0,
+            "opacity": 100,
+            "overflow": "fit",
+            "precision": -1,
+            "reverse": false,
+            "slotName": "",
+            "stroke": 12,
+            "type": "ARC_GAUGE"
+          },
+          {
+            "source": "vehicle.speed",
+            "type": "Binding"
+          }
+        ],
+        "id": "arc_gauge",
+        "label": "弧形表",
+        "locked": false,
+        "parentId": "",
+        "topSafety": false,
+        "transform": {
+          "anchor": 0,
+          "height": 240,
+          "width": 240,
+          "x": 520,
+          "y": 120
+        },
+        "visible": true,
+        "zIndex": 10
+      }
+    },
+    "BACKGROUND": {
+      "groupLabel": "基础",
+      "label": "背景",
+      "node": {
+        "components": [
+          {
+            "accentColor": "#2F7CF6",
+            "align": "center",
+            "arcStart": 138,
+            "arcSweep": 264,
+            "assetDark": "",
+            "assetLight": "",
+            "blinkMs": 0,
+            "bold": false,
+            "colorDark": "#0E1926",
+            "colorLight": "#EFF5FB",
+            "cornerRadius": 14,
+            "fontPath": "",
+            "fontSize": 24,
+            "format": "%s",
+            "imageFit": "stretch",
+            "lampKey": "",
+            "max": 100,
+            "min": 0,
+            "opacity": 100,
+            "overflow": "fit",
+            "precision": -1,
+            "reverse": false,
+            "slotName": "",
+            "stroke": 12,
+            "type": "BACKGROUND"
+          }
+        ],
+        "id": "background",
+        "label": "背景",
+        "locked": true,
+        "parentId": "",
+        "topSafety": false,
+        "transform": {
+          "anchor": 0,
+          "height": 480,
+          "width": 1280,
+          "x": 0,
+          "y": 0
+        },
+        "visible": true,
+        "zIndex": -100
+      }
+    },
+    "GROUP": {
+      "groupLabel": "基础",
+      "label": "空节点 / 分组",
+      "node": {
+        "components": [
+          {
+            "accentColor": "#2F7CF6",
+            "align": "center",
+            "arcStart": 138,
+            "arcSweep": 264,
+            "assetDark": "",
+            "assetLight": "",
+            "blinkMs": 0,
+            "bold": false,
+            "colorDark": "#E8EDF4",
+            "colorLight": "#080D11",
+            "cornerRadius": 14,
+            "fontPath": "",
+            "fontSize": 24,
+            "format": "%s",
+            "imageFit": "stretch",
+            "lampKey": "",
+            "max": 100,
+            "min": 0,
+            "opacity": 100,
+            "overflow": "fit",
+            "precision": -1,
+            "reverse": false,
+            "slotName": "",
+            "stroke": 12,
+            "type": "GROUP"
+          }
+        ],
+        "id": "group",
+        "label": "空节点 / 分组",
+        "locked": false,
+        "parentId": "",
+        "topSafety": false,
+        "transform": {
+          "anchor": 0,
+          "height": 96,
+          "width": 200,
+          "x": 540,
+          "y": 192
+        },
+        "visible": true,
+        "zIndex": 10
+      }
+    },
+    "IMAGE": {
+      "groupLabel": "基础",
+      "label": "图片",
+      "node": {
+        "components": [
+          {
+            "accentColor": "#2F7CF6",
+            "align": "center",
+            "arcStart": 138,
+            "arcSweep": 264,
+            "assetDark": "",
+            "assetLight": "",
+            "blinkMs": 0,
+            "bold": false,
+            "colorDark": "#E8EDF4",
+            "colorLight": "#080D11",
+            "cornerRadius": 14,
+            "fontPath": "",
+            "fontSize": 24,
+            "format": "%s",
+            "imageFit": "stretch",
+            "lampKey": "",
+            "max": 100,
+            "min": 0,
+            "opacity": 100,
+            "overflow": "fit",
+            "precision": -1,
+            "reverse": false,
+            "slotName": "",
+            "stroke": 12,
+            "type": "IMAGE"
+          }
+        ],
+        "id": "image",
+        "label": "图片",
+        "locked": false,
+        "parentId": "",
+        "topSafety": false,
+        "transform": {
+          "anchor": 0,
+          "height": 96,
+          "width": 200,
+          "x": 540,
+          "y": 192
+        },
+        "visible": true,
+        "zIndex": 10
+      }
+    },
+    "LAMP": {
+      "groupLabel": "基础",
+      "label": "指示灯",
+      "node": {
+        "components": [
+          {
+            "accentColor": "#2F7CF6",
+            "align": "center",
+            "arcStart": 138,
+            "arcSweep": 264,
+            "assetDark": "",
+            "assetLight": "",
+            "blinkMs": 0,
+            "bold": false,
+            "colorDark": "#E8EDF4",
+            "colorLight": "#080D11",
+            "cornerRadius": 14,
+            "fontPath": "",
+            "fontSize": 24,
+            "format": "%s",
+            "imageFit": "stretch",
+            "lampKey": "turn_left",
+            "max": 100,
+            "min": 0,
+            "opacity": 100,
+            "overflow": "fit",
+            "precision": -1,
+            "reverse": false,
+            "slotName": "",
+            "stroke": 12,
+            "type": "LAMP"
+          }
+        ],
+        "id": "lamp",
+        "label": "指示灯",
+        "locked": false,
+        "parentId": "",
+        "topSafety": true,
+        "transform": {
+          "anchor": 0,
+          "height": 48,
+          "width": 48,
+          "x": 616,
+          "y": 216
+        },
+        "visible": true,
+        "zIndex": 10
+      }
+    },
+    "PAGE_CARD": {
+      "groupLabel": "基础",
+      "label": "分页卡片",
+      "node": {
+        "components": [
+          {
+            "accentColor": "#2F7CF6",
+            "align": "center",
+            "arcStart": 138,
+            "arcSweep": 264,
+            "assetDark": "",
+            "assetLight": "",
+            "blinkMs": 0,
+            "bold": false,
+            "colorDark": "#E8EDF4",
+            "colorLight": "#080D11",
+            "cornerRadius": 14,
+            "fontPath": "",
+            "fontSize": 24,
+            "format": "%s",
+            "imageFit": "stretch",
+            "lampKey": "",
+            "max": 100,
+            "min": 0,
+            "opacity": 100,
+            "overflow": "fit",
+            "precision": -1,
+            "reverse": false,
+            "slotName": "",
+            "stroke": 12,
+            "type": "PAGE_CARD"
+          }
+        ],
+        "id": "page_card",
+        "label": "分页卡片",
+        "locked": false,
+        "parentId": "",
+        "topSafety": false,
+        "transform": {
+          "anchor": 0,
+          "height": 384,
+          "width": 640,
+          "x": 320,
+          "y": 48
+        },
+        "visible": true,
+        "zIndex": 10
+      }
+    },
+    "PROGRESS_BAR": {
+      "groupLabel": "基础",
+      "label": "进度条",
+      "node": {
+        "components": [
+          {
+            "accentColor": "#2F7CF6",
+            "align": "center",
+            "arcStart": 138,
+            "arcSweep": 264,
+            "assetDark": "",
+            "assetLight": "",
+            "blinkMs": 0,
+            "bold": false,
+            "colorDark": "#E8EDF4",
+            "colorLight": "#080D11",
+            "cornerRadius": 14,
+            "fontPath": "",
+            "fontSize": 24,
+            "format": "%s",
+            "imageFit": "stretch",
+            "lampKey": "",
+            "max": 100,
+            "min": 0,
+            "opacity": 100,
+            "overflow": "fit",
+            "precision": -1,
+            "reverse": false,
+            "slotName": "",
+            "stroke": 12,
+            "type": "PROGRESS_BAR"
+          },
+          {
+            "source": "battery.soc",
+            "type": "Binding"
+          }
+        ],
+        "id": "progress_bar",
+        "label": "进度条",
+        "locked": false,
+        "parentId": "",
+        "topSafety": false,
+        "transform": {
+          "anchor": 0,
+          "height": 18,
+          "width": 220,
+          "x": 530,
+          "y": 231
+        },
+        "visible": true,
+        "zIndex": 10
+      }
+    },
+    "TEXT": {
+      "groupLabel": "基础",
+      "label": "文字",
+      "node": {
+        "components": [
+          {
+            "accentColor": "#2F7CF6",
+            "align": "center",
+            "arcStart": 138,
+            "arcSweep": 264,
+            "assetDark": "",
+            "assetLight": "",
+            "blinkMs": 0,
+            "bold": false,
+            "colorDark": "#E8EDF4",
+            "colorLight": "#080D11",
+            "cornerRadius": 14,
+            "fontPath": "",
+            "fontSize": 36,
+            "format": "新文字",
+            "imageFit": "stretch",
+            "lampKey": "",
+            "max": 100,
+            "min": 0,
+            "opacity": 100,
+            "overflow": "fit",
+            "precision": -1,
+            "reverse": false,
+            "slotName": "",
+            "stroke": 12,
+            "type": "TEXT"
+          }
+        ],
+        "id": "text",
+        "label": "文字",
+        "locked": false,
+        "parentId": "",
+        "topSafety": false,
+        "transform": {
+          "anchor": 0,
+          "height": 60,
+          "width": 200,
+          "x": 540,
+          "y": 210
+        },
+        "visible": true,
+        "zIndex": 10
+      }
+    },
+    "VIDEO_SLOT": {
+      "groupLabel": "基础",
+      "label": "视频槽",
+      "node": {
+        "components": [
+          {
+            "accentColor": "#2F7CF6",
+            "align": "center",
+            "arcStart": 138,
+            "arcSweep": 264,
+            "assetDark": "",
+            "assetLight": "",
+            "blinkMs": 0,
+            "bold": false,
+            "colorDark": "#E8EDF4",
+            "colorLight": "#080D11",
+            "cornerRadius": 14,
+            "fontPath": "",
+            "fontSize": 24,
+            "format": "%s",
+            "imageFit": "stretch",
+            "lampKey": "",
+            "max": 100,
+            "min": 0,
+            "opacity": 100,
+            "overflow": "fit",
+            "precision": -1,
+            "reverse": false,
+            "slotName": "center",
+            "stroke": 12,
+            "type": "VIDEO_SLOT"
+          }
+        ],
+        "id": "video_slot",
+        "label": "视频槽",
+        "locked": false,
+        "parentId": "",
+        "topSafety": false,
+        "transform": {
+          "anchor": 0,
+          "height": 384,
+          "width": 640,
+          "x": 320,
+          "y": 48
+        },
+        "visible": true,
+        "zIndex": 10
+      }
+    }
+  },
+  "presets": {
+    "SPEED_GROUP": {
+      "groupLabel": "基础",
+      "label": "车速组预设",
+      "nodes": [
+        {
+          "components": [
+            {
+              "overflow": "fit",
+              "type": "GROUP"
+            }
+          ],
+          "id": "speed_group",
+          "label": "车速组",
+          "locked": false,
+          "topSafety": false,
+          "transform": {
+            "anchor": 0,
+            "height": 150,
+            "width": 200,
+            "x": 540,
+            "y": 165
+          },
+          "visible": true,
+          "zIndex": 10
+        },
+        {
+          "components": [
+            {
+              "bold": true,
+              "fontSize": 90,
+              "format": "%s",
+              "max": 100,
+              "overflow": "fit",
+              "type": "TEXT"
+            },
+            {
+              "source": "vehicle.speed",
+              "type": "Binding"
+            }
+          ],
+          "id": "speed_group_value",
+          "label": "车速数字",
+          "locked": false,
+          "parentId": "speed_group",
+          "topSafety": true,
+          "transform": {
+            "anchor": 0,
+            "height": 108,
+            "width": 200,
+            "x": 0,
+            "y": 0
+          },
+          "visible": true,
+          "zIndex": 10
+        },
+        {
+          "components": [
+            {
+              "bold": true,
+              "fontSize": 22,
+              "format": "km/h",
+              "overflow": "fit",
+              "type": "TEXT"
+            }
+          ],
+          "id": "speed_group_unit",
+          "label": "速度单位",
+          "locked": false,
+          "parentId": "speed_group",
+          "topSafety": true,
+          "transform": {
+            "anchor": 0,
+            "height": 40,
+            "width": 200,
+            "x": 0,
+            "y": 108
+          },
+          "visible": true,
+          "zIndex": 10
+        }
+      ]
+    }
+  },
+  "states": {
+    "STATE_IMAGE": {
+      "groupLabel": "基础",
+      "label": "多状态图片",
+      "node": {
+        "components": [
+          {
+            "accentColor": "#2F7CF6",
+            "align": "center",
+            "arcStart": 138,
+            "arcSweep": 264,
+            "assetDark": "",
+            "assetLight": "",
+            "blinkMs": 0,
+            "bold": false,
+            "colorDark": "#E8EDF4",
+            "colorLight": "#080D11",
+            "cornerRadius": 14,
+            "effects": {
+              "hideDefault": true
+            },
+            "fontPath": "",
+            "fontSize": 24,
+            "format": "%s",
+            "imageFit": "stretch",
+            "lampKey": "",
+            "max": 100,
+            "min": 0,
+            "opacity": 100,
+            "overflow": "fit",
+            "precision": -1,
+            "reverse": false,
+            "slotName": "",
+            "stroke": 12,
+            "type": "IMAGE"
+          }
+        ],
+        "id": "state_image",
+        "label": "多状态图片",
+        "locked": false,
+        "parentId": "",
+        "topSafety": false,
+        "transform": {
+          "anchor": 0,
+          "height": 96,
+          "width": 200,
+          "x": 540,
+          "y": 192
+        },
+        "visible": true,
+        "zIndex": 10
+      }
+    }
   }
 }

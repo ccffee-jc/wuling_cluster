@@ -20,11 +20,17 @@ python -B "$tool" list lamps
 | `media` | 歌曲、播放状态、时间、歌词、进度及音乐桥提供的数据。`media.lyric_progress` 显示本句进度百分比。封面使用 `IMAGE` 的 `dynamic=media.cover` 或 `COVER`，氛围背景使用 `BACKGROUND` 的 `dynamic=media.cover_ambient`。 |
 | `system`、`app` | 系统日期、时间、应用版本、连接状态及实时性能等。可用 `app.sessionReady`、`app.vehicleFresh`、`app.cpuPercent`、`app.sentQuality`、`app.drawFps` 观察会话、车况、CPU、发送质量和绘制帧率。车端与系统时钟来源不同。应用的操作按钮、管理功能和外部服务仍由 App 提供。 |
 
+## 告警和副舱
+
+用 `list signals --category alert` 查 18 个告警字段，`list signals --category bay` 查 `bay.currentPage`，`list conditions 副舱` 查页面状态。`alert.level` 取 0 正常、1 胎压、2 关键故障，`alert.type` 取 `none`、`tire`、`critical`。`alert.count` 将胎压合计为一项。标题、完整信息、副舱简述和前十项明细分别用 `alert.title`、`alert.message`、`alert.summary` 和 `alert.item.0` 至 `alert.item.9`。显示告警摘要可直接放 `TPL_ALERT_SUMMARY`。
+
+`alert.active`、`alert.takeover` 用 1 或 0 表示是否有告警、是否正在抢占副舱。手动翻走后告警可能仍未解除。告警详情用 `media:bay.faults`，提醒用 `media:bay.reminder`，胎压页用 `media:bay.tires`，任一胎压异常用 `state:tire_warning`。`bay.currentPage` 是实际页面 `music`、`trip`、`tires` 或 `faults`，不等于方向盘的翻页计数。分层主题继续由基座判断告警优先级，见 [可编辑组件](layers.md)。
+
 ## 宝骏云朵 EQ100
 
 - `model:EQ100` 匹配云朵。按纯电处理，优先展示电量、纯电续航和功率。发动机、油量、燃油续航和油耗组件请仅在混动布局且信号有效时显示。仪表时钟和门灯由云朵专用解码器提供，主题使用标准信号。
 - `state:eq100_ambient` 同时要求云朵车身信号有效、贯穿灯亮、尾门关闭。独立车模用 `params.lights.ambient`，独立图片或文字用这个可见条件。不要把贯穿灯当作示宽灯或通用警告灯。
-- 原车只有两页或三页的配置，主题仍可编辑五个逻辑页。预览中的 `p4`、`p5` 不代表仪表会上报原生页号 4 或 5。云朵仍在适配中，实车告警需核对原车显示。
+- 原车只有两页或三页的配置，主题仍可编辑五个逻辑页。预览中的 `p4`、`p5` 不代表仪表会上报原生页号 4 或 5。云朵的具体信号和告警需结合对应车辆配置核对。
 
 ## 能量流和巡航
 
@@ -43,7 +49,7 @@ python -B "$tool" list lamps
 
 ## 核对本地目录
 
-仓库内先准备对应源码的 Android Debug 编译结果。将 `"$scripts"` 指向技能的 `scripts` 目录，然后执行 `python -B "$scripts/sync_catalog.py" --check`。安装版可追加 `--android-root "路径/headunit_adapter/android"`。检查不一致时说明应用版本和技能目录的差异。仅在维护技能时去掉 `--check` 更新 `references/catalog.json`，随后重新校验。基础节点和预设另见 `references/studio.json`。
+仓库内先准备对应源码的 Android Debug 编译结果。将 `"$scripts"` 指向技能的 `scripts` 目录，然后执行 `python -B "$scripts/sync_catalog.py" --check`。安装版可追加 `--android-root "路径/headunit_adapter/android"`。检查不一致时说明应用版本和技能目录的差异。仅在维护技能时去掉 `--check` 同步 `references/catalog.json`、`references/studio.json`、模板、车模和工程信号说明，随后重新校验。基础节点和预设见 `references/studio.json`。
 
 ## 如何选字段
 

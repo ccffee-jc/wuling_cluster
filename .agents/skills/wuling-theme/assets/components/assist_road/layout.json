@@ -1,0 +1,109 @@
+{
+  "nodes": [
+    {
+      "id": "template_root", "label": "智驾道路、车模与跟车距离", "parentId": "", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 496, "height": 120},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "pavement", "label": "路面与远端柔光", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 496, "height": 120},
+      "components": [
+        {"type": "INSTRUMENT", "component": "ASSIST_ROAD", "visual": "native.road.pavement", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "leftEdge", "label": "左侧道路边界", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 496, "height": 120},
+      "components": [
+        {"type": "INSTRUMENT", "component": "ASSIST_ROAD", "visual": "native.road.leftEdge", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "rightEdge", "label": "右侧道路边界", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 496, "height": 120},
+      "components": [
+        {"type": "INSTRUMENT", "component": "ASSIST_ROAD", "visual": "native.road.rightEdge", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "dashes", "label": "车道虚线", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 496, "height": 120},
+      "components": [
+        {"type": "INSTRUMENT", "component": "ASSIST_ROAD", "visual": "native.road.dashes", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "ego", "label": "自车与门灯联动", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 496, "height": 120},
+      "components": [
+        {"type": "INSTRUMENT", "component": "ASSIST_ROAD", "visual": "native.road.ego", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "target", "label": "前方目标", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 496, "height": 120},
+      "components": [
+        {"type": "INSTRUMENT", "component": "ASSIST_ROAD", "visual": "native.road.target", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "state:front_target", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "gap", "label": "跟车距离档位", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 496, "height": 120},
+      "components": [
+        {"type": "INSTRUMENT", "component": "ASSIST_ROAD", "visual": "native.road.gap", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "state:following_gap", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "leftLine", "label": "智驾识别 · 左车道线", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 496, "height": 120},
+      "components": [
+        {"type": "INSTRUMENT", "component": "ASSIST_ROAD", "visual": "native.road.leftLine", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "state:left_line", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "rightLine", "label": "智驾识别 · 右车道线", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 496, "height": 120},
+      "components": [
+        {"type": "INSTRUMENT", "component": "ASSIST_ROAD", "visual": "native.road.rightLine", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "state:right_line", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "change", "label": "变道指示", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 496, "height": 120},
+      "components": [
+        {"type": "INSTRUMENT", "component": "ASSIST_ROAD", "visual": "native.road.change", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "gt:vehicle.lane_change_code:0", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "departure", "label": "车道偏离告警", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 496, "height": 120},
+      "components": [
+        {"type": "INSTRUMENT", "component": "ASSIST_ROAD", "visual": "native.road.departure", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "state:lane_departure", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "rear", "label": "后碰撞告警", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 496, "height": 120},
+      "components": [
+        {"type": "INSTRUMENT", "component": "ASSIST_ROAD", "visual": "native.road.rear", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "state:rear_collision", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "messages", "label": "路面提示与告警", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 496, "height": 48},
+      "components": [
+        {"type": "INSTRUMENT", "component": "ASSIST_ROAD", "visual": "native.road.messages", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    }
+  ]
+}

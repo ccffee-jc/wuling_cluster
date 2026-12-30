@@ -1,0 +1,34 @@
+{
+  "nodes": [
+    {
+      "id": "template_root", "label": "安全顶栏", "parentId": "", "zIndex": 40, "locked": false, "topSafety": true,
+      "transform": {"x": 0, "y": 0, "width": 1280, "height": 104},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "clock", "label": "车辆时钟", "parentId": "template_root", "zIndex": 40, "locked": false,
+      "transform": {"x": 24, "y": 10, "width": 92, "height": 36},
+      "components": [
+        {"type": "TEXT", "visual": "native.top.clock", "fontSize": 26, "align": "left", "colorDark": "#f1f8ff", "colorLight": "#112a3f", "params": {"colorRole": "ink"}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "vehicle.clock", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "mode", "label": "驾驶模式", "parentId": "template_root", "zIndex": 40, "locked": false,
+      "transform": {"x": 732, "y": 17, "width": 76, "height": 26},
+      "components": [
+        {"type": "TEXT", "visual": "native.top.mode", "fontSize": 17, "colorDark": "#f1f8ff", "colorLight": "#112a3f", "params": {"colorRole": "ink"}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "vehicle.drive_mode", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "protected", "label": "挡位、日期避让与安全灯带", "parentId": "template_root", "zIndex": 40, "locked": true,
+      "transform": {"x": 0, "y": 0, "width": 1280, "height": 104},
+      "components": [
+        {"type": "INSTRUMENT", "component": "SAFETY_BAR", "visual": "native.top.lamps", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    }
+  ]
+}

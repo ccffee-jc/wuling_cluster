@@ -16,6 +16,8 @@ sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 MODULES = ("core-theme", "cluster-sdk", "core-protocol", "theme-visual-nav-fullbleed")
 RESOURCES = ("org/wulingcluster/theme/", "assets/f510s_icons/")
+COMPONENTS = RESOURCES[0] + "components/"
+LAYOUT_PATH = re.compile(r"(?:catalog|[a-z0-9_-]+/[a-z0-9_-]+|car/[A-Z0-9_-]+/layout)\.json")
 ANDROID_ALL = "android-all-instrumented-14-robolectric-10818077-i6.jar"
 
 
@@ -56,32 +58,58 @@ def kotlin(args):
     return lib, stdlib
 
 
-def extract_pngs(apk, root):
-    """只取资源图片。禁止往类路径解出代码、链接及任意其他条目。"""
-    seen, total = set(), 0
+def extract_resources(apk, root, models):
+    """只将 APK 中白名单图片、组件布局和车模配置放入渲染类路径。"""
+    seen, layouts, total = set(), set(), 0
     with zipfile.ZipFile(apk) as z:
         for entry in z.infolist():
             name = entry.orig_filename
-            if entry.is_dir() or not name.startswith(RESOURCES) or not name.endswith(".png"):
+            layout = name.startswith(COMPONENTS) and name.endswith(".json")
+            if entry.is_dir() or not (layout or name.startswith(RESOURCES) and name.endswith(".png")):
                 continue
-            require(re.fullmatch(r"(?:[\w-]+/)+[\w-]+\.png", name)
+            relative = name[len(COMPONENTS):]
+            valid = LAYOUT_PATH.fullmatch(relative) if layout else re.fullmatch(r"(?:[\w-]+/)+[\w-]+\.png", name)
+            require(valid
                     and not re.search(r"(?i)/(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:/|\.)", name)
                     and not stat.S_ISLNK(entry.external_attr >> 16)
                     and name.casefold() not in seen, f"APK 中的资源路径异常或重复 {name!r}")
             seen.add(name.casefold())
             total += entry.file_size
             require(entry.file_size <= 16 * 1024**2 and total <= 96 * 1024**2
-                    and len(seen) <= 4096, "APK 主题图片超出限制")
+                    and len(seen) <= 4096, "APK 主题资源超出限制")
             dest = root / name
             require(root in dest.resolve().parents, f"资源路径越界 {name!r}")
             dest.parent.mkdir(parents=True, exist_ok=True)
             with z.open(entry) as src, dest.open("xb") as dst:
+                if layout:
+                    require(entry.file_size <= 2 * 1024**2, f"APK 内置布局过大 {name!r}")
+                    raw = src.read()
+                    doc = json.loads(raw.decode("utf-8"))
+                    key = "components" if relative == "catalog.json" else "nodes"
+                    require(isinstance(doc, dict) and isinstance(doc.get(key), list) and doc[key]
+                            and all(isinstance(item, dict) for item in doc[key]), f"APK 内置布局无效 {name!r}")
+                    layouts.add(relative)
+                    dst.write(raw)
+                    continue
                 header = src.read(8)
                 require(header == b"\x89PNG\r\n\x1a\n", f"APK 图片无效 {name!r}")
                 dst.write(header)
                 shutil.copyfileobj(src, dst)
     for prefix in RESOURCES:
-        require(any(n.startswith(prefix) for n in seen), f"APK 缺少资源 {prefix}*.png")
+        require(any(n.startswith(prefix) and n.endswith(".png") for n in seen), f"APK 缺少资源 {prefix}*.png")
+    require("catalog.json" in layouts, "缺少分层组件目录，请使用含分层组件的 v1.0.4 或更高版本 Debug 构建")
+    index = json.loads((root / COMPONENTS / "catalog.json").read_text(encoding="utf-8"))
+    require(index.get("schemaVersion") == 2, "不支持的内置组件目录版本")
+    expected = {f"car/{model}/layout.json" for model in models}
+    for row in index["components"]:
+        for field in ("layout", "compact", "footer"):
+            if field == "layout" or field in row:
+                path = row.get(field)
+                require(isinstance(path, str), f"缺少内置布局路径 {field}")
+                expected.add(path)
+    require(expected <= layouts, f"APK 缺少内置布局 {sorted(expected - layouts)}")
+    print(f"已载入 {len(index['components'])} 个模板，{len(layouts)} 份布局与目录 JSON，"
+          f"{len(seen) - len(layouts)} 张 PNG", flush=True)
 
 
 def work_root(out, custom):
@@ -167,9 +195,10 @@ def render(args):
             shots.mkdir()
             preview_archive = preview_copy(archive, stage)
             posters = preview_archive != archive
-            extract_pngs(apk, res)
+            extract_resources(apk, res, wctheme.DEFAULT_MODELS)
             runtime_cp = classpath(compiled, deps / "lib/*", res, stdlib, *classes, android_jar)
-            jvm = [java, f"-Djava.io.tmpdir={stage}", "-Dfile.encoding=UTF-8"]
+            jvm = [java, f"-Djava.io.tmpdir={stage}", "-Dfile.encoding=UTF-8",
+                   "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8"]
             subprocess.run([*jvm, "-cp", classpath(lib / "*"), "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler",
                             "-no-stdlib", "-no-reflect", "-jvm-target", "17", "-language-version", "1.9",
                             f"-Xfriend-paths={classes[0]}", "-cp", kotlin_cp, "-d", compiled,
@@ -192,7 +221,8 @@ def render(args):
                 roundtrip.rename(shots / "poster-only-roundtrip.wctheme.zip")
             frames = list(shots.glob("*.png"))
             scenes = ("day night adas acc120 alert ev idle door reverse charging tires navigation cruise "
-                      "cruise-day camera violation interval expired no-media invalid").split()
+                      "cruise-day camera violation interval expired no-media invalid "
+                      "fault faults reminder new-alert paused gold regen cruise-lanes").split()
             scenes.extend(f"target-{n}" for n in range(1, 8))
             import theme_check
             scenes.extend(f"p{n}" for n in theme_check.CAT["pages"])

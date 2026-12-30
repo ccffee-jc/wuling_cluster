@@ -1,0 +1,20 @@
+{
+  "nodes": [
+    {
+      "id": "template_root", "label": "分段电量条", "parentId": "", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 300, "height": 22},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "segments", "label": "分段条", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 300, "height": 22},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.gauge.segments", "colorDark": "#2F7CF6", "colorLight": "#2F7CF6", "effects": {"shape": {"kind": "SEGMENTS", "gap": 2.6399999, "count": 20}, "states": [{"colorDark": "#ff626b", "conditions": ["le:battery.soc:20"], "colorLight": "#ad1936"}]}, "cornerRadius": 2.700000047683716, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "battery.soc", "type": "Binding"},
+        {"condition": "has:battery.soc", "page": -1, "type": "Visibility"}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "nodes": [
+    {
+      "id": "template_root", "label": "动态指针", "parentId": "", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 280, "height": 280},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "blade", "label": "指针路径", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 121, "y": 135, "width": 147, "height": 10},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#2F7CF6", "colorLight": "#2F7CF6", "effects": {"shape": {"kind": "PATH", "points": [0, 0, 1, 0.42, 1, 0.58, 0, 1]}, "motions": [{"inputMax": 180, "kind": "ROTATE", "from": 138, "source": "vehicle.speed", "to": 402, "smoothingMs": 406}], "pivotX": 0.1292517}, "cornerRadius": 0, "max": 100, "min": 0, "modeTint": true, "overflow": "fit"},
+        {"condition": "has:vehicle.speed", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "rim", "label": "轴心外环", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 129, "y": 129, "width": 22, "height": 22},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#355c78", "colorLight": "#9bb6cb", "effects": {"shape": {"kind": "ELLIPSE"}}, "cornerRadius": 0, "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "has:vehicle.speed", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "hub", "label": "轴心内环", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 133, "y": 133, "width": 14, "height": 14},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#2F7CF6", "colorLight": "#2F7CF6", "effects": {"shape": {"kind": "ELLIPSE"}}, "cornerRadius": 0, "max": 100, "min": 0, "modeTint": true, "overflow": "fit"},
+        {"condition": "has:vehicle.speed", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "dot", "label": "轴心圆点", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 137, "y": 137, "width": 6, "height": 6},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#f1f8ff", "colorLight": "#112a3f", "effects": {"shape": {"kind": "ELLIPSE"}}, "cornerRadius": 0, "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "has:vehicle.speed", "page": -1, "type": "Visibility"}
+      ]
+    }
+  ]
+}

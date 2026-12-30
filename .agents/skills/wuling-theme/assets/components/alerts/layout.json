@@ -1,0 +1,26 @@
+{
+  "nodes": [
+    {
+      "id": "template_root", "label": "车辆及驾驶辅助中文提示", "parentId": "", "zIndex": 100, "locked": false, "topSafety": true,
+      "transform": {"x": 0, "y": 0, "width": 520, "height": 120},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "vehicle", "label": "车辆提示与故障摘要", "parentId": "template_root", "zIndex": 100, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 520, "height": 60},
+      "components": [
+        {"type": "INSTRUMENT", "component": "ALERTS", "visual": "native.alert.vehicle", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "assist", "label": "驾驶辅助提示", "parentId": "template_root", "zIndex": 100, "locked": false,
+      "transform": {"x": 0, "y": 60, "width": 520, "height": 60},
+      "components": [
+        {"type": "INSTRUMENT", "component": "ALERTS", "visual": "native.alert.assist", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "state:adas_popup", "page": -1, "type": "Visibility"}
+      ]
+    }
+  ]
+}

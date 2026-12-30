@@ -1,0 +1,34 @@
+{
+  "nodes": [
+    {
+      "id": "template_root", "label": "日期", "parentId": "", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 126, "height": 38},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "month", "label": "月份", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 6, "y": 0, "width": 47, "height": 38},
+      "components": [
+        {"type": "TEXT", "fontSize": 27, "bold": true, "align": "right", "colorDark": "#f1f8ff", "colorLight": "#112a3f", "effects": {"states": [{"format": "0%s", "conditions": ["lt:system.month:10"]}]}, "max": 100, "min": 0, "overflow": "clip"},
+        {"source": "system.month", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "separator", "label": "日期分隔", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 53, "y": 0, "width": 12, "height": 38},
+      "components": [
+        {"type": "TEXT", "format": "/", "fontSize": 27, "bold": true, "colorDark": "#f1f8ff", "colorLight": "#112a3f", "max": 100, "min": 0, "overflow": "clip"}
+      ]
+    },
+    {
+      "id": "day", "label": "日期", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 65, "y": 0, "width": 47, "height": 38},
+      "components": [
+        {"type": "TEXT", "fontSize": 27, "bold": true, "align": "left", "colorDark": "#f1f8ff", "colorLight": "#112a3f", "effects": {"states": [{"format": "0%s", "conditions": ["lt:system.day:10"]}]}, "max": 100, "min": 0, "overflow": "clip"},
+        {"source": "system.day", "type": "Binding"}
+      ]
+    }
+  ]
+}

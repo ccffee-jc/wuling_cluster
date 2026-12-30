@@ -1,0 +1,61 @@
+{
+  "nodes": [
+    {
+      "id": "template_root", "label": "充电状态", "parentId": "", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 260, "height": 76},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "panel", "label": "卡片背景", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 260, "height": 76},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#091725", "colorLight": "#eaf3fa", "effects": {"shape": {}}, "cornerRadius": 12, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "caption", "label": "下电充电画面", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 12, "y": 7, "width": 110, "height": 32},
+      "components": [
+        {"type": "TEXT", "format": "下电充电画面", "fontSize": 16, "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "status", "label": "充电状态", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 140, "y": 7, "width": 110, "height": 32},
+      "components": [
+        {"type": "TEXT", "fontSize": 19, "bold": true, "colorDark": "#f1f8ff", "colorLight": "#112a3f", "effects": {"states": [{"format": "—", "conditions": ["eq:vehicle.charging_page_code:0"]}, {"colorDark": "#59e2a1", "conditions": ["eq:vehicle.charging_page_code:4"], "colorLight": "#006344"}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "vehicle.charging_page", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "charging_line_dot", "label": "充电枪灯灯位", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 14, "y": 49, "width": 10, "height": 10},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#324f69", "colorLight": "#9db8cd", "effects": {"shape": {}, "states": [{"colorDark": "#59e2a1", "conditions": ["on:charging_line"], "colorLight": "#006344"}]}, "cornerRadius": 5, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "charging_line", "label": "充电枪灯", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 29, "y": 40, "width": 84, "height": 28},
+      "components": [
+        {"type": "TEXT", "format": "充电枪灯", "fontSize": 15, "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"states": [{"colorDark": "#59e2a1", "conditions": ["on:charging_line"], "colorLight": "#006344"}]}, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "charging_status_dot", "label": "充电指示灯灯位", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 144, "y": 49, "width": 10, "height": 10},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#324f69", "colorLight": "#9db8cd", "effects": {"shape": {}, "states": [{"colorDark": "#59e2a1", "conditions": ["on:charging_status"], "colorLight": "#006344"}]}, "cornerRadius": 5, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "charging_status", "label": "充电指示灯", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 159, "y": 40, "width": 84, "height": 28},
+      "components": [
+        {"type": "TEXT", "format": "充电指示灯", "fontSize": 15, "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"states": [{"colorDark": "#59e2a1", "conditions": ["on:charging_status"], "colorLight": "#006344"}]}, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    }
+  ]
+}

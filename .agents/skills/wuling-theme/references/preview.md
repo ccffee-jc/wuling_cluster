@@ -5,9 +5,15 @@
 ## 定位本机环境
 
 1. 优先用当前项目和环境变量 `WULING_ANDROID_ROOT`、`WULING_RENDER_DEPS`，或以参数明确指定。Windows 已使用过本项目时，可在用户的 `WorkBuddy/*/wuling_cluster/headunit_adapter/android` 和 `Documents/Codex/*/*/work/road-native` 中分别查找工程和测试依赖。多份工程时按用户指定的目标版本核对。不要将个人路径写入可分享的主题包。
-2. `--android-root` 指向含 `app`、`core-theme`、`cluster-sdk`、`core-protocol`、`theme-visual-nav-fullbleed` 的目录。需要同一次构建的 `app/build/outputs/apk/debug/app-debug.apk`、同目录的 `output-metadata.json` 和后四个模块的 `build/tmp/kotlin-classes/debug`。工具读取该 APK 的实际版本号验证最低基座要求。核实构建是否对应目标源码。源代码有更新时，不能声称旧 APK 的画面已经覆盖新功能。
+2. `--android-root` 指向含 `app`、`core-theme`、`cluster-sdk`、`core-protocol`、`theme-visual-nav-fullbleed` 的目录。请使用含完整分层资源的 v1.0.4 或更新构建。需要同一次构建的 `app/build/outputs/apk/debug/app-debug.apk`、同目录的 `output-metadata.json` 和后四个模块的 `build/tmp/kotlin-classes/debug`。工具读取该 APK 的实际版本号验证最低基座要求。请核实构建是否对应目标源码，早期同版本号构建可能缺少分层功能。
 3. 参考环境为 JDK 21、Android SDK platform 34、Gradle 8.11.1 和 Gradle 缓存中的 Kotlin 标准库 1.9.24。脚本读取 `JAVA_HOME`、`ANDROID_HOME` 或 `ANDROID_SDK_ROOT`、`GRADLE_USER_HOME`、`GRADLE_HOME`。也可传 `--jdk`、`--sdk`、`--gradle-user-home`、`--gradle-home`。Windows 的原生绘图库需要短且只含 ASCII 的临时路径，必要时传 `--temp-root` 指向这样的已有目录。
 4. `--deps` 指向已有的 Robolectric 缓存目录。根部要有 `android-all-instrumented-14-robolectric-10818077-i6.jar`。其 `lib/` 下需有 Robolectric 4.12.2、JUnit 4.13.2 及传递依赖、原生绘图库，并包含从 AndroidX 的 monitor 1.6.1 和 espresso-idling-resource 3.5.1 两个 AAR 取出的 `classes.jar`，分别命名为 `monitor-1.6.1.jar` 和 `espresso-idling-resource-3.5.1.jar`。技能包不附带这些二进制文件。
+
+## 分层组件与原生组件
+
+预览器从 Debug APK 加载图片和 `org/wulingcluster/theme/components/` 下的 JSON，逐一检查目录引用与车模配置。v1.0.4 有 33 个模板，含导航紧凑版、页脚和四车型车模在内共 41 份 JSON（含目录）。若提示缺少布局，请核对 APK 与编译目录的构建来源。请勿混用其他版本的布局文件。
+
+比较改动前后效果时，分别渲染原包与展开后的主题。对照同车型、同场景的截图。已展开的节点来自主题包，保留的原生组件使用目标 APK 内的布局。例如副舱的故障卡与提醒需分别看 `faults` 和 `reminder`，只看正常行驶无法验证。车模自定义整车图和原生门灯的联动行为也要分别确认。
 
 ## 视频封面预览
 
@@ -23,19 +29,24 @@ python -B "$scripts/render_theme.py" work/preview.wctheme.zip work/shots --andro
 python -B "$scripts/wctheme.py" check work/shots/roundtrip.wctheme.zip
 ```
 
-脚本先静态校验，再在 Robolectric Android 34 隔离应用环境里运行项目的 `ThemeRepository` 和 `ThemeCanvasRenderer`。它确认导入、导出、重导入的节点一致，并检查及激活自动档案和 `supportedModels` 声明的本地已知车型。未声明时默认检查 F510C、F510S、F410S 和 EQ100。模拟启用只发生在测试进程中。`roundtrip.wctheme.zip` 供复核，不作为成品替代原始包。每个适用车型生成 32 张 1280×480 的 PNG，云朵纯电车型额外生成两张，共 34 张。固定输入只会触发主题已包含的节点，未放置的组件不会凭空出现。
+脚本先静态校验，再在 Robolectric Android 34 隔离应用环境里运行项目的 `ThemeRepository` 和 `ThemeCanvasRenderer`。它确认导入、导出、重导入的节点一致，并检查及激活自动档案和 `supportedModels` 声明的本地已知车型。未声明时默认检查 F510C、F510S、F410S 和 EQ100。模拟启用只发生在测试进程中。`roundtrip.wctheme.zip` 供复核，交付时仍用原始包。每个适用车型生成 40 张 1280×480 的 PNG，云朵纯电车型额外生成两张，四车型合计 162 张。固定输入只会触发主题已包含的节点。
 
 | 文件后缀 | 目视检查 |
 | --- | --- |
 | `day`、`night` | 日夜对比度、导航和音乐，速度单位与时间是否重叠 |
 | `adas`、`acc120` | 目标车、巡航状态、三位数车速和设定值的位置 |
 | `alert` | 接管、偏离等告警能否读全，和胎压页是否冲突 |
+| `fault`、`faults` | 单次整车故障，以及叠加安全气囊故障和单轮胎压异常时的摘要、计数和详情 |
+| `reminder`、`new-alert` | 手动切到行程页后故障仍有提醒，加入新故障后重新显示详情。这里模拟已确认的告警掩码 |
+| `paused`、`gold` | 暂停播放时的长歌名和无封面占位，夜间金色主题与 `night` 的蓝色对比 |
+| `regen` | 负功率、回收侧指示和第二排状态灯 |
 | `ev` | 纯电布局、行程卡，是否残留燃油行 |
 | `idle`、`door` | 无导航、驻车、开门和近光，顶栏和车模是否合适 |
 | `EQ100-ambient`、`EQ100-tail` | 云朵独有。保持贯穿灯信号，比较尾门关闭和打开时的车身与灯光，尾门打开后贯穿灯应隐藏 |
 | `reverse`、`charging`、`tires` | 倒挡与制动和转向灯、充电中、低压高压和缺失轮胎 |
 | `target-1` 至 `target-7` | 分别输入小车、货车、骑行者、行人、锥桶、客车、未分类目标，ACC 关闭 |
 | `navigation`、`cruise`、`cruise-day` | 长路名、服务区、车道、路况、巡航四方向信号灯与日夜壁纸 |
+| `cruise-lanes` | 同时输入巡航信号灯、车道和跟车目标，核对导航道路分层、图标和车道线 |
 | `camera`、`violation`、`interval` | 人行道拍照名称、无名称的违停细类、区间均速与余程 |
 | `expired`、`no-media`、`invalid` | 灯组和电子眼到期、音乐源关闭、车况失联及多字段缺失 |
 | `p0`、`p1`、`p2`、`p4`、`p5` | 对五个逻辑页分别截图。检查页内重复、空白或遮挡，另测真实翻页顺序 |

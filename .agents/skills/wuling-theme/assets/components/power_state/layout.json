@@ -1,0 +1,73 @@
+{
+  "nodes": [
+    {
+      "id": "template_root", "label": "行驶就绪与动力状态", "parentId": "", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 264, "height": 76},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "panel", "label": "卡片背景", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 264, "height": 76},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#091725", "colorLight": "#eaf3fa", "effects": {"shape": {}}, "cornerRadius": 12, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "status", "label": "行驶就绪", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 9, "y": 8, "width": 142, "height": 32},
+      "components": [
+        {"type": "TEXT", "fontSize": 19, "bold": true, "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"states": [{"hidden": true, "conditions": ["eq:vehicle.vehicle_fresh:0"]}, {"colorDark": "#59e2a1", "conditions": ["state:ready"], "colorLight": "#006344"}, {"colorDark": "#8adfff", "conditions": ["state:hv_only"], "colorLight": "#005d85"}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "vehicle.power_state", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "offline", "label": "车况不可用", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 9, "y": 8, "width": 142, "height": 32},
+      "components": [
+        {"type": "TEXT", "format": "车况不可用", "fontSize": 19, "bold": true, "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "eq:vehicle.vehicle_fresh:0", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "drive", "label": "驾驶模式", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 9, "y": 38, "width": 142, "height": 30},
+      "components": [
+        {"type": "TEXT", "fontSize": 16, "colorDark": "#a6bfd4", "colorLight": "#405b70", "accentColor": "#5A94B0", "max": 100, "min": 0, "modeTint": true, "overflow": "fit"},
+        {"source": "vehicle.drive_mode", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "line", "label": "分隔线", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 158, "y": 12, "width": 1, "height": 52},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#355c78", "colorLight": "#9bb6cb", "effects": {"shape": {}}, "cornerRadius": 0, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "powertrain", "label": "动力类型", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 165, "y": 22, "width": 92, "height": 32},
+      "components": [
+        {"type": "TEXT", "fontSize": 18, "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"states": [{"dy": -15, "conditions": ["state:hybrid_ev"]}, {"dy": -15, "conditions": ["state:hybrid_hev"]}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "vehicle.powertrain", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "ev", "label": "EV 指示", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 165, "y": 36, "width": 92, "height": 32},
+      "components": [
+        {"type": "TEXT", "format": "EV", "fontSize": 23, "bold": true, "colorDark": "#59e2a1", "colorLight": "#006344", "effects": {"states": [{"colorDark": "#8adfff", "conditions": ["state:hybrid_ev_blue"], "colorLight": "#005d85"}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "state:hybrid_ev", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "hev", "label": "HEV 指示", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 165, "y": 36, "width": 92, "height": 32},
+      "components": [
+        {"type": "TEXT", "format": "HEV", "fontSize": 23, "bold": true, "colorDark": "#59e2a1", "colorLight": "#006344", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "state:hybrid_hev", "page": -1, "type": "Visibility"}
+      ]
+    }
+  ]
+}

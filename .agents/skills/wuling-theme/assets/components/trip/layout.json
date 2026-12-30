@@ -1,0 +1,93 @@
+{
+  "nodes": [
+    {
+      "id": "template_root", "label": "行程卡片", "parentId": "", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 304, "height": 156},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "panel", "label": "卡片背景", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 304, "height": 156},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#F0203b50", "colorLight": "#F0dcebf4", "effects": {"shape": {}}, "cornerRadius": 16, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "stripe", "label": "标题装饰", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 16, "y": 14, "width": 4, "height": 17},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#2F7CF6", "colorLight": "#2F7CF6", "effects": {"shape": {}}, "cornerRadius": 2, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "title", "label": "行程信息", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 28, "y": 10, "width": 196, "height": 28},
+      "components": [
+        {"type": "TEXT", "format": "行程信息", "fontSize": 18, "bold": true, "align": "left", "colorDark": "#f1f8ff", "colorLight": "#112a3f", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "unit", "label": "单位", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 220, "y": 11, "width": 66, "height": 28},
+      "components": [
+        {"type": "TEXT", "format": "km", "fontSize": 16, "align": "right", "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "divider", "label": "分隔线", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 16, "y": 42, "width": 272, "height": 1},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#355c78", "colorLight": "#9bb6cb", "effects": {"shape": {}}, "cornerRadius": 0, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "trip_km_name", "label": "小计里程", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 16, "y": 51, "width": 110, "height": 30},
+      "components": [
+        {"type": "TEXT", "format": "小计里程", "fontSize": 16, "align": "left", "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"states": [{"dy": 12, "conditions": ["powertrain:EV"]}]}, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "trip_km", "label": "小计里程数值", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 132, "y": 47, "width": 154, "height": 34},
+      "components": [
+        {"type": "TEXT", "fontSize": 23, "bold": true, "align": "right", "colorDark": "#f1f8ff", "colorLight": "#112a3f", "effects": {"states": [{"dy": 12, "format": "—", "conditions": ["missing:vehicle.trip_km", "powertrain:EV"]}, {"dy": 12, "format": "—", "conditions": ["lt:vehicle.trip_km:0", "powertrain:EV"]}, {"format": "—", "conditions": ["missing:vehicle.trip_km"]}, {"format": "—", "conditions": ["lt:vehicle.trip_km:0"]}, {"dy": 12, "conditions": ["powertrain:EV"]}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "vehicle.trip_km", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "odo_km_name", "label": "总里程", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 16, "y": 85, "width": 110, "height": 30},
+      "components": [
+        {"type": "TEXT", "format": "总里程", "fontSize": 16, "align": "left", "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"states": [{"dy": 25, "conditions": ["powertrain:EV"]}]}, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "odo_km", "label": "总里程数值", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 132, "y": 81, "width": 154, "height": 34},
+      "components": [
+        {"type": "TEXT", "fontSize": 23, "bold": true, "align": "right", "colorDark": "#f1f8ff", "colorLight": "#112a3f", "effects": {"states": [{"dy": 25, "format": "—", "conditions": ["missing:vehicle.odo_km", "powertrain:EV"]}, {"dy": 25, "format": "—", "conditions": ["lt:vehicle.odo_km:0", "powertrain:EV"]}, {"format": "—", "conditions": ["missing:vehicle.odo_km"]}, {"format": "—", "conditions": ["lt:vehicle.odo_km:0"]}, {"dy": 25, "conditions": ["powertrain:EV"]}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "vehicle.odo_km", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "hev_odo_km_name", "label": "混动累计里程", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 16, "y": 119, "width": 110, "height": 30},
+      "components": [
+        {"type": "TEXT", "format": "混动累计里程", "fontSize": 16, "align": "left", "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "powertrain:PHEV", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "hev_odo_km", "label": "混动累计里程数值", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 132, "y": 115, "width": 154, "height": 34},
+      "components": [
+        {"type": "TEXT", "fontSize": 23, "bold": true, "align": "right", "colorDark": "#e2c18a", "colorLight": "#805313", "effects": {"states": [{"format": "—", "conditions": ["missing:vehicle.hev_odo_km"]}, {"format": "—", "conditions": ["lt:vehicle.hev_odo_km:0"]}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "vehicle.hev_odo_km", "type": "Binding"},
+        {"condition": "powertrain:PHEV", "page": -1, "type": "Visibility"}
+      ]
+    }
+  ]
+}

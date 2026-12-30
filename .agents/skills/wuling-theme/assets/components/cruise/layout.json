@@ -1,0 +1,44 @@
+{
+  "nodes": [
+    {
+      "id": "template_root", "label": "巡航工作灯与设定速度", "parentId": "", "zIndex": 10, "locked": false, "topSafety": true,
+      "transform": {"x": 0, "y": 0, "width": 100, "height": 160},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "lamp", "label": "巡航工作灯", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 19, "y": 0, "width": 62, "height": 62},
+      "components": [
+        {"type": "INSTRUMENT", "component": "CRUISE", "visual": "native.cruise.indicator", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "state:cruise_indicator", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "ring", "label": "巡航速度环", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 19, "y": 65, "width": 62, "height": 62},
+      "components": [
+        {"type": "INSTRUMENT", "component": "CRUISE", "visual": "native.cruise.ring", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "state:cruise_speed", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "speed", "label": "巡航设定速度", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 28, "y": 78, "width": 44, "height": 36},
+      "components": [
+        {"type": "TEXT", "fontSize": 25, "bold": true, "colorDark": "#f1f8ff", "colorLight": "#112a3f", "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "vehicle.cruise_speed", "type": "Binding"},
+        {"condition": "state:cruise_speed", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "label", "label": "设定速度说明", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 131, "width": 100, "height": 24},
+      "components": [
+        {"type": "TEXT", "format": "设定 km/h", "fontSize": 15, "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "state:cruise_speed", "page": -1, "type": "Visibility"}
+      ]
+    }
+  ]
+}

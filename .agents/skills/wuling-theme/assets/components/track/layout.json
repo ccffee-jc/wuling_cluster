@@ -1,0 +1,98 @@
+{
+  "nodes": [
+    {
+      "id": "template_root", "label": "曲名与歌手", "parentId": "", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 296, "height": 76},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "idle", "label": "暂无播放", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 23, "width": 296, "height": 30},
+      "components": [
+        {"type": "TEXT", "format": "暂无播放", "fontSize": 22, "align": "left", "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "eq:media.has_track:0", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "title", "label": "歌名", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 4, "width": 248, "height": 38},
+      "components": [
+        {"type": "TEXT", "fontSize": 25, "bold": true, "align": "left", "colorDark": "#f1f8ff", "colorLight": "#112a3f", "effects": {"states": [{"format": "未知曲目", "conditions": ["missing:media.title"]}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "media.title", "type": "Binding"},
+        {"condition": "media:track", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "artist", "label": "歌手", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 43, "width": 288, "height": 26},
+      "components": [
+        {"type": "TEXT", "fontSize": 18, "align": "left", "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"states": [{"format": "未知歌手", "conditions": ["missing:media.artist"]}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "media.artist", "type": "Binding"},
+        {"condition": "media:track", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "beat_0", "label": "播放律动 1", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 260, "y": 11, "width": 4, "height": 24},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.music.bar", "colorDark": "#2F7CF6", "colorLight": "#2F7CF6", "params": {"barIndex": 0}, "effects": {"shape": {}}, "cornerRadius": 2, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "media.position_ms", "type": "Binding"},
+        {"condition": "media:playing", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "beat_1", "label": "播放律动 2", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 267, "y": 11, "width": 4, "height": 24},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.music.bar", "colorDark": "#2F7CF6", "colorLight": "#2F7CF6", "params": {"barIndex": 1}, "effects": {"shape": {}}, "cornerRadius": 2, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "media.position_ms", "type": "Binding"},
+        {"condition": "media:playing", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "beat_2", "label": "播放律动 3", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 274, "y": 11, "width": 4, "height": 24},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.music.bar", "colorDark": "#2F7CF6", "colorLight": "#2F7CF6", "params": {"barIndex": 2}, "effects": {"shape": {}}, "cornerRadius": 2, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "media.position_ms", "type": "Binding"},
+        {"condition": "media:playing", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "beat_3", "label": "播放律动 4", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 281, "y": 11, "width": 4, "height": 24},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.music.bar", "colorDark": "#2F7CF6", "colorLight": "#2F7CF6", "params": {"barIndex": 3}, "effects": {"shape": {}}, "cornerRadius": 2, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "media.position_ms", "type": "Binding"},
+        {"condition": "media:playing", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "beat_4", "label": "播放律动 5", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 288, "y": 11, "width": 4, "height": 24},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.music.bar", "colorDark": "#2F7CF6", "colorLight": "#2F7CF6", "params": {"barIndex": 4}, "effects": {"shape": {}}, "cornerRadius": 2, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "media.position_ms", "type": "Binding"},
+        {"condition": "media:playing", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "pause_0", "label": "暂停左线", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 268, "y": 12, "width": 6, "height": 22},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"shape": {}, "states": [{"hidden": true, "conditions": ["media:playing"]}]}, "cornerRadius": 1, "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "media:track", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "pause_1", "label": "暂停右线", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 280, "y": 12, "width": 6, "height": 22},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"shape": {}, "states": [{"hidden": true, "conditions": ["media:playing"]}]}, "cornerRadius": 1, "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "media:track", "page": -1, "type": "Visibility"}
+      ]
+    }
+  ]
+}

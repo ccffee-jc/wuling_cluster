@@ -1,0 +1,243 @@
+{
+  "nodes": [
+    {
+      "id": "template_root", "label": "官方导航全景", "parentId": "", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 520, "height": 314},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "standby", "label": "导航待机", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 520, "height": 314},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "nav:standby", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "assist_road", "label": "待机罗盘、车模与驾驶提示", "parentId": "standby", "zIndex": 10, "locked": false,
+      "transform": {"x": 12, "y": 44, "width": 496, "height": 232},
+      "components": [
+        {"type": "INSTRUMENT", "component": "ASSIST_ROAD", "visual": "native.nav.standby", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "connection", "label": "高德连接提示", "parentId": "standby", "zIndex": 10, "locked": false,
+      "transform": {"x": 30, "y": 278, "width": 460, "height": 22},
+      "components": [
+        {"type": "TEXT", "visual": "native.nav.connection", "fontSize": 14, "colorDark": "#A6BFD4", "colorLight": "#405B70", "effects": {"states": [{"hidden": true, "conditions": ["nav:connected"]}, {"colorDark": "#FFBE5B", "conditions": ["has:nav.diagnostics.lastError"], "colorLight": "#9A5004"}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "nav.diagnostics.connectionState", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "cruise", "label": "道路巡航", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 520, "height": 314},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "nav:cruise", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "road_known", "label": "有路名", "parentId": "cruise", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 520, "height": 314},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "nav:road", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "road_missing", "label": "无路名", "parentId": "cruise", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 520, "height": 314},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "missing:nav.curRoadName", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "road", "label": "当前道路", "parentId": "road_known", "zIndex": 10, "locked": false,
+      "transform": {"x": 20, "y": 4, "width": 480, "height": 40},
+      "components": [
+        {"type": "TEXT", "fontSize": 28, "bold": true, "colorDark": "#F1F8FF", "colorLight": "#112A3F", "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "nav.curRoadName", "type": "Binding"},
+        {"condition": "nav:light", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "cruise_lights", "label": "巡航多向信号灯", "parentId": "road_known", "zIndex": 10, "locked": false,
+      "transform": {"x": 12, "y": 44, "width": 496, "height": 56},
+      "components": [
+        {"type": "INSTRUMENT", "component": "NAV_LIGHT", "visual": "native.nav.cruiseLights", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "nav:light", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "cruise_lights_only", "label": "巡航多向信号灯 · 无路名", "parentId": "road_missing", "zIndex": 10, "locked": false,
+      "transform": {"x": 12, "y": 4, "width": 496, "height": 96},
+      "components": [
+        {"type": "INSTRUMENT", "component": "NAV_LIGHT", "visual": "native.nav.cruiseLightsOnly", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "nav:light", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "cruise_label", "label": "道路巡航", "parentId": "road_known", "zIndex": 10, "locked": false,
+      "transform": {"x": 20, "y": 12, "width": 480, "height": 26},
+      "components": [
+        {"type": "TEXT", "format": "道路巡航", "fontSize": 14, "colorDark": "#A6BFD4", "colorLight": "#405B70", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "eq:nav.light.count:0", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "road_only", "label": "当前道路", "parentId": "road_known", "zIndex": 10, "locked": false,
+      "transform": {"x": 20, "y": 42, "width": 480, "height": 46},
+      "components": [
+        {"type": "TEXT", "fontSize": 28, "bold": true, "colorDark": "#F1F8FF", "colorLight": "#112A3F", "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "nav.curRoadName", "type": "Binding"},
+        {"condition": "eq:nav.light.count:0", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "unnamed", "label": "道路巡航", "parentId": "road_missing", "zIndex": 10, "locked": false,
+      "transform": {"x": 12, "y": 8, "width": 496, "height": 94},
+      "components": [
+        {"type": "TEXT", "format": "道路巡航", "fontSize": 14, "colorDark": "#A6BFD4", "colorLight": "#405B70", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "eq:nav.light.count:0", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "route", "label": "路线引导", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 520, "height": 314},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "nav:navigating", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "guide", "label": "有效引导信息", "parentId": "route", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 520, "height": 314},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "has:nav.roadType", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "waiting", "label": "等待路线引导", "parentId": "route", "zIndex": 10, "locked": false,
+      "transform": {"x": 12, "y": 4, "width": 332, "height": 96},
+      "components": [
+        {"type": "TEXT", "format": "等待路线引导", "fontSize": 22, "colorDark": "#A6BFD4", "colorLight": "#405B70", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "missing:nav.roadType", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "turn_full", "label": "路口转向与出口 · 全宽", "parentId": "guide", "zIndex": 10, "locked": false,
+      "transform": {"x": 12, "y": 4, "width": 496, "height": 96},
+      "components": [
+        {"type": "INSTRUMENT", "component": "NAV_TURN", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "missing:nav.light.phase", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "turn_compact", "label": "路口转向与出口 · 有信号灯", "parentId": "guide", "zIndex": 10, "locked": false,
+      "transform": {"x": 12, "y": 4, "width": 332, "height": 96},
+      "components": [
+        {"type": "INSTRUMENT", "component": "NAV_TURN", "visual": "native.nav.compactTurn", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "nav:mainLight", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "nav_light", "label": "导航主信号灯", "parentId": "route", "zIndex": 10, "locked": false,
+      "transform": {"x": 356, "y": 4, "width": 152, "height": 96},
+      "components": [
+        {"type": "INSTRUMENT", "component": "NAV_LIGHT", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "nav:mainLight", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "next_turn", "label": "随后转向与图标", "parentId": "guide", "zIndex": 10, "locked": false,
+      "transform": {"x": 12, "y": 108, "width": 84, "height": 40},
+      "components": [
+        {"type": "INSTRUMENT", "component": "NAV_TURN", "visual": "native.nav.nextTurn", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "has:nav.nextNextTurnIcon", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "active", "label": "导航或巡航", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 520, "height": 314},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "nav:active", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "demo", "label": "本地演示", "parentId": "active", "zIndex": 10, "locked": false,
+      "transform": {"x": 104, "y": 110, "width": 120, "height": 36},
+      "components": [
+        {"type": "TEXT", "format": "本地演示", "fontSize": 14, "colorDark": "#A6BFD4", "colorLight": "#405B70", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "nav:demo", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "simulation", "label": "模拟导航", "parentId": "active", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 520, "height": 314},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "nav:simulation", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "sim_tag", "label": "模拟导航", "parentId": "simulation", "zIndex": 10, "locked": false,
+      "transform": {"x": 104, "y": 110, "width": 120, "height": 36},
+      "components": [
+        {"type": "TEXT", "format": "模拟导航", "fontSize": 14, "colorDark": "#A6BFD4", "colorLight": "#405B70", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "eq:nav.isDemo:0", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "nav_limit", "label": "导航限速牌", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 240, "y": 108, "width": 40, "height": 40},
+      "components": [
+        {"type": "INSTRUMENT", "component": "NAV_LIMIT", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "nav:limit", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "nav_events", "label": "电子眼与安全提醒", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 290, "y": 108, "width": 220, "height": 40},
+      "components": [
+        {"type": "INSTRUMENT", "component": "NAV_EVENTS", "visual": "native.nav.events", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "nav:active", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "nav_lanes", "label": "道路与车道引导", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 12, "y": 152, "width": 496, "height": 120},
+      "components": [
+        {"type": "INSTRUMENT", "component": "NAV_LANES", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "nav:active", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "nav_trip", "label": "剩余里程时间与预计到达", "parentId": "guide", "zIndex": 10, "locked": false,
+      "transform": {"x": 12, "y": 280, "width": 224, "height": 28},
+      "components": [
+        {"type": "INSTRUMENT", "component": "NAV_TRIP", "visual": "native.nav.footer", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "nav_traffic", "label": "分段路况", "parentId": "route", "zIndex": 10, "locked": false,
+      "transform": {"x": 252, "y": 292, "width": 76, "height": 9},
+      "components": [
+        {"type": "INSTRUMENT", "component": "NAV_TRAFFIC", "visual": "native.nav.footer", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "nav:traffic", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "nav_service", "label": "沿途服务区", "parentId": "guide", "zIndex": 10, "locked": false,
+      "transform": {"x": 342, "y": 280, "width": 164, "height": 28},
+      "components": [
+        {"type": "INSTRUMENT", "component": "NAV_SERVICE", "visual": "native.nav.footer", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "nav:service", "page": -1, "type": "Visibility"}
+      ]
+    }
+  ]
+}

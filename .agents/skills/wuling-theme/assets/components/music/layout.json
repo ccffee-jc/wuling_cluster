@@ -1,0 +1,279 @@
+{
+  "nodes": [
+    {
+      "id": "template_root", "label": "音乐播放卡片", "parentId": "", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 460, "height": 196},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "panel", "label": "卡片背景", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 460, "height": 196},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#F0203b50", "colorLight": "#F0dcebf4", "effects": {"shape": {}}, "cornerRadius": 18, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "album", "label": "专辑封面", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 21, "y": 8, "width": 96, "height": 96},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "album_placeholder", "label": "封面底色", "parentId": "album", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 96, "height": 96},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#263f54", "colorLight": "#b9cfdf", "effects": {"shape": {}}, "cornerRadius": 6.315789699554443, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "album_ring_26", "label": "唱片纹路 26", "parentId": "album", "zIndex": 10, "locked": false,
+      "transform": {"x": 9, "y": 9, "width": 78, "height": 78},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"shape": {"kind": "ELLIPSE", "filled": false}}, "cornerRadius": 0, "max": 100, "min": 0, "opacity": 62, "overflow": "fit", "stroke": 2.327272891998291},
+        {"condition": "eq:media.has_cover:0", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "album_ring_20", "label": "唱片纹路 20", "parentId": "album", "zIndex": 10, "locked": false,
+      "transform": {"x": 17, "y": 17, "width": 61, "height": 61},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"shape": {"kind": "ELLIPSE", "filled": false}}, "cornerRadius": 0, "max": 100, "min": 0, "opacity": 62, "overflow": "fit", "stroke": 2.327272891998291},
+        {"condition": "eq:media.has_cover:0", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "album_ring_14", "label": "唱片纹路 14", "parentId": "album", "zIndex": 10, "locked": false,
+      "transform": {"x": 26, "y": 26, "width": 43, "height": 43},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"shape": {"kind": "ELLIPSE", "filled": false}}, "cornerRadius": 0, "max": 100, "min": 0, "opacity": 62, "overflow": "fit", "stroke": 2.327272891998291},
+        {"condition": "eq:media.has_cover:0", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "album_ring_8", "label": "唱片纹路 8", "parentId": "album", "zIndex": 10, "locked": false,
+      "transform": {"x": 35, "y": 35, "width": 26, "height": 26},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"shape": {"kind": "ELLIPSE", "filled": false}}, "cornerRadius": 0, "max": 100, "min": 0, "opacity": 62, "overflow": "fit", "stroke": 2.327272891998291},
+        {"condition": "eq:media.has_cover:0", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "album_note", "label": "唱片圆心", "parentId": "album", "zIndex": 10, "locked": false,
+      "transform": {"x": 40, "y": 40, "width": 15, "height": 15},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#92d7ff", "colorLight": "#005a89", "effects": {"shape": {"kind": "ELLIPSE"}}, "cornerRadius": 0, "max": 100, "min": 0, "overflow": "fit", "stroke": 2.327272891998291},
+        {"condition": "eq:media.has_cover:0", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "album_art", "label": "实时封面", "parentId": "album", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 96, "height": 96},
+      "components": [
+        {"type": "IMAGE", "visual": "native.music.cover", "cornerRadius": 6.315789699554443, "dynamic": "media.cover", "imageFit": "crop", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "album_edge", "label": "封面边线", "parentId": "album", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 96, "height": 96},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"shape": {"filled": false}}, "cornerRadius": 6.315789699554443, "max": 100, "min": 0, "opacity": 41, "overflow": "fit", "stroke": 1}
+      ]
+    },
+    {
+      "id": "song", "label": "歌曲信息", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 142, "y": 0, "width": 296, "height": 69},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "song_idle", "label": "暂无播放", "parentId": "song", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 23, "width": 296, "height": 30},
+      "components": [
+        {"type": "TEXT", "format": "暂无播放", "fontSize": 22, "align": "left", "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "eq:media.has_track:0", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "song_title", "label": "歌名", "parentId": "song", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 4, "width": 248, "height": 38},
+      "components": [
+        {"type": "TEXT", "fontSize": 25, "bold": true, "align": "left", "colorDark": "#f1f8ff", "colorLight": "#112a3f", "effects": {"states": [{"format": "未知曲目", "conditions": ["missing:media.title"]}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "media.title", "type": "Binding"},
+        {"condition": "media:track", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "song_artist", "label": "歌手", "parentId": "song", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 43, "width": 288, "height": 26},
+      "components": [
+        {"type": "TEXT", "fontSize": 18, "align": "left", "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"states": [{"format": "未知歌手", "conditions": ["missing:media.artist"]}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "media.artist", "type": "Binding"},
+        {"condition": "media:track", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "song_beat_0", "label": "播放律动 1", "parentId": "song", "zIndex": 10, "locked": false,
+      "transform": {"x": 260, "y": 11, "width": 4, "height": 24},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.music.bar", "colorDark": "#2F7CF6", "colorLight": "#2F7CF6", "params": {"barIndex": 0}, "effects": {"shape": {}}, "cornerRadius": 2, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "media.position_ms", "type": "Binding"},
+        {"condition": "media:playing", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "song_beat_1", "label": "播放律动 2", "parentId": "song", "zIndex": 10, "locked": false,
+      "transform": {"x": 267, "y": 11, "width": 4, "height": 24},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.music.bar", "colorDark": "#2F7CF6", "colorLight": "#2F7CF6", "params": {"barIndex": 1}, "effects": {"shape": {}}, "cornerRadius": 2, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "media.position_ms", "type": "Binding"},
+        {"condition": "media:playing", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "song_beat_2", "label": "播放律动 3", "parentId": "song", "zIndex": 10, "locked": false,
+      "transform": {"x": 274, "y": 11, "width": 4, "height": 24},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.music.bar", "colorDark": "#2F7CF6", "colorLight": "#2F7CF6", "params": {"barIndex": 2}, "effects": {"shape": {}}, "cornerRadius": 2, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "media.position_ms", "type": "Binding"},
+        {"condition": "media:playing", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "song_beat_3", "label": "播放律动 4", "parentId": "song", "zIndex": 10, "locked": false,
+      "transform": {"x": 281, "y": 11, "width": 4, "height": 24},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.music.bar", "colorDark": "#2F7CF6", "colorLight": "#2F7CF6", "params": {"barIndex": 3}, "effects": {"shape": {}}, "cornerRadius": 2, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "media.position_ms", "type": "Binding"},
+        {"condition": "media:playing", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "song_beat_4", "label": "播放律动 5", "parentId": "song", "zIndex": 10, "locked": false,
+      "transform": {"x": 288, "y": 11, "width": 4, "height": 24},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.music.bar", "colorDark": "#2F7CF6", "colorLight": "#2F7CF6", "params": {"barIndex": 4}, "effects": {"shape": {}}, "cornerRadius": 2, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "media.position_ms", "type": "Binding"},
+        {"condition": "media:playing", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "song_pause_0", "label": "暂停左线", "parentId": "song", "zIndex": 10, "locked": false,
+      "transform": {"x": 268, "y": 12, "width": 6, "height": 22},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"shape": {}, "states": [{"hidden": true, "conditions": ["media:playing"]}]}, "cornerRadius": 1, "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "media:track", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "song_pause_1", "label": "暂停右线", "parentId": "song", "zIndex": 10, "locked": false,
+      "transform": {"x": 280, "y": 12, "width": 6, "height": 22},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"shape": {}, "states": [{"hidden": true, "conditions": ["media:playing"]}]}, "cornerRadius": 1, "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "media:track", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "time", "label": "播放进度", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 142, "y": 62, "width": 300, "height": 50},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "time_track", "label": "进度底轨", "parentId": "time", "zIndex": 10, "locked": false,
+      "transform": {"x": 4, "y": 10, "width": 292, "height": 5},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#294357", "colorLight": "#bed0dc", "effects": {"shape": {}}, "cornerRadius": 2, "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "media:track", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "time_progress", "label": "播放进度", "parentId": "time", "zIndex": 10, "locked": false,
+      "transform": {"x": 4, "y": 10, "width": 292, "height": 5},
+      "components": [
+        {"type": "PROGRESS_BAR", "visual": "native.progress.fill", "colorDark": "#2F7CF6", "colorLight": "#2F7CF6", "cornerRadius": 2.5, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "media.progress", "type": "Binding"},
+        {"condition": "has:media.progress", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "time_progress_tip", "label": "进度端点", "parentId": "time", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 9, "width": 8, "height": 8},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#2F7CF6", "colorLight": "#2F7CF6", "effects": {"shape": {"kind": "ELLIPSE"}, "motions": [{"kind": "TRANSLATE_X", "source": "media.progress", "to": 292}]}, "cornerRadius": 0, "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "has:media.progress", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "time_position", "label": "已播放时间", "parentId": "time", "zIndex": 10, "locked": false,
+      "transform": {"x": 4, "y": 21, "width": 138, "height": 28},
+      "components": [
+        {"type": "TEXT", "fontSize": 16, "align": "left", "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "media.position_text", "type": "Binding"},
+        {"condition": "media:track", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "time_duration", "label": "歌曲时长", "parentId": "time", "zIndex": 10, "locked": false,
+      "transform": {"x": 158, "y": 21, "width": 138, "height": 28},
+      "components": [
+        {"type": "TEXT", "fontSize": 16, "align": "right", "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "media.duration_text", "type": "Binding"},
+        {"condition": "media:track", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "divider", "label": "分隔线", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 16, "y": 111, "width": 428, "height": 1},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#355c78", "colorLight": "#9bb6cb", "effects": {"shape": {}}, "cornerRadius": 0, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "lyrics", "label": "同步歌词", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 16, "y": 112, "width": 428, "height": 84},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "lyrics_previous", "label": "上一句歌词", "parentId": "lyrics", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 2, "width": 428, "height": 23},
+      "components": [
+        {"type": "TEXT", "fontSize": 15, "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "media.lyric_prev", "type": "Binding"},
+        {"condition": "has:media.lyric_prev", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "lyrics_current", "label": "当前歌词", "parentId": "lyrics", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 24, "width": 428, "height": 29},
+      "components": [
+        {"type": "TEXT", "visual": "native.music.lyric", "fontSize": 20, "bold": true, "colorDark": "#e1f1fb", "colorLight": "#193d55", "effects": {"motions": [{"kind": "SCROLL", "durationMs": 5800}], "states": [{"colorDark": "#a6bfd4", "conditions": ["eq:media.playing:0"], "colorLight": "#405b70"}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "media.lyric_current", "type": "Binding"},
+        {"condition": "media:lyrics", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "lyrics_next", "label": "下一句歌词", "parentId": "lyrics", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 53, "width": 428, "height": 23},
+      "components": [
+        {"type": "TEXT", "fontSize": 15, "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "media.lyric_next", "type": "Binding"},
+        {"condition": "has:media.lyric_next", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "lyrics_missing", "label": "暂无歌词", "parentId": "lyrics", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 24, "width": 428, "height": 29},
+      "components": [
+        {"type": "TEXT", "format": "暂无歌词", "fontSize": 15, "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"states": [{"hidden": true, "conditions": ["has:media.lyric_current"]}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "media:track", "page": -1, "type": "Visibility"}
+      ]
+    }
+  ]
+}

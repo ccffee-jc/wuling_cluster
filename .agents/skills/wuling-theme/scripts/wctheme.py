@@ -15,7 +15,9 @@ import zipfile
 
 sys.dont_write_bytecode = True
 import studio
-from theme_check import CAT, KNOWN, require, verify_scene
+import components
+import templates
+from theme_check import CAT, KNOWN, require, verify_scene, parse_theme_json as parse
 
 M = 1024 * 1024
 RESERVED = {"nav_fullbleed_hud", "music_fullscreen_stage", "apple_triple_cluster"}
@@ -27,24 +29,30 @@ RUNTIME4_SIGNALS = {
     "vehicle.energy_flow_engine", "vehicle.last_50km_fuel_l_per_100km",
     "vehicle.cumulative_fuel_l_per_100km", "vehicle.instant_fuel_l_per_100km",
 }
-RUNTIME4_CONDITIONS = {"state:flow_engine_on", "state:flow_engine_off", "model:EQ100", "state:eq100_ambient"}
+RUNTIME4_SIGNALS.update(k for k in CAT["signals"] if k.startswith("alert.") or k=="bay.currentPage")
+RUNTIME4_CONDITIONS = {"state:tire_warning", "state:flow_engine_on", "state:flow_engine_off", "model:EQ100", "state:eq100_ambient"}
 
 
 def layout_runtime(doc):
     """Use V2 wire fields, including hidden nodes and group visibility rules."""
-    runtime = 1
+    runtime = 2
     for node in doc["nodes"]:
         for part in node["components"]:
+            params = part.get("params") or {}
+            if isinstance(params,str):
+                params = parse(params) if params else {}
+            if ("effects" in part or part.get("visual","").startswith("native.") or
+                    params.get("colorRole") in CAT["colorRoles"] or
+                    (part.get("params") not in (None,"") and part.get("component") in ("NAVIGATION","NAV_LANES","ASSIST_ROAD")) or
+                    (part.get("dynamic")=="media.cover" and not (part.get("assetDark") or part.get("assetLight")))):
+                return 4
             if part["type"] == "Binding" and part["source"] in RUNTIME4_SIGNALS:
                 return 4
             if part["type"] == "Visibility":
                 cond = part.get("condition", "")
-                if cond in RUNTIME4_CONDITIONS or cond.partition(":")[2].partition(":")[0] in RUNTIME4_SIGNALS:
+                if cond.startswith("media:bay.") or cond in RUNTIME4_CONDITIONS or cond.partition(":")[2].partition(":")[0] in RUNTIME4_SIGNALS:
                     return 4
             if part.get("component") == "CAR":
-                params = part.get("params") or {}
-                if isinstance(params, str):
-                    params = json.loads(params) if params.lstrip().startswith("{") else {}
                 if params.get("source") and ("ambient" in params.get("lights", {}) or
                         any(k.startswith("ambient+") for k in params.get("combinations", {}))):
                     return 4
@@ -53,27 +61,18 @@ def layout_runtime(doc):
     return runtime
 
 
+def advanced(doc):
+    return any(p["type"]=="INSTRUMENT" or p.get("dynamic") or p.get("borderWidth",0)>0 or
+               "wallpaper" in p for n in doc["nodes"] for p in n["components"])
+
+
 def encode(obj):
     return (json.dumps(obj, ensure_ascii=False, allow_nan=False, indent=2) + "\n").encode("utf-8")
 
 
-def unique(pairs):
-    obj = {}
-    for k, v in pairs:
-        require(k not in obj, f"JSON 键重复 {k}")
-        obj[k] = v
-    return obj
-
-
-def parse(raw):
-    def invalid(v):
-        raise ValueError(f"不支持数值 {v}")
-    return json.loads(raw.decode("utf-8-sig"), object_pairs_hook=unique, parse_constant=invalid)
-
-
 def safe(name, directory=False):
     parts = name.split("/")
-    require(0 < len(name.encode("utf-16-le")) <= 512 and not re.search(r'[\x00-\x1f<>:"\\|?*]',name)
+    require(0 < len(name.encode("utf-16-le")) <= 512 and not re.search(r'[\x00-\x1f\x7f-\x9f<>:"\\|?*]',name)
             and all(p.strip() and not p.endswith((".", " ")) and not
                     re.fullmatch(r"(?i)(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?",p) for p in parts),
             f"不支持的文件路径 {name!r}")
@@ -88,6 +87,7 @@ def safe(name, directory=False):
 
 
 def read_zip(path):
+    require(path.stat().st_size <= 100*M, "主题压缩包超过 100 MiB")
     data, seen, total = {}, set(), 0
     with zipfile.ZipFile(path) as z:
         require(len(z.infolist()) <= 1024, "ZIP 超出 1024 项")
@@ -163,6 +163,15 @@ def validate(path, preview=None, *, draft=False, overlay=None):
             sizes[key] = inspect_asset(key, read(key))
         return sizes[key]
 
+    if data is None and not (root/"manifest.json").exists() and (root/"layout.json").is_file():
+        require(draft, "这是独立组件目录。使用 check 目录 --draft，或先 insert 到完整主题再打包")
+        layout = parse(read("layout.json"))
+        frame = components.frame(layout)
+        rows = verify_scene(layout,frame["width"],frame["height"],"独立组件",asset,notes,draft=True,standalone=True)
+        print(f"独立组件 · {len(rows)} 节点 · {len(sizes)} 素材")
+        for note in dict.fromkeys(notes):
+            print("提醒",note)
+        return files,rows
     manifest = parse(read("manifest.json"))
     ident = manifest["id"]
     require(re.fullmatch(r"[A-Za-z0-9_-]{1,128}",ident) and manifest["name"].strip(), "主题 ID 或名称错误")
@@ -171,34 +180,54 @@ def validate(path, preview=None, *, draft=False, overlay=None):
             "仅支持 V2，minRuntime 须为 1 至 4 的整数")
     if ident.startswith("preset_") or ident in RESERVED:
         notes.append("内置 ID 会被应用重命名。新主题建议换用独立 ID")
+    for field,limit in (("version",64),("minAppVersionName",64),("name",256),("author",256),
+                        ("description",8192),("modelId",64)):
+        value = manifest.get(field,"")
+        require(isinstance(value,str) and len(value.encode("utf-16-le"))<=2*limit, f"清单字段 {field} 格式或长度有误")
+    models = manifest.get("supportedModels",[])
+    require(isinstance(models,list) and len(models)<=32 and
+            all(isinstance(k,str) and re.fullmatch("[A-Za-z0-9_-]{1,64}",k) for k in models)
+            and len(set(models))==len(models),"适用车型无效或重复")
+    notices = manifest.get("thirdPartyNotices",[])
+    require(isinstance(notices,list) and len(notices)<=64 and all(isinstance(v,str) for v in notices),
+            "第三方声明应为至多 64 条文本")
     needs = manifest.get("requiredSignals",[])
-    require(isinstance(needs,list) and len(needs) <= 512 and set(needs) <= KNOWN,
+    require(isinstance(needs,list) and len(needs) <= 512, "清单最多声明 512 个必需信号")
+    require(set(needs) <= KNOWN,
             "requiredSignals 包含未知信号，查 list signals")
     main = parse(read("layout.json"))
     scene = verify_scene(main, manifest["width"], manifest["height"], "主布局", asset, notes, draft)
     variants = manifest.get("variants",{})
     # The app may populate supportedModels for a generic theme. Only explicit targeting needs EQ100 support.
     eq100 = manifest.get("modelId") == "EQ100" or "EQ100" in variants
-    # A declared minRuntime=3 alone does not imply a scene wallpaper or an App version floor.
+    uses_advanced = advanced(main)
+    require(isinstance(variants,dict) and len(variants)<=32, "变体数量或类型错误")
     floor = 4 if runtime == 4 or eq100 or RUNTIME4_SIGNALS.intersection(needs) else layout_runtime(main)
     for target, key in variants.items():
+        require(re.fullmatch("[A-Za-z0-9_-]{1,64}",target),f"变体 ID 无效 {target}")
         require(key.startswith("variants/") and key.endswith(".json"), f"变体路径错误 {key}")
         if target not in TARGETS:
             notes.append(f"当前车型档案可能无法匹配 {target}")
         variant = parse(read(key))
         verify_scene(variant,variant["width"],variant["height"],target,asset,notes,draft)
         floor = max(floor, layout_runtime(variant))
+        uses_advanced |= advanced(variant)
 
-    if floor >= 3:
-        code = manifest.get("minAppVersionCode", 1)
-        require(type(code) is int and 1 <= code <= 2147483647, "minAppVersionCode 须为正整数")
-        code = max(10004 if floor == 4 else 10002, code)
-        name = f"{code // 10000}.{code // 100 % 100}.{code % 100}"
-        if runtime < floor or manifest.get("minAppVersionCode") != code or manifest.get("minAppVersionName") != name:
-            require(data is None, f"此主题须声明 minRuntime={floor}、minAppVersionCode={code}、minAppVersionName={name}")
-            manifest.update(minRuntime=floor, minAppVersionCode=code, minAppVersionName=name)
+    code = manifest.get("minAppVersionCode", 1)
+    require(type(code) is int and 1 <= code <= 2147483647, "minAppVersionCode 须为正整数")
+    wanted = max(code, 10004 if floor==4 else 10002 if uses_advanced else 1)
+    declared = max(runtime,floor)
+    name = (f"{wanted // 10000}.{wanted // 100 % 100}.{wanted % 100}"
+            if wanted>=10000 else manifest.get("minAppVersionName",""))
+    if runtime<floor or code<wanted or manifest.get("minAppVersionName","")!=name:
+        if data is None:
+            manifest.update(minRuntime=declared, minAppVersionCode=wanted, minAppVersionName=name)
             files["manifest.json"] = encode(manifest)
-            notes.append(f"打包时将声明 minRuntime={floor}，最低 App 版本 {name}（{code}），布局保持 V2")
+            notes.append(f"打包时将声明 minRuntime={declared}，最低 App 版本 {name}（{wanted}），布局保持 V2")
+        elif floor>=3:
+            require(False, f"此主题须声明 minRuntime={declared}、minAppVersionCode={wanted}、minAppVersionName={name}")
+        else:
+            notes.append("旧主题兼容导入，重新打包时将补齐版本下限")
     if any(key.startswith("videos/") for key in sizes):
         notes.append("仅校验 MP4 结构、尺寸与时长，解码及播放需使用新版 App 确认")
     for key in sorted(set(sizes) | set(variants.values())):
@@ -211,6 +240,7 @@ def validate(path, preview=None, *, draft=False, overlay=None):
                 for x in entries), "资源索引须含一致的 id、path 和有效 sha256 字段")
         expect = {x["path"]:x for x in entries}
         require(len(expect)==len(entries), "索引有重复项")
+        require(set(expect)=={r["path"] for r in resources}, "资源索引和主题引用不一致")
         for r in resources:
             x = expect.get(r["path"],{})
             require(x.get("id")==r["path"] and r["sha256"]==x.get("sha256") and
@@ -218,11 +248,7 @@ def validate(path, preview=None, *, draft=False, overlay=None):
         if "preview.png" in data:
             inspect_asset("preview.png",read("preview.png"))
         extras = data.keys()-files.keys()
-        if extras:
-            notes.append(f"{len(extras)} 个文件未被引用，解包保留，重新打包将略过")
-            for key in extras:
-                if key.startswith(("assets/","fonts/","videos/")):
-                    inspect_asset(key,data[key])
+        require(not extras, f"V2 主题包含未引用的文件 {sorted(extras)[:5]}")
     else:
         files["resources.json"]=encode({"resources":resources})
         if (path/"project.json").exists():
@@ -292,6 +318,8 @@ def new(args):
     ident = args.id or "custom_" + uuid.uuid4().hex
     require(re.fullmatch(r"[A-Za-z0-9_-]{1,128}",ident) and not ident.startswith("preset_")
             and ident not in RESERVED and args.name.strip(), "请使用有效的独立主题 ID 和名称")
+    require(len(args.name.encode("utf-16-le"))<=512 and len(args.author.encode("utf-16-le"))<=512 and
+            0<len(args.model.encode("utf-16-le"))<=128, "名称、作者或车型信息无效")
     doc = dict(id=ident,name=args.name,modelId=args.model,width=1280,height=480,schemaVersion=2,
                minRuntime=2,version="1.0.0",author=args.author,requiredSignals=[] if args.base=="blank" else ["vehicle.speed"],variants={})
     p.mkdir(parents=True)
@@ -310,6 +338,7 @@ def pack(args):
         for k,v in sorted(files.items()):
             arc.writestr(zipfile.ZipInfo(k),v,compress_type=zipfile.ZIP_DEFLATED)
     dst.parent.mkdir(parents=True,exist_ok=True)
+    require(buf.tell()<=100*M,"主题压缩包超过 100 MiB")
     with dst.open("xb") as out:
         out.write(buf.getbuffer())
     print(f"已打包 {dst} · {dst.stat().st_size} 字节")
@@ -357,6 +386,8 @@ def update(args):
     root = args.directory.resolve()
     require(root.is_dir() and not (root/"project.json").exists(), "请指定新建或解包的工作目录")
     key = "layout.json"
+    standalone = not (root/"manifest.json").exists()
+    require(not (standalone and args.variant), "独立组件没有车型变体，请在主题中选择变体")
     if args.variant:
         manifest = root/"manifest.json"
         require(not manifest.is_symlink() and manifest.stat().st_size <= safe("manifest.json"), "清单无效")
@@ -369,7 +400,40 @@ def update(args):
     original = dest.read_bytes()
     doc = parse(original)
     assets = {}
-    if args.command == "wallpaper":
+    if standalone:
+        frame = components.frame(doc)
+        if args.command in ("add","insert") and args.parent is None:
+            args.parent = doc["nodes"][0]["id"]
+    if args.command in ("tree","group","fit","save-component","insert","expand","resize"):
+        manifest = root/"manifest.json"
+        if standalone:
+            info = frame
+        else:
+            require(not manifest.is_symlink() and manifest.stat().st_size <= safe("manifest.json"),"清单无效")
+            info = parse(manifest.read_bytes())
+        w,h = (doc["width"],doc["height"]) if args.variant else (info["width"],info["height"])
+        nodes = doc["nodes"]
+        scene = components.Scene(nodes,w,h)
+        if args.command=="tree":
+            return components.tree(scene,args.root)
+        if args.command=="save-component":
+            files,_ = validate(root,draft=True)
+            return components.save(scene,args.id,args.output,files,encode)
+        if args.command=="insert":
+            ids,assets = components.insert(root,nodes,args,parse,safe)
+        elif args.command=="group":
+            ids = components.combine(scene,nodes,args.id,args.label,args.selection)
+        elif args.command=="fit":
+            ids = components.fit(scene,args.id)
+        else:
+            require(args.id in scene.nodes and args.id not in scene.locked,"请选择存在且未锁定的节点")
+            if args.command=="resize":
+                templates.resize(nodes,args.id,args.width,args.height,args.mode)
+                ids = [args.id]
+            else:
+                model = args.model or args.variant or info.get("modelId")
+                ids = templates.expand(nodes,args.id,model if model in DEFAULT_MODELS else None,assets)
+    elif args.command == "wallpaper":
         import wallpaper
         n = next((n for n in doc["nodes"] if n["id"] == args.id), None)
         require(n, f"找不到节点 {args.id}")
@@ -382,16 +446,34 @@ def update(args):
         d = studio.drawing(n)
         params = d.get("params",{})
         if isinstance(params,str):
-            params = json.loads(params) if params.lstrip().startswith("{") else {}
+            params = parse(params) if params else {}
         require(isinstance(params,dict), "车模参数格式异常")
         next_params, assets = read_skin(args.zip, inspect_asset)
         d["params"] = {k:v for k,v in params.items() if k not in ("source","body","doors","lights","combinations")}
         d["params"].update(next_params)
         ids = [n["id"]]
     else:
+        if args.command=="add" and args.key=="SPEED_GROUP":
+            info_file = root/"manifest.json"
+            if standalone:
+                m = frame
+            else:
+                require(not info_file.is_symlink() and info_file.stat().st_size<=safe("manifest.json"),"清单无效")
+                m = parse(info_file.read_bytes()) if not args.variant else doc
+            args.canvas = (m["width"],m["height"])
         ids = studio.change(doc, args)
+    # Reusing a skin on a second vehicle layout may reference the same bytes.
+    for name,raw in list(assets.items()):
+        safe(name)
+        target = (root/name).resolve()
+        require(root in target.parents,"目标素材越界")
+        if target.exists():
+            require(target.is_file() and target.stat().st_size==len(raw) and target.read_bytes()==raw,
+                    f"已有同名不同内容的素材 {name}")
+            del assets[name]
     replace_files(root, dest, original, encode(doc), assets)
-    print(f"已更新 {key} · {', '.join(ids)}")
+    details = ", ".join(ids) if len(ids)<=6 else f"{ids[0]} 等 {len(ids)} 个节点，用 tree 查看"
+    print(f"已更新 {key} · {details}")
 
 
 def replace_files(root, dest, original, candidate, assets):
@@ -423,6 +505,7 @@ def main():
         sys.stdout.reconfigure(encoding="utf-8")
     cli=argparse.ArgumentParser(description="五菱仪表 V2 主题制作与静态校验")
     cmds=cli.add_subparsers(dest="command",required=True)
+    components.commands(cmds,DEFAULT_MODELS)
     p=cmds.add_parser("new",help="新建可编辑工作目录")
     p.add_argument("directory",type=Path)
     p.add_argument("--name",required=True)
@@ -434,10 +517,10 @@ def main():
     p.add_argument("directory",type=Path)
     p.add_argument("target",choices=TARGETS)
     p=cmds.add_parser("list",help="查组件、条件和信号，支持中文与编辑器别名")
-    p.add_argument("kind",choices=("components","basic","instruments","presets","categories","signals","numeric","conditions","lamps"))
+    p.add_argument("kind",choices=("components","basic","instruments","presets","templates","shapes","motions","colors","categories","signals","numeric","conditions","lamps"))
     p.add_argument("query",nargs="?",default="")
     p.add_argument("--category",choices=studio.CATEGORIES,help="按前缀筛选 signals 或 numeric，查 list categories")
-    for name, help_text in (("node","打印单节点，车速组打印三个节点的数组"),("add","在工作目录添加节点"),
+    for name, help_text in (("node","打印节点，预设与分层模板返回节点数组"),("add","在工作目录添加节点"),
                             ("edit","编辑或替换现有节点"),("skin","给独立 CAR 节点导入整套车模 ZIP"),
                             ("wallpaper","设置背景图片、视频、压暗与联动条件")):
         p=cmds.add_parser(name,help=help_text)
@@ -470,13 +553,15 @@ def main():
     p.add_argument("archive",type=Path)
     p.add_argument("directory",type=Path)
     args=cli.parse_args()
-    if args.command=="list":
+    if args.command=="new-component":
+        components.new(args,encode)
+    elif args.command=="list":
         for line in studio.list_items(args.kind,args.query.strip().casefold(),args.category):
             print(line)
     elif args.command=="node":
         nodes=studio.create(args)
         print(encode(nodes[0] if len(nodes)==1 else nodes).decode("utf-8"),end="")
-    elif args.command in ("add","edit","skin","wallpaper"):
+    elif args.command in ("add","edit","skin","wallpaper","tree","group","fit","save-component","insert","expand","resize"):
         update(args)
     elif args.command=="check":
         _,rows=validate(args.path,draft=args.draft)
@@ -491,5 +576,7 @@ def main():
 if __name__=="__main__":
     try:
         main()
+    except StopIteration:
+        sys.exit("处理失败 · 节点缺少有效绘制组件")
     except (ValueError,KeyError,TypeError,AttributeError,IndexError,OverflowError,RuntimeError,OSError,zipfile.BadZipFile) as exc:
         sys.exit(f"处理失败 · {exc}")

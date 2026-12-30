@@ -1,11 +1,14 @@
 """Export or verify the editor's registry using compiled Debug classes. No device or signing key needed."""
 import argparse
+import copy
+import sys
 import json
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 
+sys.dont_write_bytecode = True
 SKILL = Path(__file__).resolve().parents[1]
 MAIN = r"""
 import java.util.*;
@@ -53,16 +56,35 @@ class ExportThemeCatalog {
             .put("numeric",numbers).put("lamps",lamps).put("components",widgets)
             .put("pages",pages).put("conditions",new JSONArray(labels.keySet()))
             .put("conditionLabels",labels).put("conditionPatterns",patterns);
+        var shapes = new JSONObject();
+        var roles = new JSONObject();
+        for (var role : TemplateColor.values()) {
+            roles.put(role.getKey(), new JSONObject().put("colorDark",role.getDark()).put("colorLight",role.getLight()));
+        }
+        var basic = new JSONObject();
+        org.wulingcluster.hub.ui.StudioStateKt.getTypeLabels().forEach((type,label)->{
+            var widget=org.wulingcluster.hub.ui.StudioStateKt.component(type,1280,480);
+            var node=SceneFormat.INSTANCE.encode(widget).put("id",type.name().toLowerCase(Locale.ROOT));
+            basic.put(type.name(),new JSONObject().put("label",label).put("groupLabel","基础").put("node",node));
+        });
+        org.wulingcluster.hub.ui.ShapeInspectorKt.getShapeChoices().forEach((id,label)->{
+            var widget=org.wulingcluster.hub.ui.ShapeInspectorKt.createShape(id,1280,480);
+            var key=id.replace('.','_');
+            var node=SceneFormat.INSTANCE.encode(widget).put("id",key);
+            shapes.put(key.toUpperCase(Locale.ROOT),new JSONObject().put("label",label).put("groupLabel","图形").put("node",node));
+        });
+        catalog.put("shapes",shapes).put("colorRoles",roles).put("motions",new JSONArray(
+            Arrays.stream(EffectKind.values()).map(Enum::name).toList()));
         var docs = new JSONObject().put("signals",entries).put("numeric",numbers)
             .put("lamps",lamps).put("pages",pages).put("instrumentConditions",InstrumentSignals.INSTANCE.getConditions())
             .put("conditions",labels).put("conditionPatterns",patterns);
-        System.out.print(new JSONObject().put("catalog",catalog).put("docs",docs));
+        System.out.print(new JSONObject().put("catalog",catalog).put("docs",docs).put("basic",basic));
     }
 }
 """
 
 def export(root):
-    classes = [root / m / "build/tmp/kotlin-classes/debug" for m in ("cluster-sdk","core-protocol","core-theme")]
+    classes = [root / m / "build/tmp/kotlin-classes/debug" for m in ("cluster-sdk","core-protocol","core-theme","app")]
     cache = Path(os.environ.get("GRADLE_USER_HOME", Path.home()/".gradle")) / "caches/modules-2/files-2.1"
     for folder in classes:
         if not folder.is_dir():
@@ -92,17 +114,38 @@ def main():
     catalog["official"] = ["NAV_BACKDROP","NAV_LEFT_WING","NAVIGATION","NAV_RIGHT_WING","NAV_BAY","NAV_ODO","NAV_TOP_BAR"]
     if not set(catalog["official"]) <= set(catalog["components"]):
         raise SystemExit("官方导航组件已变化，请复核默认位置")
-    bad = []
-    for path, obj in ((SKILL/"references/catalog.json",catalog), (root.parent/"docs/theme-v2/signals.json",output["docs"])):
+    studio_path = SKILL/"references/studio.json"
+    studio = json.loads(studio_path.read_text(encoding="utf-8"))
+    studio["basic"] = output["basic"]
+    # A state image is a normal editor image with an initially hidden fallback.
+    image = copy.deepcopy(studio["basic"]["IMAGE"])
+    image["label"] = image["node"]["label"] = "多状态图片"
+    image["node"]["id"] = "state_image"
+    image["node"]["components"][0]["effects"] = {"hideDefault": True}
+    studio["states"] = {"STATE_IMAGE":image}
+    studio["aliases"]["STATE_IMAGE"] = "状态图 条件图片"
+    import templates
+    changes = templates.sync(root, check=args.check)
+    bad = [str(path) for path in changes] if args.check else []
+    for path, obj in ((SKILL/"references/catalog.json",catalog), (studio_path,studio),
+                      (root.parent/"docs/theme-v2/signals.json",output["docs"])):
         if args.check:
+            if not path.is_file():
+                bad.append(f"缺少 {path}")
+                continue
             old = json.loads(path.read_text(encoding="utf-8"))
             mismatches = [k for k in sorted(set(old)|set(obj)) if old.get(k)!=obj.get(k)]
             if mismatches:
                 bad.append(f"{path}: {', '.join(mismatches)}")
         else:
-            path.write_bytes((json.dumps(obj,indent=2,sort_keys=True,ensure_ascii=False)+"\n").encode("utf-8"))
+            if not path.is_file() or json.loads(path.read_bytes()) != obj:
+                path.write_bytes((json.dumps(obj,indent=2,sort_keys=True,ensure_ascii=False)+"\n").encode("utf-8"))
     if bad:
         raise SystemExit("字典与编译产物不一致\n"+"\n".join(bad))
-    print("  ".join(f"{k}={len(catalog[k])}" for k in ("signals","numeric","conditions","lamps","components","conditionPatterns")))
+    print("  ".join(f"{k}={len(catalog[k])}" for k in ("signals","numeric","conditions","lamps","components","conditionPatterns","shapes","motions","colorRoles")))
+    menus = [studio["basic"],studio["presets"],studio["states"],catalog["components"],catalog["shapes"],templates.palette()]
+    if len(set().union(*menus)) != sum(map(len, menus)):
+        raise SystemExit("组件 ID 重复")
+    print(f"templates={len(menus[-1])}  entries={sum(map(len, menus))}")
 if __name__ == "__main__":
     main()
