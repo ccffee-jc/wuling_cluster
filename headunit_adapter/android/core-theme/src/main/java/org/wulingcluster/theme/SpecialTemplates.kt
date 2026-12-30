@@ -1,5 +1,7 @@
 package org.wulingcluster.theme
 
+import org.wulingcluster.sdk.L31VisualPrefs
+import org.wulingcluster.sdk.StandardVehicleState
 import org.wulingcluster.theme.ClusterComponent.*
 
 /** 保留原车灯态、日期避让、翻页和告警仲裁。普通内容仍是各自可选取的 V2 节点。 */
@@ -7,6 +9,8 @@ internal object SpecialTemplates : TemplateBuilders() {
     const val TOP_LAMPS = "native.top.lamps"
     const val TOP_CLOCK = "native.top.clock"
     const val TOP_MODE = "native.top.mode"
+    // 旧版拆分的安全顶栏只把时钟独立出来。保留原键，以便加载已编辑的布局。
+    const val SAFETY_LAMPS = "native.safety.lamps"
     const val SAFETY_CLOCK = "native.safety.clock"
     const val BAY_ALERTS = "native.bay.alerts"
     const val BAY_COVER = "native.bay.cover"
@@ -16,17 +20,20 @@ internal object SpecialTemplates : TemplateBuilders() {
     val progressBounds = L31Regions.Bounds(L31Regions.BAY, 1012, 318, 1240, 334)
     val kinds = RoadTemplates.kinds + setOf(NAV_TOP_BAR, SAFETY_BAR, NAV_BAY)
 
+    /** 模板原色跟随顶栏的色板和手动昼夜设置。编辑过的文字仍用作者选定的颜色。 */
+    fun topLabelColor(w: ThemeWidget, state: StandardVehicleState, prefs: L31VisualPrefs): Int? {
+        if (w.visual != TOP_CLOCK && w.visual != TOP_MODE) return null
+        if (w.colorDark != ink.dark || w.colorLight != ink.light) return null
+        val day = if (prefs.followVehicleDayNight) !state.themeDark else prefs.manualDayMode
+        return L31AuroraWingPalette.resolve(prefs.colorTone, day).m5.ink
+    }
+
     fun children(kind: ClusterComponent): List<ThemeWidget> = when (kind) {
-        NAV_TOP_BAR -> listOf(
+        NAV_TOP_BAR, SAFETY_BAR -> listOf(
             text("clock", "车辆时钟", 24, 10, 92, 36, 26, "clock", align = "left")
                 .copy(visual = TOP_CLOCK),
             text("mode", "驾驶模式", 732, 17, 76, 26, 17, "drive_mode").copy(visual = TOP_MODE),
             guarded(kind, TOP_LAMPS, "挡位、日期避让与安全灯带"),
-        )
-        SAFETY_BAR -> listOf(
-            guarded(kind, "native.safety.lamps", "安全底色、挡位与指示灯"),
-            text("clock", "车辆时钟", 16, 6, 98, 40, 28, "clock",
-                color = Colors("#FFFFFF", "#FFFFFF"), bold = true).copy(visual = SAFETY_CLOCK),
         )
         NAV_BAY -> bay()
         else -> RoadTemplates.children(kind)

@@ -4,8 +4,7 @@ package org.wulingcluster.protocol
  * 多仪表固件车型档案（一个车机 App 适配多个仪表固件）。
  *
  * 所有已支持固件都走 XG10 v1 双端口统一通道（10010 控制+视频 / 10011 车身遥测），
- * 1280×480 和 45 项灯位表沿用同一协议定义。原车实际轮转的分页可能少于主题支持的页码。差异包括车型标识、
- * 软件号特征与能力位提示，便于自动识别和人工指定。新增车型只需在这里登记一条。
+ * 显示分辨率 1280×480。车辆数据布局、灯位和实际页数可能不同，EQ100 需独立解码。
  */
 enum class InstrumentTarget(
     val id: String,
@@ -35,6 +34,13 @@ enum class InstrumentTarget(
         capsHint = "0xFF（实车底包 410S00600HA0140002）",
         notes = "宝骏云海 F410S（HV10410S）：10010+10011 双端口，实车确认 5 页循环",
     ),
+    EQ100(
+        id = "EQ100",
+        displayName = "宝骏云朵 EQ100",
+        swTokens = listOf("EQ100", "Q10000600HA0140006"),
+        capsHint = "XG10 双端口，车况 112 + 20 有效字节",
+        notes = "云朵 v1.11 按仪表件号识别。无明确车型标识时，请核对仪表后手动选择。",
+    ),
     ICV224_XG10(
         id = "ICV224_XG10",
         displayName = "五菱 ic_V2.24 XG10 候选",
@@ -59,6 +65,7 @@ object TargetRegistry {
     internal val pageCycle = listOf(0, 1, 2, 4, 5)
     internal val f510cEvPages = listOf(0, 1, 2)
 
+    // 主题可编辑的页码与实际原车轮转页数独立。云朵的按键方向由 Eq100Decoder 判断。
     @Suppress("UNUSED_PARAMETER")
     fun pages(target: InstrumentTarget?): List<Int> = pageCycle.toList()
 
@@ -85,37 +92,57 @@ object TargetRegistry {
         val conflict: Boolean = false,
     )
 
-    /** 仅按 pkt11 软件号识别；多个 token 时按枚举顺序（F510S→F510C→F410S→ICV224）。 */
+    // 只接受系统中独立的车型代号或完整零件号。通用芯片平台、纯电标志和补零区都不作为依据。
+    private val eq100Marker = Regex("""(?<![A-Z0-9])(?:EQ100|Q10000600HA0140006)(?![A-Z0-9])""")
+
+    fun headUnitHint(vararg fields: String?): InstrumentTarget? {
+        val values = fields.mapNotNull { it?.uppercase() }
+        return InstrumentTarget.EQ100.takeIf {
+            values.any(eq100Marker::containsMatchIn) &&
+                values.none { v -> entries.any { t -> t != InstrumentTarget.EQ100 && t.swTokens.any(v::contains) } }
+        }
+    }
+
+    /** 仪表软件号优先于车机平台提示。 */
     fun detectBySw(swVersion: String): InstrumentTarget? {
         val sw = swVersion.trim().uppercase()
         if (sw.isEmpty()) return null
-        return entries.firstOrNull { t -> t.swTokens.any { sw.contains(it.uppercase()) } }
+        return entries.firstOrNull { t ->
+            if (t == InstrumentTarget.EQ100) eq100Marker.containsMatchIn(sw)
+            else t.swTokens.any { sw.contains(it.uppercase()) }
+        }
     }
 
     /**
      * 自动/手动解析。手动选择时：软件号无信息则采用所选档案；软件号明确指向另一档案时
      * 以仪表实际软件号为准并标记 conflict（避免把 F510S 硬标成 F510C）。
      */
-    fun resolve(swVersion: String, selectedId: String): Resolution {
+    fun resolve(
+        swVersion: String, selectedId: String, headUnitModelHint: InstrumentTarget? = null,
+    ): Resolution {
         val observed = detectBySw(swVersion)
         val forced = byId(selectedId)
+        val source = if (swVersion == Eq100Decoder.PART_NUMBER) "仪表件号" else "软件号"
         if (forced != null) {
             if (observed != null && observed != forced) {
                 return Resolution(
                     target = observed,
-                    displayName = "${observed.displayName}（软件号与所选 ${forced.id} 不符）",
-                    detectedBy = "pkt11软件号优先（手动选了 ${forced.id}）",
+                    displayName = "${observed.displayName}（${source}与所选 ${forced.id} 不符）",
+                    detectedBy = "pkt11${source}优先（手动选了 ${forced.id}）",
                     conflict = true,
                 )
             }
             return Resolution(
                 target = forced,
                 displayName = forced.displayName,
-                detectedBy = if (observed == forced) "pkt11软件号+手动档案 ${forced.id}" else "用户手动档案 ${forced.id}",
+                detectedBy = if (observed == forced) "pkt11${source}+手动档案 ${forced.id}" else "用户手动档案 ${forced.id}",
             )
         }
         if (observed != null) {
-            return Resolution(observed, observed.displayName, "pkt11软件号自动识别")
+            return Resolution(observed, observed.displayName, "pkt11${source}自动识别")
+        }
+        if (selectedId == AUTO && swVersion.isBlank() && headUnitModelHint == InstrumentTarget.EQ100) {
+            return Resolution(headUnitModelHint, headUnitModelHint.displayName, "车机型号标识 EQ100")
         }
         val suffix = if (swVersion.isBlank()) "" else "（${swVersion.take(18)}）"
         return Resolution(

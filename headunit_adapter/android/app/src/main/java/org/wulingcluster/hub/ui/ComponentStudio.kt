@@ -158,7 +158,7 @@ internal fun ComponentDialogs(s: StudioState) {
                     }
                     n.gaugeConversionNote()?.let { Text(it, color = BizColors.TextSecondary) }
                     if (car) {
-                        Text("逐层复制原始门灯素材和阴影，固定为所选车身。云海内置矢量车模可保留原生节点。")
+                        Text("逐层复制原始门灯素材和阴影，固定为所选车身。云海和云朵可保留内置车模，或先在自定义车模中套用内置素材再转换。")
                         Bar {
                             for (id in listOf("F510S", "F510C"))
                                 Action(id, selected = model == id) { model = id }

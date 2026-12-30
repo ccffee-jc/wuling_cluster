@@ -29,6 +29,7 @@ import org.wulingcluster.sdk.L31MusicDataSource
 import org.wulingcluster.sdk.L31MusicRenderState
 import org.wulingcluster.theme.L31AuroraWingLogic
 import org.wulingcluster.theme.L31Regions
+import org.wulingcluster.sdk.L31ColorTone
 import org.wulingcluster.sdk.L31VisualPrefs
 import org.wulingcluster.sdk.NavChannelSource
 import org.wulingcluster.sdk.NavSafetyAlertData
@@ -304,7 +305,8 @@ class ClusterCompositorEngine(
         fixedDateText: String? = null,
     ): Boolean {
         if (width <= 0 || height <= 0) return false
-        val activeTheme = theme ?: return false
+        val barEnabled = showSafetyOverlay
+        val activeTheme = themePages?.renderLayout(barEnabled) ?: return false
         val prefs = l31VisualPrefsRef.get()
         val caps = resolveThemeCapabilities(activeTheme.manifest.id)
         val navRoadAdvance = !frozenRoad
@@ -354,8 +356,11 @@ class ClusterCompositorEngine(
                     navRoadResetToken = roadResetToken,
                     fixedDateText = fixedDateText,
                 )
-                if (activeTheme.widgets.none { it.component == ClusterComponent.NAV_TOP_BAR &&
-                        activeTheme.scene.shown(it, vehicleStateOverride) }) renderer.renderSafetyOverlay(
+                val builtInBar = caps.usesL31SafetyTopBar || renderer.isFullscreenPreviewTheme(activeTheme)
+                val widgetBar = !builtInBar && activeTheme.scene.ordered.any {
+                    it.component?.isSafetyTopBar == true && activeTheme.scene.shown(it, vehicleStateOverride)
+                }
+                if (builtInBar || (barEnabled && !widgetBar)) renderer.renderSafetyOverlay(
                     canvas = target,
                     state = vehicleStateOverride,
                     elapsedMs = frameTimeMs,
@@ -364,7 +369,7 @@ class ClusterCompositorEngine(
                 )
                 if (showAllIconsPreview) {
                     renderer.drawLocalLampPreview(
-                        target, vehicleStateOverride, frameTimeMs, useThemeLayout = caps.usesL31SafetyTopBar,
+                        target, vehicleStateOverride, frameTimeMs, useThemeLayout = builtInBar || widgetBar || barEnabled,
                     )
                 }
             }
@@ -502,6 +507,11 @@ class ClusterCompositorEngine(
 
     internal data class SafetyTopBarKey(
         val showAllIconsPreview: Boolean,
+        val driveLabel: String,
+        val dateText: String,
+        val day: Boolean,
+        val colorTone: L31ColorTone,
+        val lampsOnly: Boolean,
         val gear: String,
         val gearValid: Boolean,
         val clockText: String,
@@ -903,6 +913,7 @@ class ClusterCompositorEngine(
             val l31Prefs = l31VisualPrefsRef.get()
             val assetsInvalidated = syncRendererConfig(l31Prefs)
             val procedural = full != null && isProceduralTheme(full, caps)
+            val layout = if (full != null && !procedural) pages.renderLayout(barEnabled) else null
             // 同一帧的布局、变化检测和绘制都使用逻辑页。会话及发送端仍使用原始 sample。
             val rawState = sample?.state ?: placeholder
             val state = if (full != null && sending) pages.project(rawState) else rawState
@@ -922,7 +933,7 @@ class ClusterCompositorEngine(
                     lastMode != currentMode ||
                     generation != sample?.generation ||
                     lastTheme !== active ||
-                    (full != null && !procedural && live?.theme !== full)
+                    (layout != null && live?.theme !== layout)
 
             val admission = if (full != null && sending)
                 CriticalFrames.admission(now, nextFrame, earliestFrame, lastEvaluated, sample, caps, full)
@@ -943,10 +954,10 @@ class ClusterCompositorEngine(
 
             val criticalEdge = sample?.criticalKey != lastEvaluated?.criticalKey
             lastEvaluated = sample
-            if (full != null && !procedural) {
-                if (live?.theme !== full) {
+            if (layout != null) {
+                if (live?.theme !== layout) {
                     renderer.clearCache()
-                    live = LiveScene(full)
+                    live = LiveScene(layout)
                 }
             } else if (live != null) {
                 wallpaper.close()
@@ -1214,6 +1225,7 @@ class ClusterCompositorEngine(
                 if (navRoadTickDue) nextNavRoadTickMs =
                     advanceNavRoadTickDeadline(nextNavRoadTickMs, now, navRoadIntervalMs)
                 if (navDeadlineDue) lastTriggeredNavDeadlineMs = navDeadlineMs
+                val fullscreenVideo = scene != null && videoManager.hasFullscreenLayer()
                 val changed = scene?.update(
                     state, now, reset, frameNavSnapshot, music,
                     advanceRoad = navRoadTickDue && !reset, navDue = navDeadlineDue,
@@ -1222,6 +1234,7 @@ class ClusterCompositorEngine(
                         l31TickIntervalMs(load.musicMs, interval, true) else load.musicMs,
                     allowSimSpeed = allowSimSpeed, allowOfflineFallback = allowOfflineFallback,
                     advanceMotion = now >= nextMotion,
+                    overlayNeedsDate = barEnabled && !fullscreenVideo,
                 ) == true
                 val wallpaperLimit = if (trim) 0 else load.wallpaperFps(
                     now, if (sending) pacing.fps(targetFps) else 10,
@@ -1245,21 +1258,25 @@ class ClusterCompositorEngine(
                     loggedWallpaperTier = load.tier
                     nextWallpaperLog = now + 1_000L
                 }
-                val safetyEnabled = scene != null && barEnabled && !scene.officialTopVisible
                 val safetyTopBarKey =
-                    if (safetyEnabled) {
+                    if (scene != null && barEnabled && !scene.officialTopVisible) {
                         buildSafetyTopBarKey(
                             state = state,
                             showAllIcons = false,
                             iconProviderHash = System.identityHashCode(iconProviderRef),
+                            prefs = l31Prefs,
+                            dateText = if (fullscreenVideo) "" else scene.dateText,
+                            lampsOnly = fullscreenVideo,
                         )
                     } else {
                         null
                     }
-                val safetyTopBarChanged = safetyEnabled && safetyTopBarKey != lastSafetyTopBarKey
+                val safetyEnabled = safetyTopBarKey != null
+                // 主题自己的顶栏刚变为可见时，也要擦掉上帧叠加层的全部像素。
+                val safetyTopBarChanged = safetyTopBarKey != lastSafetyTopBarKey
                 // A date or playback poll may wake this scene without changing any pixels.
                 val barBlinkDue = lastBlinkDeadlineMs?.let { now >= it } == true
-                val safetyTopBarDirty = safetyEnabled && (safetyTopBarChanged || barBlinkDue)
+                val safetyTopBarDirty = safetyTopBarChanged || (safetyEnabled && barBlinkDue)
                 val needDraw =
                     wallpaperChanged || changed ||
                         reset ||
@@ -1298,7 +1315,7 @@ class ClusterCompositorEngine(
                             !damage.full &&
                             damage.intersects(0, 0, width, SAFETY_OVERLAY_DIRTY_HEIGHT)
                     val effectiveSafetyTopBarDirty =
-                        safetyEnabled && (safetyTopBarDirty || topBarOverlapped || forceFull)
+                        safetyTopBarDirty || topBarOverlapped || (safetyEnabled && forceFull)
                     if (effectiveSafetyTopBarDirty && !damage.full) {
                         damage.add(0, 0, width, SAFETY_OVERLAY_DIRTY_HEIGHT)
                     }
@@ -1349,7 +1366,7 @@ class ClusterCompositorEngine(
                                             renderer.composeLive(
                                                 buffer.canvas, scene, state, damage, safety,
                                                 scratchOnly = scratch,
-                                                lampOnlySafety = videoManager.hasFullscreenLayer(),
+                                                lampOnlySafety = fullscreenVideo,
                                             ) { target ->
                                                 videoManager.compositeOnto(target, snapshot, damage, end = end)
                                             }
@@ -1357,9 +1374,11 @@ class ClusterCompositorEngine(
                                         overlay = {
                                             if (redrawSafetyTopBar) {
                                                 renderTopBar {
-                                                    F510sSafetyOverlayRenderer.drawSafetyOverlay(
-                                                        buffer.canvas, state, iconProviderRef, now,
+                                                    renderer.renderSafetyOverlay(
+                                                        buffer.canvas, state, now,
                                                         showAllIconsPreview = false,
+                                                        fixedDateText = scene.dateText,
+                                                        lampsOnly = fullscreenVideo,
                                                     )
                                                 }
                                                 lastBlinkDeadlineMs =
@@ -1515,6 +1534,7 @@ class ClusterCompositorEngine(
                 state = state,
                 iconProviderHash = System.identityHashCode(lastBoundIconProvider),
                 nowMs = now,
+                hasDeclarativeBar = lastSafetyTopBarKey != null || live?.officialTopVisible == true,
             )
             if (lastLampPreview != lampPreview) {
                 if (lastLampPreview == null || lampPreview == null) nextPreview = 0L
@@ -1931,14 +1951,17 @@ class ClusterCompositorEngine(
             state: StandardVehicleState,
             iconProviderHash: Int,
             nowMs: Long,
+            hasDeclarativeBar: Boolean = false,
         ): LocalLampPreviewKey? {
             if (!enabled) return null
-            val useThemeLayout = mode == ClusterOutputMode.FULL_THEME && caps.usesL31SafetyTopBar
+            val useThemeLayout = mode == ClusterOutputMode.FULL_THEME &&
+                (caps.usesL31SafetyTopBar || hasDeclarativeBar)
             return LocalLampPreviewKey(
                 topBar = buildSafetyTopBarKey(state, showAllIcons = true, iconProviderHash = iconProviderHash),
                 useThemeLayout = useThemeLayout,
                 // An invalid working state and a switched-off cruise icon are both blank on the real frame.
-                showCruiseExample = useThemeLayout && caps.usesNavProtocol && NavDriverAssist.canShowLocalExample(state),
+                showCruiseExample = useThemeLayout && caps.usesL31SafetyTopBar && caps.usesNavProtocol &&
+                    NavDriverAssist.canShowLocalExample(state),
                 nextBlinkMs = F510sSafetyOverlayRenderer.nextBlinkDeadlineMs(state, nowMs),
             )
         }
@@ -1948,9 +1971,17 @@ class ClusterCompositorEngine(
             state: StandardVehicleState,
             showAllIcons: Boolean,
             iconProviderHash: Int = 0,
+            prefs: L31VisualPrefs = L31VisualPrefs(),
+            dateText: String = "",
+            lampsOnly: Boolean = false,
         ): SafetyTopBarKey =
             SafetyTopBarKey(
                 showAllIconsPreview = showAllIcons,
+                driveLabel = L31AuroraWingLogic.driveLabel(state),
+                dateText = dateText,
+                day = if (prefs.followVehicleDayNight) !state.themeDark else prefs.manualDayMode,
+                colorTone = prefs.colorTone,
+                lampsOnly = lampsOnly,
                 gear = state.gear,
                 gearValid = state.gearValid,
                 clockText = state.clockText,
@@ -2019,13 +2050,13 @@ class ClusterCompositorEngine(
         private fun computeTrafficLightItemsHash(light: NavTrafficLightData?, nowMs: Long): Int {
             if (light == null || light.isExpiredAt(nowMs)) return 0
             val items = light.items
-            if (items.isEmpty()) return 0
+            if (items.isEmpty()) return if (light.isUntimedGreenActive(nowMs)) 31 + light.dir else 0
             var hash = 0
             var activeCount = 0
             for (i in 0 until items.size) {
                 val item = items[i]
                 val rem = light.itemRemainingSec(item, nowMs)
-                if (item.status == 3 || rem > 0) {
+                if (item.status == 3 || rem > 0 || light.isUntimedGreenActive(nowMs, item)) {
                     if (activeCount == 0) hash = 17
                     hash = 31 * hash + item.dir
                     hash = 31 * hash + item.status

@@ -102,13 +102,16 @@ private fun StoreCatalog(
     }
     val selection by Hub.targetSelection.collectWhileStarted()
     val device = remember(link, selection) { repo.model }
+    val sourceModels = remember(info.models) { storeModels.filterKeys { it in info.models } }
     val filterModel = if (search.compatible && device in storeModels) device else search.model
+    val unsupported = filterModel.isNotBlank() && filterModel !in sourceModels
 
     LaunchedEffect(section, search) { grid.scrollToItem(0) }
-    LaunchedEffect(section, search, retry, filterModel) {
+    LaunchedEffect(section, search, retry, filterModel, unsupported) {
         if (section == Section.UPLOADS) return@LaunchedEffect
         page = null
         error = ""
+        if (unsupported) return@LaunchedEffect
         val query = search
         try {
             val result = repo.themes(
@@ -150,9 +153,16 @@ private fun StoreCatalog(
         if (section == Section.UPLOADS) {
             StoreUploads(repo, info, retry, openLocal, publish) { active = it }
         } else {
-            StoreFilters(search, device, info.categories) { search = it.copy(page = 1) }
+            StoreFilters(search, device, info.categories, sourceModels) { search = it.copy(page = 1) }
             val result = page
             when {
+                unsupported -> StorePlaceholder(
+                    "当前仪表源未声明支持${storeModels[filterModel] ?: filterModel}",
+                    "可清除筛选浏览其他车型的主题，或切换到支持当前车型的仪表源。",
+                ) {
+                    Action("清除筛选", primary = true) { search = Search() }
+                    Action("仪表源设置", click = openSettings)
+                }
                 error.isNotBlank() -> StorePlaceholder("主题列表加载失败", error) {
                     Action("仪表源设置", click = openSettings)
                     Action("重试", primary = true) { retry++ }
@@ -261,10 +271,13 @@ private fun StoreToolbar(
 }
 
 @Composable
-private fun StoreFilters(search: Search, device: String, categories: List<String>, set: (Search) -> Unit) {
+private fun StoreFilters(
+    search: Search, device: String, categories: List<String>, sourceModels: Map<String, String>,
+    set: (Search) -> Unit,
+) {
     var choices by remember { mutableStateOf("") }
-    val models = listOf("") + storeModels.keys
-    val labels = listOf("全部车型") + storeModels.values
+    val models = listOf("") + sourceModels.keys
+    val labels = listOf("全部车型") + sourceModels.values
     val deviceSelected = search.compatible && device in storeModels
     val model = if (deviceSelected) device else search.model
     val categoryTitle = search.category.ifBlank { "全部分类" }

@@ -87,10 +87,10 @@ object InstrumentSignals {
             }
         },
         Field<StandardVehicleState>("auto_high_beam", "自动远光") {
-            if (autoHighBeamMode == 2 && hasLamp("high_beam")) "蓝灯" else "模式码 $autoHighBeamMode"
+            if (modelId == "EQ100") null else if (autoHighBeamMode == 2 && hasLamp("high_beam")) "蓝灯" else "模式码 $autoHighBeamMode"
         },
         Field<StandardVehicleState>("hdc", "陡坡缓降") {
-            if (modelId == "F510C") "原值 ${(lampWord2 ushr 22) and 3}"
+            if (modelId == "EQ100") null else if (modelId == "F510C") "原值 ${(lampWord2 ushr 22) and 3}"
             else hdcState.code("未亮", "绿灯", "绿闪 1 Hz", "红灯")
         },
         Field<StandardVehicleState>("fuel_indicator", "燃油图标") {
@@ -140,8 +140,14 @@ object InstrumentSignals {
 
     val bodyBits = body.map { it.mask.countTrailingZeroBits() to it.title }
 
-    private fun StandardVehicleState.bodyActive(mask: Int): Boolean? =
-        validBodyWord()?.let { it and mask != 0 }
+    internal val ambient = Body("ambient", "贯穿灯（云朵）", NavCarSignals.AMBIENT)
+    private val eq100Bits = bodyBits + (ambient.mask.countTrailingZeroBits() to ambient.title)
+    fun bodyBitsFor(model: String) = if (model == "EQ100") eq100Bits else bodyBits
+
+    private fun StandardVehicleState.bodyActive(mask: Int): Boolean? {
+        if (mask == ambient.mask && modelId != "EQ100") return null
+        return validBodyWord()?.let { it and mask != 0 }
+    }
 
     private val wheels = listOf("左前", "右前", "左后", "右后")
 
@@ -170,7 +176,12 @@ object InstrumentSignals {
         Measure("theme_dark", "仪表夜间主题") { themeDark.flag() },
         Measure("page_status_number", "翻页字页号") { pageStatusNumber },
         Measure("rolling_switch", "翻页提示位") { rollingSwitch?.flag() },
-        Measure("avg_fuel_raw", "平均油耗原值（单位待确认）") { avgFuelRaw },
+        Measure("energy_flow_code", "能量流工况（EngyFlw 0–13）") { energyFlowCode },
+        Measure("energy_flow_engine_active", "能量流发动机工作指示（1 工作，0 停止）") { energyFlowEngineActive?.flag() },
+        Measure("instant_fuel_l_per_100km", "瞬时油耗（L/100 km，需独立数据源）") { instantFuelLPer100Km },
+        Measure("last_50km_fuel_l_per_100km", "近 50 km 平均油耗（L/100 km）") { last50KmFuelLPer100Km },
+        Measure("cumulative_fuel_l_per_100km", "累计平均油耗（L/100 km）") { cumulativeFuelLPer100Km },
+        Measure("avg_fuel_raw", "平均油耗原值（近 50 km）") { avgFuelRaw },
         Measure("avg_electric_raw", "平均电耗原值（单位待确认）") { avgElectricRaw },
         Measure("instrument_month", "仪表月份") { instrumentMonth },
         Measure("instrument_day", "仪表日") { instrumentDay },
@@ -179,17 +190,17 @@ object InstrumentSignals {
         Measure("mcu_version_minor", "MCU 次版本原值") { mcuVersionMinor },
         Measure("gear_valid", "挡位有效") { gearValid.flag() },
         Measure("powertrain_code", "动力类型原码") { powertrainCode },
-        Measure("hybrid_mode_code", "混动图标原码") { ((lampWord2 ushr 17) and 7L).toInt() },
-        Measure("fuel_indicator_code", "燃油图标原码") { ((lampWord2 ushr 20) and 3L).toInt() },
-        Measure("auto_high_beam_code", "自动远光模式码") { autoHighBeamMode },
-        Measure("hdc_code", "陡坡缓降原始位") { ((lampWord2 ushr 22) and 3L).toInt() },
+        Measure("hybrid_mode_code", "混动图标原码") { if (modelId == "EQ100") null else ((lampWord2 ushr 17) and 7L).toInt() },
+        Measure("fuel_indicator_code", "燃油图标原码") { if (modelId == "EQ100") null else ((lampWord2 ushr 20) and 3L).toInt() },
+        Measure("auto_high_beam_code", "自动远光模式码") { if (modelId == "EQ100") null else autoHighBeamMode },
+        Measure("hdc_code", "陡坡缓降原始位") { if (modelId == "EQ100") null else ((lampWord2 ushr 22) and 3L).toInt() },
         Measure("brake_red_active", "制动系统红灯") { brakeRedActive.flag() },
         Measure("brake_yellow_active", "制动系统黄灯") { brakeYellowActive.flag() },
         Measure("unknown_lamp_state", "未定义灯态") { unknownLampState.flag() },
         Measure("fault_popup_id", "车辆提示编号") { faultPopupId },
         Measure("adas_popup_id", "驾驶辅助提示编号") { adasPopupId },
-        Measure("car_body_word", "车模门灯原始字") { carBodyWord },
-        Measure("lamp_words_active", "任一原始灯位置位") { (lampWord1 != 0L || lampWord2 != 0L).flag() },
+        Measure("car_body_word", "车模门灯标准字") { carBodyWord },
+        Measure("lamp_words_active", "任一标准灯位置位") { (lampWord1 != 0L || lampWord2 != 0L).flag() },
         Measure("active_lamp_count", "亮起的指示灯数量") { activeLamps.size },
         Measure("rear_sound_requested", "后方音效请求位") { rearSoundRequested?.flag() },
         Measure("front_collision_code", "前碰撞预警码") { assist?.frontCollision },
@@ -245,19 +256,22 @@ object InstrumentSignals {
         add(Field<StandardVehicleState>("instrument_clock", "仪表时分秒") { instrumentSecond?.let { "$clockText:${it.twoDigits()}" } })
         add(Field<StandardVehicleState>("mcu_version", "MCU 版本（主.次）") { if (mcuVersionMajor != null && mcuVersionMinor != null) "$mcuVersionMajor.$mcuVersionMinor" else null })
         add(Field<StandardVehicleState>("active_lamps", "已亮指示灯标识列表") { activeLamps.joinToString(",") })
-        add(Field<StandardVehicleState>("lamp_words", "原始灯字 W1/W2") { RuntimeSignals.lampWords(this) })
-        add(Field<StandardVehicleState>("lamp_word_1", "原始灯字 W1") { lampWord1.hexWord() })
-        add(Field<StandardVehicleState>("lamp_word_2", "原始灯字 W2") { lampWord2.hexWord() })
+        add(Field<StandardVehicleState>("lamp_words", "标准灯字 W1/W2") { RuntimeSignals.lampWords(this) })
+        add(Field<StandardVehicleState>("lamp_word_1", "标准灯字 W1") { lampWord1.hexWord() })
+        add(Field<StandardVehicleState>("lamp_word_2", "标准灯字 W2") { lampWord2.hexWord() })
         add(Field<StandardVehicleState>("sound_word", "声音请求低字") { soundWord?.hexWord() })
         add(Field<StandardVehicleState>("sound_word_high", "声音请求高字") { soundWordHigh?.hexWord() })
         add(Field<StandardVehicleState>("page_status_word", "翻页状态原始字") { pageStatusWord?.hexWord() })
-        add(Field<StandardVehicleState>("adas_word_60", "驾驶辅助原始字 0x60") { assist?.word60?.hexWord() })
-        add(Field<StandardVehicleState>("adas_word_64", "驾驶辅助原始字 0x64") { assist?.word64?.hexWord() })
+        add(Field<StandardVehicleState>("adas_word_60", "驾驶辅助标准字 0x60") { assist?.word60?.hexWord() })
+        add(Field<StandardVehicleState>("adas_word_64", "驾驶辅助标准字 0x64") { assist?.word64?.hexWord() })
         add(Field<StandardVehicleState>("drive_mode_raw", "驾驶模式原字符") { driveMode })
         add(Field<StandardVehicleState>("model_id", "车型标识") { modelId.ifBlank { UNAVAILABLE } })
         add(Field<StandardVehicleState>("sw_version", "仪表软件版本") { swVersion.ifBlank { UNAVAILABLE } })
         add(Field<StandardVehicleState>("powertrain", "动力类型") { powertrain.ifBlank { UNAVAILABLE } })
         add(Field<StandardVehicleState>("drive_mode", "驾驶模式名称") { driveModeDisplay.label })
+        add(Field<StandardVehicleState>("energy_flow_engine", "能量流发动机状态") {
+            energyFlowEngineActive?.let { if (it) "工作中" else "已停止" }
+        })
         add(Field<StandardVehicleState>("power_state", "行驶就绪状态") { driveStatusText() })
         add(Field<StandardVehicleState>("hv_ready", "READY 就绪") { if (hasLamp("hv_ready")) "已点亮" else "未亮" })
         add(Field<StandardVehicleState>("fault_popup", "车辆提示文字") { message(faultPopupId, faultPopupText) })
@@ -315,13 +329,16 @@ object InstrumentSignals {
             rule("state:$key", label) { assist?.let(matches) == true }
         }
 
-        for (model in listOf("F510C", "F510S", "F410S")) rule("model:$model", "车型 · $model") { modelId == model }
+        for (model in listOf("F510C", "F510S", "F410S", "EQ100")) rule("model:$model", "车型 · $model") { modelId == model }
         val modes = mapOf(
             "N" to DriveModeDisplay.STANDARD, "E" to DriveModeDisplay.ECO, "e" to DriveModeDisplay.ECO_PLUS,
             "S" to DriveModeDisplay.SPORT, "P" to DriveModeDisplay.PERSONAL,
         )
         for ((key, mode) in modes) rule("drive:$key", "驾驶模式 · ${mode.label}") { driveModeDisplay == mode }
 
+        rule("state:eq100_ambient", "云朵 · 贯穿灯亮") {
+            bodyActive(ambient.mask) == true && bodyActive(NavCarSignals.TAIL) == false
+        }
         rule("state:vehicle_fresh", "已收到实时车况") { vehicleFresh == true }
         rule("state:ready", "READY 就绪灯亮") { hasLamp("hv_ready") }
         rule("state:fault_active", "有已识别故障告警灯") { RuntimeSignals.faultActive(this) > 0f }
@@ -329,6 +346,8 @@ object InstrumentSignals {
         rule("state:hv", "HV 高压指示亮") { hasLamp("hv") }
         rule("state:hv_only", "HV 上电且未就绪") { hasLamp("hv") && !hasLamp("hv_ready") }
         rule("state:hybrid_ev", "混动指示 · EV") { hybridMode == 1 || hybridMode == 3 }
+        rule("state:flow_engine_on", "能量流 · 发动机工作") { energyFlowEngineActive == true }
+        rule("state:flow_engine_off", "能量流 · 发动机停止") { energyFlowEngineActive == false }
         rule("state:hybrid_hev", "混动指示 · HEV") { hybridMode == 2 }
         rule("state:hybrid_ev_blue", "混动指示 · 蓝色 EV") { hybridMode == 3 }
         rule("state:fuel_amber", "燃油图标 · 黄色") { fuelIndicator == 2 }
@@ -398,6 +417,8 @@ object InstrumentSignals {
         a.vehicleFresh != b.vehicleFresh || a.screenWidth != b.screenWidth || a.screenHeight != b.screenHeight ||
             a.allowDisp != b.allowDisp || a.dispMode != b.dispMode || a.animDone != b.animDone ||
             a.avgFuelRaw != b.avgFuelRaw || a.avgElectricRaw != b.avgElectricRaw ||
+            a.hasHybridData != b.hasHybridData || a.energyFlowCode != b.energyFlowCode || a.cumulativeAvgFuelRaw != b.cumulativeAvgFuelRaw ||
+            a.instantFuelLPer100Km != b.instantFuelLPer100Km ||
             a.pageStatusWord != b.pageStatusWord || a.soundWordHigh != b.soundWordHigh ||
             a.instrumentMonth != b.instrumentMonth || a.instrumentDay != b.instrumentDay ||
             a.instrumentSecond != b.instrumentSecond || a.clockText != b.clockText ||

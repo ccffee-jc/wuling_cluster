@@ -44,10 +44,11 @@ class F510sAdapter(
     private val port10011: Int = 10011,
     private val listener: VehicleAdapterListener,
     private val elapsedMs: () -> Long = { System.nanoTime() / 1_000_000L },
-    /** 多固件车型档案：TargetRegistry.AUTO 或具体 InstrumentTarget.id（F510S/F510C/ICV224_XG10）。 */
+    /** 多固件车型档案：TargetRegistry.AUTO 或具体 InstrumentTarget.id。 */
     private val targetSelection: () -> String = { TargetRegistry.AUTO },
     pageCycleStore: PageCycleStore? = null,
     oemHoldStore: OemHoldStore? = null,
+    private val headUnitModelHint: InstrumentTarget? = null,
 ) : VehicleAdapter {
 
     private val running = AtomicBoolean(false)
@@ -348,7 +349,7 @@ class F510sAdapter(
     override fun supportsFrameConfirmation(sample: VehicleSample): Boolean =
         sample.state.modelId == "F510C" ||
             sample.state.modelId == "F510S" ||
-            sample.state.modelId == "F410S"
+            sample.state.modelId == "F410S" || sample.state.modelId == "EQ100"
 
     override fun sendConfirmedFrame(
         session: Int, sample: VehicleSample, jpegBytes: ByteArray, length: Int,
@@ -689,8 +690,10 @@ class F510sAdapter(
                                     TargetRegistry.detectBySw(o.optString("swVersion", ""))?.id
                                         ?: return@runCatching
                                 }
-                                val declaredName = o.optString("displayName", "五菱液晶仪表")
                                 val known = TargetRegistry.byId(declaredId)
+                                val declaredName = o.optString("displayName", "").ifBlank {
+                                    known?.displayName ?: "五菱液晶仪表"
+                                }
                                 val dev =
                                     linkRef
                                         .get()
@@ -905,10 +908,10 @@ class F510sAdapter(
         val sample = currentSample() ?: return
         if (sample.state.allowDisp || sample.state.dispMode != 0) return
         returnGesture.resetSequence()
-        observeThreePageGesture(sample)
+        observeShortPageGesture(sample)
     }
 
-    private fun observeThreePageGesture(sample: VehicleSample) {
+    private fun observeShortPageGesture(sample: VehicleSample) {
         val link = linkRef.get()
         val session = activeSession?.takeIf {
             window?.mode == ClusterOutputMode.FULL_THEME && !gateSplashInFlight &&
@@ -959,7 +962,7 @@ class F510sAdapter(
                                 vehiclePages.observe(decoded.curPage, decoded.uptimeMs)
                             }
                             oemPause.observe(sample, received)
-                            observeThreePageGesture(sample)
+                            observeShortPageGesture(sample)
                         }
                         decoded
                     }
@@ -1003,7 +1006,7 @@ class F510sAdapter(
                 previous != null &&
                 previousSelection == selection &&
                 old.modelId == curLink.deviceInfo.modelId &&
-                old.curPage == curPage &&
+                (old.modelId == "EQ100" || old.curPage == curPage) &&
                 old.allowDisp == allowDisp &&
                 old.dispMode == dispMode &&
                 (16 until payload.size).all { payload[it] == previous[it] }
@@ -1020,6 +1023,60 @@ class F510sAdapter(
         val p10 = ByteBuffer.wrap(payload, 16, pkt10Len).slice().order(ByteOrder.LITTLE_ENDIAN)
         val p11 =
             ByteBuffer.wrap(payload, 16 + pkt10Len, pkt11Len).slice().order(ByteOrder.LITTLE_ENDIAN)
+
+        val swOffset = 16 + pkt10Len + 0x18
+        var swLength = 0
+        while (swLength < 19 && payload[swOffset + swLength] != 0.toByte()) swLength++
+        val swVersion = if (swLength == 0 && Eq100Decoder.hasPartNumber(p11)) Eq100Decoder.PART_NUMBER
+            else String(payload, swOffset, swLength, Charsets.US_ASCII)
+
+        // 多固件车型识别（一个 App 适配多个 XG10 仪表固件）：
+        // 若未收到 0x03 扩展包，按 pkt11 软件号特征 + 手动档案（TargetRegistry）解析。
+        if (curLink.deviceInfo.detectedBy != DEVICE_INFO_SOURCE) {
+            val resolved = TargetRegistry.resolve(swVersion, selection, headUnitModelHint)
+            val resolvedModel = resolved.target?.id ?: "XG10"
+            if (
+                curLink.deviceInfo.swVersion != swVersion ||
+                    curLink.deviceInfo.modelId != resolvedModel ||
+                    curLink.deviceInfo.displayName != resolved.displayName ||
+                    curLink.deviceInfo.detectedBy != resolved.detectedBy
+            ) {
+                val dev =
+                    curLink.deviceInfo.copy(
+                        modelId = resolvedModel,
+                        displayName = resolved.displayName,
+                        detectedBy = resolved.detectedBy,
+                        swVersion = swVersion,
+                    )
+                updateLink { it.copy(dispMode = dispMode, deviceInfo = dev) }
+                if (resolved.conflict) {
+                    listener.onProtocolLog(
+                        "warn",
+                        "车型档案冲突：仪表标识 $swVersion 指向 ${resolved.target?.id}，与手动所选不符，按仪表标识处理",
+                    )
+                }
+            } else if (curLink.dispMode != dispMode) {
+                updateLink { it.copy(dispMode = dispMode) }
+            }
+        } else if (curLink.dispMode != dispMode) {
+            updateLink { it.copy(dispMode = dispMode) }
+        }
+
+        val device = linkRef.get().deviceInfo
+        if (device.modelId == "EQ100") {
+            val previousEq = old?.takeIf { it.modelId == device.modelId && it.swVersion == swVersion }
+            val state = Eq100Decoder.decode(
+                p10, device, previousEq, uptimeMs, frameSequence, frameFlags,
+                allowDisp, dispMode, linkRef.get().animDone, swVersion,
+            )
+            val before = previousEq?.takeIf { it.eq100TwoPages == state.eq100TwoPages }?.curPage
+            if (before != null) {
+                Eq100Decoder.direction(before, state.curPage, state.eq100TwoPages)?.let {
+                    listener.onPageKeyEvent(before, state.curPage, it)
+                }
+            }
+            return publishVehicle(state)
+        }
 
         val powertrainCode = p10.get(0x01).toInt() and 0xFF
         val powertrain = if (powertrainCode == 0) "EV" else "PHEV"
@@ -1078,52 +1135,15 @@ class F510sAdapter(
         val clockOffset = 16 + pkt10Len + 0x08
         val clockText =
             if (
-                old != null &&
+                old != null && old.modelId == device.modelId &&
                     previous != null &&
                     previous[clockOffset] == hour.toByte() &&
                     previous[clockOffset + 1] == minute.toByte()
             )
                 old.clockText
             else String.format("%02d:%02d", hour.coerceIn(0, 23), minute.coerceIn(0, 59))
-        val swOffset = 16 + pkt10Len + 0x18
-        var swLength = 0
-        while (swLength < 19 && payload[swOffset + swLength] != 0.toByte()) swLength++
-        val swVersion = String(payload, swOffset, swLength, Charsets.US_ASCII)
         val hevOdoKm = p11.getInt(0x2C).toLong() and 0xFFFFFFFFL
 
-        // 多固件车型识别（一个 App 适配多个 XG10 仪表固件）：
-        // 若未收到 0x03 扩展包，按 pkt11 软件号特征 + 手动档案（TargetRegistry）解析。
-        if (curLink.deviceInfo.detectedBy != DEVICE_INFO_SOURCE) {
-            val resolved = TargetRegistry.resolve(swVersion, selection)
-            val resolvedModel = resolved.target?.id ?: "XG10"
-            if (
-                curLink.deviceInfo.swVersion != swVersion ||
-                    curLink.deviceInfo.modelId != resolvedModel ||
-                    curLink.deviceInfo.displayName != resolved.displayName ||
-                    curLink.deviceInfo.detectedBy != resolved.detectedBy
-            ) {
-                val dev =
-                    curLink.deviceInfo.copy(
-                        modelId = resolvedModel,
-                        displayName = resolved.displayName,
-                        detectedBy = resolved.detectedBy,
-                        swVersion = swVersion,
-                    )
-                updateLink { it.copy(dispMode = dispMode, deviceInfo = dev) }
-                if (resolved.conflict) {
-                    listener.onProtocolLog(
-                        "warn",
-                        "车型档案冲突：软件号 $swVersion 指向 ${resolved.target?.id}，与手动所选不符，按软件号处理",
-                    )
-                }
-            } else if (curLink.dispMode != dispMode) {
-                updateLink { it.copy(dispMode = dispMode) }
-            }
-        } else if (curLink.dispMode != dispMode) {
-            updateLink { it.copy(dispMode = dispMode) }
-        }
-
-        val device = linkRef.get().deviceInfo
         // 断线、超时或换车型时重新建立起点，避免跨车况周期推断按键。
         val previousVehicle = old?.takeIf {
             it.modelId == device.modelId && it.powertrainCode == powertrainCode && it.swVersion == swVersion
@@ -1197,6 +1217,10 @@ class F510sAdapter(
                 frameSequence = frameSequence,
                 frameFlags = frameFlags,
                 powerRaw = powerRaw,
+                energyFlowRaw = if (powertrainCode == 1 && (f510 || device.modelId == "F410S"))
+                    p10.get(0x3D).toInt() and 0xFF else null,
+                cumulativeAvgFuelRaw = if (powertrainCode == 1 && device.modelId == "F510C")
+                    p10.getShort(0x32).toInt() and 0xFFFF else null,
                 avgFuelRaw = p10.getShort(0x2C).toInt() and 0xFFFF,
                 avgElectricRaw = p10.getShort(0x2E).toInt() and 0xFFFF,
                 pageStatusWord = p10.getInt(0x40).toLong() and 0xFFFF_FFFFL,
@@ -1229,9 +1253,13 @@ class F510sAdapter(
                 gearValid = gearValid,
                 unknownLampState = unknownLampState,
             )
+        return publishVehicle(st)
+    }
+
+    private fun publishVehicle(st: StandardVehicleState): StandardVehicleState {
         telemetry.publish(st, elapsedMs())
         if (!linkRef.get().vehicleFresh) {
-            updateLink { it.copy(vehicleFresh = true, dispMode = dispMode) }
+            updateLink { it.copy(vehicleFresh = true, dispMode = st.dispMode) }
             restoreGateIfNeeded()
         }
         return st

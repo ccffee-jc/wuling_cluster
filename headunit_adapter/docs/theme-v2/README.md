@@ -12,7 +12,7 @@
 
 编辑器中点击主题名称可修改作者、作品版本与适用车型。投稿版本采用三段十进制数（例如 `1.2.0`），各段为 0 至 9999。作品版本与格式版本、基座版本相互独立。云端以「仓库 ID、作品 ID、版本 ID」定位归档，同名和同包 ID 不代表同一作品。
 
-- `supportedModels` 是经作者确认支持的车型数组。「全部车型」写入 `["F510S","F510C","F410S"]` 的快照。旧包缺省时仍可导入和编辑。布局的 `modelId` 与 `variants` 继续决定画布选择。
+- `supportedModels` 是经作者确认支持的车型数组。「全部车型」写入 `["F510S","F510C","F410S","EQ100"]` 的快照。旧包缺省时仍可导入和编辑。布局的 `modelId` 与 `variants` 继续决定画布选择。
 - `minAppVersionCode` 是最低基座内部版本号，`minAppVersionName` 用于展示。导出时会检查主布局和全部车型变体，取所需的最高等级。主题源不能降低作品已有的版本要求。
 
 | 作品使用的能力 | 最低 `minRuntime` | 最低基座版本号 |
@@ -20,9 +20,25 @@
 | 常规 V2 布局 | 2 | 以清单声明为准 |
 | 原有仪表组件、动态素材、玻璃描边 | 2 | 10002（1.0.2） |
 | 场景壁纸 | 3 | 10002（1.0.2） |
-| `effects`、`native.*` 专用绘制、道路参数、无静态图的实时封面、`media:bay.*` 条件或 `vehicle.fuel_gauge_percent` | 4 | 10004（1.0.4） |
+| `effects`、`native.*` 专用绘制、道路参数、无静态图的实时封面、`media:bay.*` 和 `state:flow_engine_*` 条件、`vehicle.fuel_gauge_percent`、`vehicle.energy_flow_*` 或 `vehicle.*_fuel_l_per_100km` | 4 | 10004（1.0.4） |
 
 本地合成组件本身不提高运行时要求。接收端按包内实际节点检查兼容性。投稿前请确认仪表源支持相应等级，应用前还须核对常显车速、信号、画布和资源。
+
+### 宝骏云朵 EQ100
+
+指定 `modelId: EQ100`、提供 `variants.EQ100`、使用 `model:EQ100` 或 `state:eq100_ambient` 条件，或给车模配置 `lights.ambient`、`combinations["ambient+…"]` 贯穿灯素材时，最低运行时为 4，最低基座为 1.0.4。打包时也检查非当前车型的布局。仅在 `supportedModels` 列出云朵不提高版本下限。
+
+### 高德巡航灯与车道
+
+进入巡航（30407 的 `type=2`）后，80189 可发送有方向的无倒计时绿灯。下例是直行，使用高德原始方向码 4。灯色和两个秒数必须明确给出。普通倒计时归零不能自动变成通行。
+
+```json
+{"protocolId":80189,"data":{"trafficLightInfos":[{"dir":4,"trafficLightStatus":4,"redLightCountDownSeconds":0,"greenLightLastSecond":0}]}}
+```
+
+建议桥端在上游仍确认通行时每 900 ms 更新整组。无秒方向独立保持最多 3 秒，超时、明确撤灯或离开巡航时清除。空列表 `trafficLightInfos: []` 撤灯。停发数据或直接发送撤灯的旧桥无法维持常显。绿灯尾秒 1–3 仍按已有规则显示黄灯。主题可按方向读取颜色，用 `has:nav.light.straight.seconds` 控制秒数字样。
+
+30424 的 `trafficLaneEnabled=true` 且车道列表有效时，巡航和引导共用车道绘制。保持原始顺序和推荐标志。禁用、清空或到期后移除车道引导，原车驾驶辅助的车道检测保持独立。
 
 ## 本地组件与分享
 
@@ -151,7 +167,7 @@ python3 -m zipfile -c /tmp/travel.wctheme.zip headunit_adapter/docs/theme-v2/exa
 | 日期和行程 | 日期、行程卡片、官方总里程与小计 |
 | 仪表 | 动态指针、弧形拖尾、分段电量条、双向功率条 |
 
-在「模拟车况」选择 F510C、F510S 或 F410S，切换巡航、告警、充电、智驾和接管，或单独开关车门与车灯。模拟车况、示例路线和示例媒体仅供编辑预览。实际主题读取车辆、导航桥及音乐桥提供的数据。巡航和弹窗等事件组件只在收到对应状态时出现。未收录的提示保留编号。车模根据车身字独立显示四门、尾门和灯光。纯电车只显示纯电续航，插混车的综合续航取纯电与燃油续航之和。
+在「模拟车况」选择 F510C、F510S、F410S 或 EQ100，切换巡航、告警、充电、智驾和接管，或单独开关车门与车灯。模拟车况、示例路线和示例媒体仅供编辑预览。实际主题读取车辆、导航桥及音乐桥提供的数据。巡航和弹窗等事件组件只在收到对应状态时出现。未收录的提示保留编号。车模根据车身字独立显示四门、尾门和灯光。纯电车只显示纯电续航，插混车的综合续航取纯电与燃油续航之和。
 
 ### 官方导航组件
 
@@ -200,7 +216,7 @@ python3 -m zipfile -c /tmp/travel.wctheme.zip headunit_adapter/docs/theme-v2/exa
 
 ### 内置车模展开
 
-转换独立 `CAR` 节点时，F510S 生成 31 个 `IMAGE`，F510C 生成 26 个 `IMAGE`。两种车模都另有一个地面阴影。F410S 继续使用内置矢量绘制。导航道路内随透视变化的车模仍由道路节点绘制。
+转换独立 `CAR` 节点时，F510S 生成 31 个 `IMAGE`，F510C 生成 26 个 `IMAGE`。两种车模都另有一个地面阴影。F410S 和 EQ100 使用各自的内置车模。如需转换为独立图层，请先在自定义车模中选择「套用内置素材 / 导入 ZIP」并选择对应车型，再转换组件。云朵的贯穿灯随尾门打开而隐藏。导航道路内随透视变化的车模仍由道路节点绘制。
 
 - `native.car.part` 使用包内原始 PNG。各图可以有不同的尺寸。相同层级按布局顺序绘制。保留 `params` 里的原始矩形、偏移和缩放参数，编辑位置与大小时调整节点的 `transform`。这样可以保留光束、轮胎接地点和非整数像素采样位置。
 - `native.car.shadow` 使用独立的 `BACKGROUND` 绘制渐变阴影。门灯由各图的 `effects` 和 `body:`、`body_off:` 组合条件控制。车身信号失效时保留闭门姿态。分享时会带上暂时隐藏的图片。
@@ -237,11 +253,11 @@ python3 -m zipfile -c /tmp/travel.wctheme.zip headunit_adapter/docs/theme-v2/exa
 | --- | --- | --- |
 | 车身底图 | `body.png` | `body`，只画固定部分 |
 | 车门 | `front_left_open.png`、`tail_close.png` | `front_left`、`front_right`、`rear_left`、`rear_right`、`tail`，加 `_open` 或 `_close` |
-| 车灯 | `low_beam.png`、`brake.png` | `low_beam`、`high_beam`、`turn_left`、`turn_right`、`position`、`rear_fog`、`brake`、`reverse` |
+| 车灯 | `low_beam.png`、`brake.png` | `low_beam`、`high_beam`、`turn_left`、`turn_right`、`position`、`rear_fog`、`brake`、`reverse`、`ambient`（云朵贯穿灯） |
 | 组合图 | `body+tail.png`、`turn_left+front_left+tail.png` | 车身或灯名后接一个或多个 `+门名`，每扇门只能指定一次 |
 
 - 所有图片使用同一宽高和原点，保留透明边距。支持 PNG、WebP、JPEG，叠加层推荐透明 PNG。整个车模在节点矩形内等比居中，位置和尺寸由节点统一控制。单图最多 16 MiB、8,388,608 像素。素材 ZIP 解压总量最多 88 MiB，完整主题另有总量限制。
-- 绘制顺序为车身、各扇门、车灯。每扇门只画对应状态的图，每盏灯只在亮起时绘制，未配置的图层跳过。转向灯跟随报文相位。F510C、F510S、F410S 支持门灯信号。自定义车模在信号失效时只画基础车身，和有效的全零帧有别。
+- 绘制顺序为车身、各扇门、车灯。每扇门只画对应状态的图，每盏灯只在亮起时绘制，未配置的图层跳过。转向灯跟随报文相位。F510C、F510S、F410S 和 EQ100 支持门灯信号。自定义车模在信号失效时只画基础车身，和有效的全零帧有别。
 - 组合图替换单个图层。例子中的 `brake+tail` 只在尾门打开且刹车灯亮时替换普通刹车灯。额外打开其他车门不会取消匹配。优先匹配门数最多的图，数量相同时按门位掩码从小到大选择（左前 1、右前 2、左后 4、右后 8、尾门 32）。无匹配时使用普通图。
 - 例如要让左转向灯随左前门和尾门改变位置，可以准备 `turn_left.png`、`turn_left+front_left.png`、`turn_left+tail.png`、`turn_left+front_left+tail.png`。同一组合调换门名顺序仍算重复。
 - 从「套用内置素材 / 导入 ZIP」生成的星光 S 模板为 144 × 190，星光为 140 × 121。替换其中一层时保持原尺寸。整套重新制作时可以选择其他尺寸。

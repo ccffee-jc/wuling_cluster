@@ -3,13 +3,13 @@ package org.wulingcluster.sdk
 import org.json.JSONObject
 
 /**
- * F510C / F510S 仪表显示信号。保留 pkt10 两个小端无符号原字，未知码可回查。
+ * 仪表显示信号。星光保留两个小端原字，云朵适配器将已确认的字段转换到同一位序。
  * 巡航灯、设定速度、接管提醒和弹窗是独立信号，不能互相推断车辆控制状态。
  */
 data class DriverAssistState(
     val word60: Long,
     val word64: Long,
-    val chargingPage: Int? = null, // pkt10[0x45] 下电充电画面编号
+    val chargingPage: Int? = null, // 下电充电画面编号，星光 0x45，云朵 0x33
 ) {
     init {
         require(word60 in 0..0xFFFF_FFFFL && word64 in 0..0xFFFF_FFFFL)
@@ -83,7 +83,7 @@ data class DriverAssistState(
 
     companion object {
         fun supports(modelId: String) =
-            modelId == "F510C" || modelId == "F510S" || modelId == "F410S"
+            modelId == "F510C" || modelId == "F510S" || modelId == "F410S" || modelId == "EQ100"
 
         // 只从原始整数恢复，旧快照、截断值或非法负数不能成为有效巡航状态。
         internal fun fromJson(obj: JSONObject?): DriverAssistState? {

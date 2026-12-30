@@ -140,12 +140,19 @@ fun DataBusScreen() {
             .padding(22.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        if (fresh && vehicle.modelId == "EQ100") {
+            Text("宝骏云朵 EQ100 仍在适配中。车况与告警请以原车仪表为准。", color = BizColors.Warn, fontSize = 14.sp)
+        }
         SignalBrowser()
+        if (fresh && vehicle.hasHybridData) {
+            HybridEnergyPanel(vehicle)
+        }
         DriverAssistPanel(vehicle, link)
+        val lamps = Xg10Protocol.lampsFor(vehicle.modelId)
         BizCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("${Xg10Protocol.F510S_LAMP_TABLE.size + 1} 项指示灯与异常告警实时映射", color = BizColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text("${lamps.size} 项指示灯与异常告警实时映射", color = BizColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                     Text(
                         if (!fresh) "等待车况" else "W1=0x${vehicle.lampWord1.toString(16).uppercase()}  W2=0x${vehicle.lampWord2.toString(16).uppercase()}",
                         color = BizColors.TextSecondary,
@@ -154,7 +161,7 @@ fun DataBusScreen() {
                     )
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    (Xg10Protocol.F510S_LAMP_TABLE + Xg10Protocol.HV_LAMP).forEach { lamp ->
+                    lamps.forEach { lamp ->
                         val on = fresh && vehicle.hasLamp(lamp.key)
                         IndicatorPill(lamp.label, if (on) lampTint(lamp.key, vehicle) else null)
                     }
@@ -170,7 +177,11 @@ fun DataBusScreen() {
                     KeyVal("实时功率 / SOC", "${vehicle.powerKw} kW (${vehicle.powerPct}%) · ${vehicle.soc}%")
                     KeyVal("纯电 / 燃油续航", "${vehicle.evRangeKm} km / " + if (vehicle.powertrain == "PHEV") "${vehicle.fuelRangeKm} km" else "—")
                     if (vehicle.powertrain == "PHEV") KeyVal("燃油量原值", vehicle.fuelBars.toString())
-                    KeyVal("ODO / Trip / HEV", "${vehicle.odoKm} / ${"%.1f".format(vehicle.tripKm)} / ${vehicle.hevOdoKm} km")
+                    if (vehicle.powertrain == "PHEV") {
+                        KeyVal("ODO / Trip / HEV", "${vehicle.odoKm} / ${"%.1f".format(vehicle.tripKm)} / ${vehicle.hevOdoKm} km")
+                    } else {
+                        KeyVal("ODO / Trip", "${vehicle.odoKm} / ${"%.1f".format(vehicle.tripKm)} km")
+                    }
                     KeyVal("四轮胎压 (kPa)", (0..3).joinToString(" / ") { vehicle.tirePressureKpa(it)?.toString() ?: "—" })
                     KeyVal("四轮轮询胎温 (°C)", (0..3).joinToString(" / ") { vehicle.tireTemperatureC(it)?.toString() ?: "—" })
                     KeyVal("四轮告警码（左前 / 右前 / 左后 / 右后）", vehicle.tireAlert.joinToString(" / "))
@@ -196,14 +207,31 @@ fun DataBusScreen() {
 }
 
 @Composable
+private fun HybridEnergyPanel(vehicle: StandardVehicleState) {
+    fun fuel(value: Double?) = if (value == null) "—" else "$value L/100 km"
+    BizCard(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("混动能量流", color = BizColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            KeyVal("原厂工况（EngyFlw）", vehicle.energyFlowCode?.toString() ?: "—")
+            KeyVal("能量流图中的发动机", InstrumentSignals.text("energy_flow_engine", vehicle) ?: "—")
+            KeyVal("瞬时油耗", vehicle.instantFuelLPer100Km?.let { fuel(it) } ?: "暂无独立读数")
+            KeyVal("近 50 km 平均油耗", fuel(vehicle.last50KmFuelLPer100Km))
+            if (vehicle.modelId == "F510C") KeyVal("累计平均油耗", fuel(vehicle.cumulativeFuelLPer100Km))
+        }
+    }
+}
+
+@Composable
 private fun InstrumentDiagnostics(sample: StandardVehicleState) {
     fun signal(key: String) = InstrumentSignals.text(key, sample) ?: "—"
     BizCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("仪表原始数据", color = BizColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Text("每秒采样一次。平均能耗的单位待确认，声音请求不代表实际发声。", color = BizColors.TextSecondary, fontSize = 12.sp)
+            val eq100 = sample.modelId == "EQ100"
+            Text(if (eq100) "云朵仪表数据" else "仪表原始数据", color = BizColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(if (eq100) "每秒采样一次。灯光、车模和驾驶辅助已转换为通用位序，未确认的数据留空。"
+                else "每秒采样一次。平均电耗的单位待确认，声音请求不代表实际发声。", color = BizColors.TextSecondary, fontSize = 12.sp)
             KeyVal("车型 / 分辨率", "${sample.modelId} · ${sample.screenWidth} × ${sample.screenHeight}")
-            KeyVal("软件 / MCU 版本", "${signal("sw_version")} / ${signal("mcu_version")}")
+            KeyVal(if (eq100) "仪表标识 / MCU 版本" else "软件 / MCU 版本", "${signal("sw_version")} / ${signal("mcu_version")}")
             KeyVal("仪表月日 / 时分秒", "${signal("instrument_date")} / ${signal("instrument_clock")}")
             KeyVal("运行毫秒 / 变化计数 / 帧标志", "${sample.uptimeMs} / ${signal("frame_sequence")} / ${signal("frame_flags")}")
             KeyVal("平均油耗 / 平均电耗 / 功率原值", "${signal("avg_fuel_raw")} / ${signal("avg_electric_raw")} / ${signal("power_raw")}")
@@ -211,7 +239,7 @@ private fun InstrumentDiagnostics(sample: StandardVehicleState) {
             KeyVal("当前页 / 翻页字页号 / 翻页提示位", "${sample.curPage} / ${signal("page_status_number")} / ${signal("rolling_switch")}")
             KeyVal("翻页状态字 / 车模门灯字", "${signal("page_status_word")} / 0x${sample.carBodyWord.toString(16).uppercase().padStart(4, '0')}")
             KeyVal("声音请求低字 / 高字", "${signal("sound_word")} / ${signal("sound_word_high")}")
-            KeyVal("驾驶辅助 0x60 / 0x64", "${signal("adas_word_60")} / ${signal("adas_word_64")}")
+            KeyVal(if (eq100) "驾驶辅助标准字 A / B" else "驾驶辅助 0x60 / 0x64", "${signal("adas_word_60")} / ${signal("adas_word_64")}")
             KeyVal("前方目标类型 / 颜色码", "${signal("target_type")} / ${signal("target_color")}")
             KeyVal("车辆 / 驾驶辅助提示编号", "${sample.faultPopupId} / ${sample.adasPopupId}")
             KeyVal("故障告警灯位图（非 DTC）", RuntimeSignals.faultCodes(sample))
@@ -219,6 +247,7 @@ private fun InstrumentDiagnostics(sample: StandardVehicleState) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen() {
     val link by ClusterHubRuntime.link.collectAsState()
@@ -240,15 +269,16 @@ fun SettingsScreen() {
             BizCard(modifier = Modifier.weight(1f)) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("车型识别与连接诊断", color = BizColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    KeyVal("已识别车型", "${link.deviceInfo.displayName} (${link.deviceInfo.modelId})")
-                    KeyVal("识别方式", link.deviceInfo.detectedBy)
-                    KeyVal("仪表软件号", link.deviceInfo.swVersion.ifBlank { "-" })
+                    val current = link.deviceInfo.takeIf { link.vehicleFresh }
+                    KeyVal("当前车型", current?.displayName ?: "等待仪表车况")
+                    KeyVal("识别方式", current?.detectedBy ?: "—")
+                    KeyVal(if (current?.modelId == "EQ100") "仪表标识" else "仪表软件号", current?.swVersion?.takeIf { it.isNotBlank() } ?: "—")
                     KeyVal("10010 端口", if (link.port10010Connected) "已连 (${link.remote10010})" else "监听等待中")
                     KeyVal("10011 端口", if (link.port10011Connected) "已连 (${link.remote10011})" else "监听等待中")
                     KeyVal("累计解码 / 错误帧", "${link.clusterDecodedFrames} / ${link.clusterErrFrames}")
                     Spacer(Modifier.height(4.dp))
                     Text("多固件车型档案（一个 App 适配多个仪表固件）", color = BizColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         BizOutlineButton(
                             text = "自动识别",
                             active = targetSelection == TargetRegistry.AUTO,
@@ -264,7 +294,8 @@ fun SettingsScreen() {
                     }
                     val activeTarget = TargetRegistry.byId(targetSelection)
                     Text(
-                        "当前档案：" + (activeTarget?.let { "${it.displayName} · ${it.notes} · caps ${it.capsHint}" } ?: "自动识别（按 pkt11 软件号切换 F510S/F510C/F410S/ICV224）"),
+                        activeTarget?.let { "${it.displayName} · ${it.notes} · caps ${it.capsHint}" }
+                            ?: "优先按仪表软件号识别车型。云朵上报 Q10000600HA0140006 时可自动识别，缺少软件号时参考车机标识。仍显示未知仪表时，请核对车型后手选 EQ100。",
                         color = BizColors.TextSecondary,
                         fontSize = 11.sp,
                         lineHeight = 16.sp,

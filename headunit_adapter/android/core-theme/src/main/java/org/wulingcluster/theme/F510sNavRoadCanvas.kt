@@ -8,7 +8,6 @@ import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.Shader
 import org.wulingcluster.sdk.L31PaletteId
-import org.wulingcluster.sdk.NavLocationData
 
 internal const val ROAD_LEFT = 392f
 internal const val ROAD_TOP = 256f
@@ -173,20 +172,16 @@ internal class F510sNavRoadCanvas(
         fill.shader = null
     }
 
-    @Suppress("UNUSED_PARAMETER")
     fun draw(
         canvas: Canvas,
         top: Float,
-        cruise: Boolean,
-        guidance: NavVisualGuidance?,
         lanes: NavLaneLayout,
         motion: NavRoadMotion,
-        location: NavLocationData?,
         warningBottomY: Float = top,
         params: ThemeVisualParams = ThemeVisualParams.EMPTY,
     ) {
         if (!top.isFinite() || top >= BOTTOM) return
-        val protocol = !cruise && lanes.hasProtocolData && lanes.roadCount in 1..MAX_LANES
+        val protocol = lanes.hasProtocolData && lanes.roadCount in 1..MAX_LANES
         updatePlan(if (protocol) lanes else null, if (protocol) warningBottomY else TOP)
         val choices = if (params.isEmpty) null else custom.getOrPut(params) { CustomMaterials(params) }
         val appearance = choices?.appearance

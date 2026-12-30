@@ -42,7 +42,7 @@ object CarComponentTemplate {
     /** One image per part. A combination replaces just that part, in CarSkin's painter order. */
     internal fun layers(skin: CarSkin, rect: ThemeWidget, builtIn: Boolean): List<ThemeWidget> = buildList {
         val images = skin.images
-        val parts = InstrumentSignals.body
+        val parts = InstrumentSignals.body + InstrumentSignals.ambient
         val doorMasks = parts.filter { it.door }.associate { it.key to it.mask }
         // Prefer the most specific open-door set. Equal specificity follows the lower door mask.
         val variants = images.keys.asSequence().filter { '+' in it }
@@ -67,7 +67,8 @@ object CarComponentTemplate {
         addPart(CarSkin.BODY, "车身底图", images.getValue(CarSkin.BODY), alternatives(CarSkin.BODY, emptyList()))
         for (part in parts) {
             val key = part.key
-            val on = listOf("body:$key")
+            // The EQ100 light is hidden when the tailgate is open, also after conversion.
+            val on = listOf(if (part == InstrumentSignals.ambient) "state:eq100_ambient" else "body:$key")
             if (part.door) {
                 val closed = images["${key}_close"]
                 val open = images["${key}_open"]

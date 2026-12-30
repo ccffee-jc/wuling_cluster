@@ -53,7 +53,7 @@ data class SafetyIconSlot(
 )
 
 /**
- * F510S  45 盏安全顶栏 + bmw-m 精密深黑全屏预览座舱渲染器。
+ * F510S 安全灯位、信号与独立图标工具，兼容旧全屏预览。顶栏统一由 L31AuroraWingRenderer.drawTopBar 绘制。
  * 约束：
  * - 严禁使用 System.currentTimeMillis() 墙钟闪烁，所有闪烁一律基于传入单调时钟 elapsedMs；
  * - 转向灯与常驻灯 1:1 严格跟随 MCU 报文位，严禁本地二次闪烁；
@@ -328,98 +328,6 @@ object F510sSafetyOverlayRenderer {
             if (earliest == null || next < earliest) earliest = next
         }
         return earliest
-    }
-
-    /**
-     * 强制绘制的 45 盏安全顶栏（y=0..102）。
-     */
-    fun drawSafetyOverlay(
-        canvas: Canvas,
-        state: StandardVehicleState,
-        iconProvider: ClusterIconProvider?,
-        elapsedMs: Long,
-        showAllIconsPreview: Boolean = true,
-        showClock: Boolean = true,
-    ): SafetyRenderResult {
-        val active = ArrayList<String>(8)
-        var failReason: String? = null
-        val s = scratchLocal.get() ?: RenderScratch()
-        canvas.save()
-        try {
-            canvas.clipRect(0f, 0f, CANVAS_WIDTH.toFloat(), SAFETY_BAR_HEIGHT.toFloat())
-
-            // 顶栏纯黑精密底色
-            s.fill.shader = null
-            s.fill.color = COLOR_BAR_BG
-            canvas.drawRect(0f, 0f, CANVAS_WIDTH.toFloat(), SAFETY_BAR_HEIGHT.toFloat(), s.fill)
-
-            // Row 1 / Row 2 细分隔线
-            s.fill.color = 0xFF1C1C21.toInt()
-            canvas.drawRect(14f, 49f, (CANVAS_WIDTH - 14).toFloat(), 50f, s.fill)
-
-            // Row 1 时钟 (x=16..114)
-            if (showClock) drawClock(canvas, state.clockText.ifBlank { "--:--" }, 65f, 26f, COLOR_TEXT_PRIMARY)
-
-            // Row 1 垂直分组细线
-            s.fill.color = COLOR_BORDER
-            canvas.drawRect(382f, 11f, 383f, 41f, s.fill)
-            canvas.drawRect(864f, 11f, 865f, 41f, s.fill)
-
-            // Row 1 精密挡位栏 (x=562..792)
-            drawGearStrip(canvas, state, s)
-
-            // Row 2 语义组竖细线
-            s.fill.color = COLOR_BORDER
-            for (dx in ROW2_GROUP_DIVIDERS_X) {
-                canvas.drawRect(dx.toFloat(), 59f, (dx + 1).toFloat(), 87f, s.fill)
-            }
-
-            // 绘制全部 45 个安全槽位（严禁截断）
-            for (baseSlot in F510S_SAFETY_SLOTS) {
-                val slot = displaySlot(baseSlot, state)
-                val isActive = isSlotActive(slot.key, state)
-                if (isActive) active.add(slot.label)
-
-                val halfPeriod = if (isActive) blinkHalfPeriodMs(slot.key, state) else null
-                val blinkOn = if (halfPeriod != null) isBlinkVisible(halfPeriod, elapsedMs) else true
-                val visibleActive = isActive && blinkOn
-
-                if (!visibleActive && !showAllIconsPreview) continue
-
-                val fileName = resolveIconFileName(slot, state)
-                val accent = resolveSemanticColor(slot, state)
-                val bmp = runCatching { iconProvider?.loadIcon(fileName) }.getOrNull()
-                drawSlot(canvas, slot, bmp, visibleActive, accent, s, iconProvider?.factoryPalette == true)
-            }
-
-            // 底部 3px BMW M 三色精密分隔线 (y=98..101) + 1px #262626 细线 (y=101..102)
-            s.fill.shader = null
-            s.fill.color = COLOR_M_LIGHT_BLUE
-            canvas.drawRect(0f, 98f, 427f, 101f, s.fill)
-            s.fill.color = COLOR_M_BLUE
-            canvas.drawRect(427f, 98f, 853f, 101f, s.fill)
-            s.fill.color = COLOR_M_RED
-            canvas.drawRect(853f, 98f, CANVAS_WIDTH.toFloat(), 101f, s.fill)
-            s.fill.color = COLOR_DIVIDER_DIM
-            canvas.drawRect(0f, 101f, CANVAS_WIDTH.toFloat(), SAFETY_BAR_HEIGHT.toFloat(), s.fill)
-
-            if (!state.gearValid) {
-                failReason = "INVALID_GEAR"
-            } else if (state.unknownLampState) {
-                failReason = "UNKNOWN_LAMP_STATE"
-            }
-        } catch (e: Exception) {
-            failReason = "SAFETY_RENDER_EX:${e.message ?: e.javaClass.simpleName}"
-        } finally {
-            canvas.restore()
-        }
-
-        return SafetyRenderResult(
-            ok = failReason == null,
-            activeCount = active.size,
-            activeLabels = active,
-            errorReason = failReason,
-        )
     }
 
     internal fun drawPreviewGearStrip(canvas: Canvas, state: StandardVehicleState) {

@@ -49,8 +49,7 @@ internal class InstrumentSafety {
         val scale = minOf(widget.width.toFloat() / width, widget.height.toFloat() / height)
         val saved = canvas.save()
         try {
-            val y = if (kind == ClusterComponent.SAFETY_BAR) 0f else (widget.height - height * scale) / 2
-            canvas.translate((widget.width - width * scale) / 2, y)
+            canvas.translate((widget.width - width * scale) / 2, (widget.height - height * scale) / 2)
             canvas.scale(scale, scale)
             val palette = L31AuroraWingPalette.resolve(L31ColorTone.BLUE, !state.themeDark)
             p = palette.m5
@@ -73,13 +72,8 @@ internal class InstrumentSafety {
                 ClusterComponent.ALERTS -> canvas.alerts(state)
                 ClusterComponent.TIRE_STATUS -> canvas.tires(state)
                 ClusterComponent.DRIVER_ASSIST -> NavDriverAssist.forVehicle(state)?.let { canvas.assist(state, it) }
-                ClusterComponent.SAFETY_BAR -> {
-                    if (!L31AuroraWingLogic.hasActiveRow2(state)) canvas.clipRect(0f, 0f, 1280f, 56f)
-                    Bar.drawSafetyOverlay(canvas, state, iconProvider, elapsedMs, showAllIconsPreview = false,
-                        showClock = widget.visual != "native.safety.lamps")
-                }
                 ClusterComponent.CAR -> {
-                    if (!DriverAssistState.supports(state.modelId)) return
+                    if (!NavCarSignals.supports(state.modelId)) return
                     carStyle.prepare(palette, state.driveModeDisplay.paletteKey)
                     carAssets.prepareEgoCar(state)
                     // Use the road's own coordinate origin so its beam limit keeps both full beams.

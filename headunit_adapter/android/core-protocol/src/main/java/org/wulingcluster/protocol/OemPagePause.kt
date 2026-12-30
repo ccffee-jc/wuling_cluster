@@ -67,6 +67,12 @@ internal class OemPagePause(private val store: OemHoldStore? = null) {
             cancel()
             return
         }
+        // 云朵在页制切换时可能暂时没有有效页。等重新收到有效页再计时。
+        if (s.modelId == "EQ100" && s.curPage !in 0..2) {
+            lastPage = -1
+            resumeAt = Long.MAX_VALUE
+            return
+        }
         // 收到实际回到原车的车况后再起计，不把关门握手的耗时算进去。
         if (!s.allowDisp && s.dispMode == 0 && s.curPage in 0..15 && s.curPage != lastPage) {
             lastPage = s.curPage

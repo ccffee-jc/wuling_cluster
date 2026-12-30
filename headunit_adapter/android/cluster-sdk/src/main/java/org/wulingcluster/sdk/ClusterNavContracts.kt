@@ -102,7 +102,12 @@ data class NavTrafficLightItem(
     val redCountDownSec: Int = 0,
     val greenLastSec: Int = 0,
     val waitRound: Int = 0,
-)
+    // 仅由上游明确发送的无秒绿灯置位，普通倒计时到零不触发。
+    val greenWithoutCountdown: Boolean = false,
+) {
+    fun isUntimedGreen(): Boolean =
+        greenWithoutCountdown && status == 2 && redCountDownSec == 0 && greenLastSec == 0
+}
 
 data class NavTrafficLightData(
     val dir: Int = 0,
@@ -114,7 +119,22 @@ data class NavTrafficLightData(
     val expiresAtElapsedMs: Long = 0L,
     val source: NavChannelSource = NavChannelSource.NONE,
     val items: List<NavTrafficLightItem> = emptyList(),
+    // 仅由上游明确发送的无秒绿灯置位，普通倒计时到零不触发。
+    val greenWithoutCountdown: Boolean = false,
 ) {
+    fun isUntimedGreen(): Boolean =
+        greenWithoutCountdown && status == 2 && redCountDownSec == 0 && greenLastSec == 0
+
+    companion object {
+        const val UNTIMED_GREEN_TTL_MS = 3_000L
+    }
+
+    // 混合灯组里，长倒计时不能延长另一个方向的无秒绿灯。
+    fun isUntimedGreenActive(nowElapsedMs: Long, item: NavTrafficLightItem? = null): Boolean =
+        (item?.isUntimedGreen() ?: isUntimedGreen()) &&
+            !isExpiredAt(nowElapsedMs) && anchorElapsedMs >= 0L && nowElapsedMs >= anchorElapsedMs &&
+            nowElapsedMs - anchorElapsedMs < UNTIMED_GREEN_TTL_MS
+
     /** 统一过期边界：未设置有效过期时间或 now >= expiresAt 即视作过期。 */
     fun isExpiredAt(nowElapsedMs: Long): Boolean =
         expiresAtElapsedMs <= 0L || nowElapsedMs >= expiresAtElapsedMs
@@ -166,11 +186,12 @@ data class NavTrafficLightData(
         if (items.isNotEmpty()) {
             for (i in 0 until items.size) {
                 val item = items[i]
-                if (item.status == 3 || itemRemainingSec(item, nowElapsedMs) > 0) return true
+                if (item.status == 3 || isUntimedGreenActive(nowElapsedMs, item) ||
+                    itemRemainingSec(item, nowElapsedMs) > 0) return true
             }
             return false
         }
-        return status == 3 || effectiveLightRemainingSec(nowElapsedMs) > 0
+        return status == 3 || isUntimedGreenActive(nowElapsedMs) || effectiveLightRemainingSec(nowElapsedMs) > 0
     }
 }
 

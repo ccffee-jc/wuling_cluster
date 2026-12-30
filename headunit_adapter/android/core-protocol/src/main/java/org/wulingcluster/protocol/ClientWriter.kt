@@ -101,6 +101,8 @@ class TopicFilter(private val mask: Int, maxHz: Int) {
                     a.hybridMode != b.hybridMode || a.fuelIndicator != b.fuelIndicator ||
                     a.powerKw != b.powerKw || a.powerRaw != b.powerRaw ||
                     a.avgFuelRaw != b.avgFuelRaw || a.avgElectricRaw != b.avgElectricRaw ||
+                    a.energyFlowCode != b.energyFlowCode || a.cumulativeAvgFuelRaw != b.cumulativeAvgFuelRaw ||
+                    a.instantFuelLPer100Km != b.instantFuelLPer100Km ||
                     a.instrumentMonth != b.instrumentMonth || a.instrumentDay != b.instrumentDay ||
                     a.instrumentSecond != b.instrumentSecond ||
                     a.powerPct != b.powerPct ||

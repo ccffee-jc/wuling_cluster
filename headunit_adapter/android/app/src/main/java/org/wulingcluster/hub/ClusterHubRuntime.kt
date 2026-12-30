@@ -251,7 +251,7 @@ object ClusterHubRuntime {
     )
     val allowedPackages: StateFlow<Set<String>> = _allowedPackages.asStateFlow()
 
-    // 多固件车型档案（auto / F510S / F510C / F410S / ICV224_XG10）
+    // 自动识别或 TargetRegistry 中的手动车型档案。
     private val _targetSelection = MutableStateFlow(TargetRegistry.AUTO)
     val targetSelection: StateFlow<String> = _targetSelection.asStateFlow()
 
@@ -379,6 +379,7 @@ object ClusterHubRuntime {
                 addLog(level, msg)
             },
             initialProtocolVersion = AmapProtocolVersion.fromId(_amapProtocolMode.value),
+            onDeadlineRenewed = { _navSnapshot.value = it },
         )
 
         compositor = ClusterCompositorEngine(profile.width, profile.height,
@@ -574,7 +575,7 @@ object ClusterHubRuntime {
         return pkg
     }
 
-    /** 一个 App 适配多个仪表固件：切换车型档案（auto/F510S/F510C/ICV224_XG10），持久化并刷新主题档案。 */
+    /** 切换车型档案，持久化并刷新主题档案。 */
     @Synchronized
     fun setTargetSelection(id: String) {
         val normalized = TargetRegistry.byId(id)?.id ?: TargetRegistry.AUTO
@@ -675,7 +676,7 @@ object ClusterHubRuntime {
         if (initialized) {
             compositor.showSafetyOverlay = enabled
         }
-        addLog("info", "传统/V2 主题 45 灯安全顶栏叠加: ${if (enabled) "开启" else "关闭"}")
+        addLog("info", "传统/V2 主题叠加官方状态灯栏 ${if (enabled) "开启" else "关闭"}")
     }
 
     fun setShowAllIconsPreview(enabled: Boolean) {

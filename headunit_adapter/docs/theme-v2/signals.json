@@ -59,6 +59,7 @@
     "media:lyrics": "有同步歌词",
     "media:playing": "正在播放音乐",
     "media:track": "有曲目",
+    "model:EQ100": "车型 · EQ100",
     "model:F410S": "车型 · F410S",
     "model:F510C": "车型 · F510C",
     "model:F510S": "车型 · F510S",
@@ -216,8 +217,11 @@
     "state:critical": "紧急整车故障",
     "state:cruise_indicator": "巡航工作灯显示",
     "state:cruise_speed": "巡航设定速度有效",
+    "state:eq100_ambient": "云朵 · 贯穿灯亮",
     "state:fault_active": "有已识别故障告警灯",
     "state:fault_popup": "有车辆提示",
+    "state:flow_engine_off": "能量流 · 发动机停止",
+    "state:flow_engine_on": "能量流 · 发动机工作",
     "state:following_gap": "跟车间距档位有效",
     "state:front_target": "有前方目标图标",
     "state:fuel_amber": "燃油图标 · 黄色",
@@ -299,6 +303,7 @@
     "drive:P": "驾驶模式 · 个性化",
     "drive:S": "驾驶模式 · 运动",
     "drive:e": "驾驶模式 · 经济+",
+    "model:EQ100": "车型 · EQ100",
     "model:F410S": "车型 · F410S",
     "model:F510C": "车型 · F510C",
     "model:F510S": "车型 · F510S",
@@ -316,8 +321,11 @@
     "state:critical": "紧急整车故障",
     "state:cruise_indicator": "巡航工作灯显示",
     "state:cruise_speed": "巡航设定速度有效",
+    "state:eq100_ambient": "云朵 · 贯穿灯亮",
     "state:fault_active": "有已识别故障告警灯",
     "state:fault_popup": "有车辆提示",
+    "state:flow_engine_off": "能量流 · 发动机停止",
+    "state:flow_engine_on": "能量流 · 发动机工作",
     "state:following_gap": "跟车间距档位有效",
     "state:front_target": "有前方目标图标",
     "state:fuel_amber": "燃油图标 · 黄色",
@@ -451,6 +459,11 @@
     "vehicle.theme_dark",
     "vehicle.page_status_number",
     "vehicle.rolling_switch",
+    "vehicle.energy_flow_code",
+    "vehicle.energy_flow_engine_active",
+    "vehicle.instant_fuel_l_per_100km",
+    "vehicle.last_50km_fuel_l_per_100km",
+    "vehicle.cumulative_fuel_l_per_100km",
     "vehicle.avg_fuel_raw",
     "vehicle.avg_electric_raw",
     "vehicle.instrument_month",
@@ -1016,9 +1029,34 @@
       "title": "翻页提示位"
     },
     {
+      "id": "vehicle.energy_flow_code",
+      "legacy": "energy_flow_code",
+      "title": "能量流工况（EngyFlw 0–13）"
+    },
+    {
+      "id": "vehicle.energy_flow_engine_active",
+      "legacy": "energy_flow_engine_active",
+      "title": "能量流发动机工作指示（1 工作，0 停止）"
+    },
+    {
+      "id": "vehicle.instant_fuel_l_per_100km",
+      "legacy": "instant_fuel_l_per_100km",
+      "title": "瞬时油耗（L/100 km，需独立数据源）"
+    },
+    {
+      "id": "vehicle.last_50km_fuel_l_per_100km",
+      "legacy": "last_50km_fuel_l_per_100km",
+      "title": "近 50 km 平均油耗（L/100 km）"
+    },
+    {
+      "id": "vehicle.cumulative_fuel_l_per_100km",
+      "legacy": "cumulative_fuel_l_per_100km",
+      "title": "累计平均油耗（L/100 km）"
+    },
+    {
       "id": "vehicle.avg_fuel_raw",
       "legacy": "avg_fuel_raw",
-      "title": "平均油耗原值（单位待确认）"
+      "title": "平均油耗原值（近 50 km）"
     },
     {
       "id": "vehicle.avg_electric_raw",
@@ -1108,12 +1146,12 @@
     {
       "id": "vehicle.car_body_word",
       "legacy": "car_body_word",
-      "title": "车模门灯原始字"
+      "title": "车模门灯标准字"
     },
     {
       "id": "vehicle.lamp_words_active",
       "legacy": "lamp_words_active",
-      "title": "任一原始灯位置位"
+      "title": "任一标准灯位置位"
     },
     {
       "id": "vehicle.active_lamp_count",
@@ -1398,17 +1436,17 @@
     {
       "id": "vehicle.lamp_words",
       "legacy": "lamp_words",
-      "title": "原始灯字 W1/W2"
+      "title": "标准灯字 W1/W2"
     },
     {
       "id": "vehicle.lamp_word_1",
       "legacy": "lamp_word_1",
-      "title": "原始灯字 W1"
+      "title": "标准灯字 W1"
     },
     {
       "id": "vehicle.lamp_word_2",
       "legacy": "lamp_word_2",
-      "title": "原始灯字 W2"
+      "title": "标准灯字 W2"
     },
     {
       "id": "vehicle.sound_word",
@@ -1428,12 +1466,12 @@
     {
       "id": "vehicle.adas_word_60",
       "legacy": "adas_word_60",
-      "title": "驾驶辅助原始字 0x60"
+      "title": "驾驶辅助标准字 0x60"
     },
     {
       "id": "vehicle.adas_word_64",
       "legacy": "adas_word_64",
-      "title": "驾驶辅助原始字 0x64"
+      "title": "驾驶辅助标准字 0x64"
     },
     {
       "id": "vehicle.drive_mode_raw",
@@ -1454,6 +1492,11 @@
       "id": "vehicle.powertrain",
       "legacy": "powertrain",
       "title": "动力类型"
+    },
+    {
+      "id": "vehicle.energy_flow_engine",
+      "legacy": "energy_flow_engine",
+      "title": "能量流发动机状态"
     },
     {
       "id": "vehicle.power_state",

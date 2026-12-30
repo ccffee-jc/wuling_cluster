@@ -360,7 +360,11 @@ class AmapNavStateReducer {
             }
             is ParsedNavEvent.TrafficLightUpdate -> {
                 if ((isCruising || !inEndBarrier) && (isNavigating || nowElapsedMs >= cruiseStopBarrierUntilMs)) {
-                    putTrafficLightCandidate(event.source, event.light, nowElapsedMs)
+                    val allowsUntimed = isCruising && !isNavigating &&
+                        event.protocolId == AmapNavProtocolParser.PROTO_TRAFFIC_LIGHT
+                    // 非巡航的双零仍走原来的无信号撤销路径，混合灯组保留其它方向。
+                    val light = if (allowsUntimed) event.light else event.light.withoutUntimedGreen() ?: NavTrafficLightData()
+                    putTrafficLightCandidate(event.source, light, nowElapsedMs)
                 }
             }
             is ParsedNavEvent.CameraUpdate -> {
@@ -514,7 +518,11 @@ class AmapNavStateReducer {
 
     private fun enterNavigation(simulation: Boolean, nowElapsedMs: Long) {
         if (isNavigating) clearCameras() // 导航中切换目的地，旧线路拍照不能沿用。
-        if (isCruising) clearRoadFallback()
+        if (isCruising) {
+            clearRoadFallback()
+            lightSlot.aidl = lightSlot.aidl?.withoutUntimedGreen()
+            lightSlot.broadcast = lightSlot.broadcast?.withoutUntimedGreen()
+        }
         resumeEmptyCruiseOnLight = false
         cruiseRecheckAtMs = Long.MAX_VALUE
         emptyCruiseExpiresAtMs = Long.MAX_VALUE
@@ -709,6 +717,26 @@ class AmapNavStateReducer {
         broadcastLightRevokeWatermarkElapsedMs = Long.MIN_VALUE
     }
 
+    private fun NavTrafficLightData.withoutUntimedGreen(confirmedBy: NavTrafficLightData? = null): NavTrafficLightData? {
+        if (!isUntimedGreen() && items.none { it.isUntimedGreen() }) return this
+        fun confirmed(direction: Int): Boolean = confirmedBy != null &&
+            ((confirmedBy.dir == direction && confirmedBy.isUntimedGreen()) ||
+                confirmedBy.items.any { it.dir == direction && it.isUntimedGreen() })
+        if (items.isEmpty()) return if (confirmed(dir)) this else null
+        val remaining = items.filterNot { it.isUntimedGreen() && !confirmed(it.dir) }
+        if (remaining.size == items.size) return this
+        val primary = remaining.firstOrNull { it.dir == 2 } ?: remaining.firstOrNull() ?: return null
+        return copy(
+            dir = primary.dir,
+            status = primary.status,
+            redCountDownSec = primary.redCountDownSec,
+            greenLastSec = primary.greenLastSec,
+            waitRound = primary.waitRound,
+            items = java.util.Collections.unmodifiableList(remaining),
+            greenWithoutCountdown = primary.greenWithoutCountdown,
+        )
+    }
+
     private fun putTrafficLightCandidate(
         source: NavChannelSource,
         light: NavTrafficLightData,
@@ -733,13 +761,12 @@ class AmapNavStateReducer {
                 if (nowElapsedMs > broadcastLightRevokeWatermarkElapsedMs) {
                     broadcastLightRevokeWatermarkElapsedMs = nowElapsedMs
                 }
-                // 广播显式灭灯不杀优先窗内新鲜 AIDL（<1500ms），超窗且早于等于灭灯水位的旧 AIDL 立即清除
+                // 广播明确撤灯时无秒通行立即失效，正常读秒和黄灯保留原 AIDL 优先窗。
                 val oldAidl = lightSlot.aidl
-                if (oldAidl != null &&
-                    oldAidl.anchorElapsedMs <= broadcastLightRevokeWatermarkElapsedMs &&
-                    (nowElapsedMs - oldAidl.anchorElapsedMs) >= AIDL_PREFERENCE_WINDOW_MS
-                ) {
-                    lightSlot.aidl = null
+                if (oldAidl != null && oldAidl.anchorElapsedMs <= broadcastLightRevokeWatermarkElapsedMs) {
+                    lightSlot.aidl = if (nowElapsedMs - oldAidl.anchorElapsedMs >= AIDL_PREFERENCE_WINDOW_MS) {
+                        null
+                    } else oldAidl.withoutUntimedGreen()
                 }
             } else {
                 lightSlot.clear()
@@ -770,10 +797,17 @@ class AmapNavStateReducer {
             }
         }
 
-        // 只有已通过过期与通道裁决的灯组可以延续会话。明确退出、冷启动都不允许靠灯组启动。
-        if (!isNavigating && (isCruising || resumeEmptyCruiseOnLight) &&
-            (light.dir in 1..4 || light.status == 3 || light.items.any { it.dir in 1..4 || it.status == 3 })
-        ) {
+        // 通过通道裁决后才处理另一通道，避免回退时复活新灯组不再确认的无秒绿灯。
+        if (source == NavChannelSource.AIDL) {
+            lightSlot.broadcast = lightSlot.broadcast?.withoutUntimedGreen(confirmedBy = light)
+        } else if (source == NavChannelSource.BROADCAST) {
+            lightSlot.aidl = lightSlot.aidl?.withoutUntimedGreen(confirmedBy = light)
+        }
+
+        // 通行心跳只续灯，不能启动、恢复或无限延长巡航会话。
+        val confirmsCruise = (!light.isUntimedGreen() && (light.dir in 1..4 || light.status == 3)) ||
+            light.items.any { !it.isUntimedGreen() && (it.dir in 1..4 || it.status == 3) }
+        if (!isNavigating && (isCruising || resumeEmptyCruiseOnLight) && confirmsCruise) {
             if (resumeEmptyCruiseOnLight) confirmCruise(nowElapsedMs)
             cruiseRecheckAtMs = Long.MAX_VALUE
             emptyCruiseExpiresAtMs = nowElapsedMs + TTL_GUIDE_MS
@@ -790,22 +824,19 @@ class AmapNavStateReducer {
 
     private fun computeLightGroupExpireAt(light: NavTrafficLightData, nowElapsedMs: Long): Long {
         if (light.items.isNotEmpty()) {
-            var hasYellow = false
-            var maxSec = 0
-            for (i in 0 until light.items.size) {
-                val item = light.items[i]
-                if (item.status == 3) {
-                    hasYellow = true
-                } else {
-                    val baseSec = itemBaseCountdownSec(item)
-                    if (baseSec > maxSec) maxSec = baseSec
+            var groupTtlMs = 0L
+            for (item in light.items) {
+                val ttlMs = when {
+                    item.status == 3 -> TTL_TRAFFIC_LIGHT_MS
+                    item.isUntimedGreen() -> NavTrafficLightData.UNTIMED_GREEN_TTL_MS
+                    else -> itemBaseCountdownSec(item) * 1_000L
                 }
+                groupTtlMs = maxOf(groupTtlMs, ttlMs)
             }
-            if (hasYellow) return nowElapsedMs + TTL_TRAFFIC_LIGHT_MS
-            if (maxSec <= 0) return nowElapsedMs
-            return minOf(nowElapsedMs + TTL_TRAFFIC_LIGHT_MS, nowElapsedMs + maxSec.toLong() * 1_000L)
+            return nowElapsedMs + minOf(TTL_TRAFFIC_LIGHT_MS, groupTtlMs)
         }
         if (light.status == 3) return nowElapsedMs + TTL_TRAFFIC_LIGHT_MS
+        if (light.isUntimedGreen()) return nowElapsedMs + NavTrafficLightData.UNTIMED_GREEN_TTL_MS
         val baseSec = when (light.status) {
             0 -> 0
             1, 4 -> light.redCountDownSec
@@ -1123,7 +1154,12 @@ class AmapNavStateReducer {
         val lanes = pickActive(lanesSlot, nowElapsedMs, { it.updatedAtElapsedMs }, { it.expiresAtElapsedMs })
         val maneuver = pickActive(maneuverSlot, nowElapsedMs, { it.updatedAtElapsedMs }, { it.expiresAtElapsedMs })
             ?.takeIf { isNavigating && it.routeEpoch == routeEpoch }
-        val light = pickActiveLight(nowElapsedMs)
+        // 混合灯组有独立的失效时刻。去掉已失效的无秒项，同时重选主灯供只读单灯的组件使用。
+        val light = pickActiveLight(nowElapsedMs)?.let {
+            if (nowElapsedMs - it.anchorElapsedMs >= NavTrafficLightData.UNTIMED_GREEN_TTL_MS) {
+                it.withoutUntimedGreen()
+            } else it
+        }
         val intervalCamera = pickActive(intervalCameraSlot, nowElapsedMs, { it.updatedAtElapsedMs }, { it.expiresAtElapsedMs })
         val regularCamera = pickActive(regularCameraSlot, nowElapsedMs, { it.updatedAtElapsedMs }, { it.expiresAtElapsedMs })
         val camera = intervalCamera ?: regularCamera
@@ -1213,14 +1249,14 @@ class AmapNavStateReducer {
             for (i in 0 until light.items.size) {
                 val item = light.items[i]
                 val rem = light.itemRemainingSec(item, nowElapsedMs)
-                if (item.status == 3 || rem > 0) {
+                if (item.status == 3 || rem > 0 || light.isUntimedGreenActive(nowElapsedMs, item)) {
                     out.add(LightVisibleItem(item.dir, item.status, rem, item.waitRound))
                 }
             }
             return out
         }
         val rem = light.effectiveLightRemainingSec(nowElapsedMs)
-        return if (light.status == 3 || rem > 0) {
+        return if (light.status == 3 || rem > 0 || light.isUntimedGreenActive(nowElapsedMs)) {
             listOf(LightVisibleItem(light.dir, light.status, rem, light.waitRound))
         } else {
             emptyList()
@@ -1249,6 +1285,9 @@ class AmapNavStateReducer {
 
         if (curRoadFallback.isNotEmpty()) d = minOf(d, curRoadExpiresAtMs)
         if (activeLight != null && !activeLight.isExpiredAt(nowElapsedMs)) {
+            if (activeLight.items.any { activeLight.isUntimedGreenActive(nowElapsedMs, it) }) {
+                d = minOf(d, activeLight.anchorElapsedMs + NavTrafficLightData.UNTIMED_GREEN_TTL_MS)
+            }
             val hasCountdown = if (activeLight.items.isNotEmpty()) {
                 activeLight.items.any { activeLight.itemRemainingSec(it, nowElapsedMs) > 0 }
             } else {

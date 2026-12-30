@@ -6,7 +6,16 @@ import android.graphics.Path
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.sqrt
+import org.wulingcluster.sdk.ClusterNavSnapshot
 import org.wulingcluster.sdk.NavLaneData
+import org.wulingcluster.sdk.NavMode
+
+private fun NavLaneData.isActiveAt(time: Long) =
+    enabled && items.isNotEmpty() && (expiresAtElapsedMs <= 0L || time < expiresAtElapsedMs)
+
+/** 高德巡航与导航均可独立下发车道，待机不沿用旧路口的数据。 */
+internal fun ClusterNavSnapshot.activeLanes(time: Long) =
+    lanes?.takeIf { mode != NavMode.STANDBY && it.isActiveAt(time) }
 
 /** 仅协议已定义的高德方向车道图标（0..14、16..20）返回 true；15、21..25 及未知图标绝不伪造直行箭头。 */
 internal fun isKnownLaneIcon(icon: Int): Boolean = icon in 0..14 || icon in 16..20
@@ -51,12 +60,13 @@ class NavLaneLayout {
     fun update(
         lanes: NavLaneData?,
         nowElapsedMs: Long = Long.MIN_VALUE,
-    ) {
-        if (lanes == null || !lanes.enabled || lanes.items.isEmpty()) {
-            reset()
-            return
-        }
-        if (nowElapsedMs > 0L && lanes.expiresAtElapsedMs > 0L && nowElapsedMs >= lanes.expiresAtElapsedMs) {
+    ) = applyLanes(lanes?.takeIf { it.isActiveAt(nowElapsedMs) })
+
+    internal fun updateFrom(snapshot: ClusterNavSnapshot, nowElapsedMs: Long) =
+        applyLanes(snapshot.activeLanes(nowElapsedMs))
+
+    private fun applyLanes(lanes: NavLaneData?) {
+        if (lanes == null) {
             reset()
             return
         }

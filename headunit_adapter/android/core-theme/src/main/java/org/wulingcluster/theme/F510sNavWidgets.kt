@@ -536,7 +536,7 @@ internal class F510sNavWidgets(
             NavSignalPhase.YELLOW -> 1
             NavSignalPhase.GREEN -> 2
         }
-        if (phase != NavSignalPhase.YELLOW && light.remainingSec <= 0) return
+        if (phase != NavSignalPhase.YELLOW && !light.isUntimedGreen && light.remainingSec <= 0) return
 
         val p = style.p.m5
         val x = Layout.SIGNAL_PILLAR_CX
@@ -560,7 +560,7 @@ internal class F510sNavWidgets(
             }
         }
 
-        if (phase != NavSignalPhase.YELLOW) {
+        if (phase != NavSignalPhase.YELLOW && !light.isUntimedGreen) {
             val color = if (phase == NavSignalPhase.RED) p.red else p.green
             val size = if (light.remainingSec >= 100) 42f else NavMaterial.SIGNAL_SEC
             val digits = style.distanceText(size)

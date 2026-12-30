@@ -65,7 +65,7 @@ internal object NavBindingSignals {
         if (!nav.active() || nav.trafficLight == null) return null
         val r = resolver()
         if (dir != 0 || nav.mode == NavMode.CRUISE) {
-            val count = r.group.resolve(nav.trafficLight, now)
+            val count = r.group.resolve(nav.trafficLight, now, nav.mode)
             if (dir != 0) {
                 for (i in 0 until count) if (r.group[i].dir == dir) return r.group[i]
                 return null
@@ -81,7 +81,7 @@ internal object NavBindingSignals {
     private fun registerLights() {
         Group("light.") { nav, now ->
             if (!nav.active()) null else {
-                val count = resolver().group.resolve(nav.trafficLight, now)
+                val count = resolver().group.resolve(nav.trafficLight, now, nav.mode)
                 // 路线导航的旧版单灯包可无方向。保持总数与主灯可见性一致，不给它补方向。
                 if (count == 0 && nav.guiding() && nav.trafficLight?.items?.isEmpty() == true &&
                     light(nav, now, 0) != null) 1 else count

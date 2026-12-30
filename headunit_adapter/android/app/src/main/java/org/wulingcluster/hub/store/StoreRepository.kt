@@ -23,6 +23,7 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import org.wulingcluster.hub.ClusterHubRuntime as Hub
+import org.wulingcluster.hub.themeVehicleModels
 import org.wulingcluster.theme.ThemeManifest
 import org.wulingcluster.theme.ThemePackage
 
@@ -49,7 +50,7 @@ class StoreRepository private constructor(context: Context) {
     val model: String get() {
         val link = Hub.link.value
         val id = if (link.vehicleFresh) link.deviceInfo.modelId else Hub.targetSelection.value
-        return id.takeIf { it == "F510S" || it == "F510C" || it == "F410S" }.orEmpty()
+        return id.takeIf { it in themeVehicleModels }.orEmpty()
     }
 
     private val sources = ConcurrentHashMap<String, StoreInfo>()

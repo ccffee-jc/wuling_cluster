@@ -20,11 +20,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import org.wulingcluster.hub.store.*
+import org.wulingcluster.hub.themeVehicleModels
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
 
-internal val storeModels = linkedMapOf("F510S" to "星光 S", "F510C" to "星光", "F410S" to "宝骏云海")
+internal val storeModels = themeVehicleModels
 internal val workVersion = Regex("""(?:0|[1-9][0-9]{0,3})(?:\.(?:0|[1-9][0-9]{0,3})){2}""")
 
 internal fun storeDate(utc: String): String =

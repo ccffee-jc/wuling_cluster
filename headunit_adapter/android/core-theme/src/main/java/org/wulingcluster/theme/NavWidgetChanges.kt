@@ -102,15 +102,11 @@ private fun guidanceChanged(old: ClusterNavSnapshot, new: ClusterNavSnapshot, pr
         !F510sNavVisualGeometry.isSameManeuverCache(old.vectorAt(previous), new.vectorAt(now))
 }
 
-private fun ClusterNavSnapshot.activeLanes(time: Long) = lanes?.takeIf {
-    it.enabled && it.items.isNotEmpty() && (it.expiresAtElapsedMs <= 0L || time < it.expiresAtElapsedMs)
-}?.items
-
 private fun roadChanged(old: ClusterNavSnapshot, new: ClusterNavSnapshot, previous: Long, now: Long): Boolean {
     // 路面仅模拟/离线回退时可能使用定位速度，坐标、时间戳和轨迹不参与绘制。
     if ((old.location?.speedKmh ?: 0f) != (new.location?.speedKmh ?: 0f)) return true
-    return new.mode == NavMode.NAVIGATING && (old.activeLanes(previous) != new.activeLanes(now) ||
-        guidanceChanged(old, new, previous, now))
+    return old.activeLanes(previous)?.items != new.activeLanes(now)?.items ||
+        (new.mode == NavMode.NAVIGATING && guidanceChanged(old, new, previous, now))
 }
 
 private fun trafficChanged(old: NavTmcData?, new: NavTmcData?, previous: Long, now: Long): Boolean {
@@ -142,6 +138,7 @@ private fun lightChanged(old: ClusterNavSnapshot, new: ClusterNavSnapshot, previ
     if (a.items.size != b.items.size) return true
     if (a.items.isEmpty()) {
         val logic = F510sAmapNavVectorLogic
+        if (a.isUntimedGreenActive(previous) != b.isUntimedGreenActive(now)) return true
         val phase = logic.resolveTrafficLightPhase(a, previous)
         return phase != logic.resolveTrafficLightPhase(b, now) || a.dir != b.dir || a.waitRound != b.waitRound ||
             logic.resolveTrafficLightDisplaySec(a, phase, previous) != logic.resolveTrafficLightDisplaySec(b, phase, now)
@@ -153,6 +150,7 @@ private fun lightChanged(old: ClusterNavSnapshot, new: ClusterNavSnapshot, previ
         if (x.dir != y.dir || x.status != y.status || x.waitRound != y.waitRound ||
             (x.redCountDownSec > 0) != (y.redCountDownSec > 0) ||
             (x.greenLastSec > 0) != (y.greenLastSec > 0) ||
+            a.isUntimedGreenActive(previous, x) != b.isUntimedGreenActive(now, y) ||
             a.itemRemainingSec(x, previous) != b.itemRemainingSec(y, now)
         ) return true
     }
