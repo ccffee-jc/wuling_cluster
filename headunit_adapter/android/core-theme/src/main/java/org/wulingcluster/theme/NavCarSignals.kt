@@ -39,8 +39,8 @@ internal class NavCarLayer(
     val name: String,
     val x: Int,
     val y: Int,
-    private val mask: Int = 0,
-    private val expected: Int = mask,
+    val mask: Int = 0,
+    val expected: Int = mask,
 ) {
     val beamReach = if (mask == NavCarSignals.LOW_BEAM || mask == NavCarSignals.HIGH_BEAM) -y else 0
 

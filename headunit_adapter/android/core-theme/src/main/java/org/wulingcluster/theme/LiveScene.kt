@@ -20,7 +20,9 @@ private val L31MusicRenderState?.wideCardVisible: Boolean
 /** Only these visuals consume the interpolated speed or power. Text always uses the sample. */
 internal val ThemeWidget.usesGaugeMotion: Boolean
     get() = type == WidgetType.ARC_GAUGE || type == WidgetType.PROGRESS_BAR ||
-        (type == WidgetType.INSTRUMENT && component?.group == ComponentGroup.GAUGE)
+        (type == WidgetType.INSTRUMENT && component?.group == ComponentGroup.GAUGE &&
+            !visual.startsWith(OfficialDial.PREFIX)) ||
+        effects?.shape?.kind == EffectShape.SEGMENTS
 
 /** Preserve the authored 30 fps feel across frame rates without counting idle time as movement. */
 internal fun gaugeFactor(deltaMs: Long, moving: Boolean, retention: Float): Float {
@@ -46,6 +48,11 @@ class LiveScene(val theme: ThemePackage) {
     internal val compiled = theme.baked ?: ThemeCompiler.compile(theme)
     private val nodes = compiled.nodes
     private val index = compiled.index
+    private val screen = PaintArea(0, 0, theme.manifest.width, theme.manifest.height)
+    private val effects = nodes.indices.filter { nodes[it].widget.effects != null }
+        .map { LiveEffect(it, nodes[it].widget, screen) }
+    private val effectMap = effects.associateBy { nodes[it.index].widget.id }
+    internal fun effect(id: String) = effectMap[id]
     private var runtimeDeadline = Long.MAX_VALUE
     private var bindings = BindingFrame.empty
     internal var previousBindings = BindingFrame.empty
@@ -189,7 +196,7 @@ class LiveScene(val theme: ThemePackage) {
         get() {
             val state = last ?: return false
             return (speedAnimated && speed != state.speedKmh.toFloat()) ||
-                (powerAnimated && power != state.powerPct.toFloat())
+                (powerAnimated && power != state.powerPct.toFloat()) || effects.any { it.needsTick }
         }
 
     var nextBlink = Long.MAX_VALUE
@@ -348,19 +355,28 @@ class LiveScene(val theme: ThemePackage) {
             now / 1000 != frameTime / 1000)
         val mediaRefresh = index.extraMedia.intersects(eligible) && (repaintAll || musicChanged || progressDue)
         if (!runtimeActive) runtimeDeadline = Long.MAX_VALUE
-        if (runtimeDue || navRefresh || mediaRefresh || repaintAll) {
+        // 告警抢占与方向盘翻页可以在曲目和车况都未更新时独立改变副舱。
+        val selectedBay = if (index.bayRules.intersects(eligible))
+            L31AuroraWingLogic.selectedBay(s, prefs, newMedia) else null
+        val bayRulesChanged = selectedBay != bindings.selectedBay
+        if (runtimeDue || navRefresh || mediaRefresh || repaintAll || bayRulesChanged) {
             val values = if (runtimeDue) {
                 val wall = System.currentTimeMillis()
                 runtimeDeadline = now + 1000L - wall % 1000L
                 RuntimeBindings.sample(wall)
             } else if (runtimeActive) bindings.runtime else emptyMap()
-            bindings = BindingFrame(if (navActive) nav else ClusterNavSnapshot.EMPTY, now, newMedia, values)
+            bindings = BindingFrame(if (navActive) nav else ClusterNavSnapshot.EMPTY, now, newMedia, values, selectedBay)
+            if (bayRulesChanged) candidates.or(index.bayRules)
             if (runtimeDue) candidates.or(index.runtime)
             if (navRefresh) candidates.or(index.navigation)
             if (mediaRefresh) candidates.or(index.extraMedia)
             candidates.and(eligible)
         }
         BindingFrame.current = bindings
+        for (effect in effects) {
+            effect.beginFrame(repaintAll)
+            if (effect.deadline <= now || advanceMotion && effect.needsTick) candidates.set(effect.index)
+        }
         if (changed || !candidates.isEmpty) {
             var rebuild = changed
             var cursor = candidates.nextSetBit(0)
@@ -368,7 +384,12 @@ class LiveScene(val theme: ThemePackage) {
                 val i = cursor
                 cursor = candidates.nextSetBit(i + 1)
                 val w = nodes[i].widget
-                val shown = nodes[i].enabled(s)
+                var shown = nodes[i].enabled(s)
+                if (w.effects != null) {
+                    val effect = effectMap.getValue(w.id)
+                    if (effect.update(shown, s, now)) dirty.set(i)
+                    shown = effect.frame != null
+                }
                 if (visible[i] != shown) {
                     visible[i] = shown
                     visibilityChanges.set(i)
@@ -423,16 +444,14 @@ class LiveScene(val theme: ThemePackage) {
         if (powerAnimated && previousPower != power) dirty.or(index.power)
 
         val oldBayMode = bayMode
-        bayMode = if (!bayVisible) null else {
-            val stage = L31AuroraWingLogic.resolveStageMode(s, prefs, true, media)
-            L31AuroraWingLogic.displayedBay(s, stage, prefs, media, true)
-        }
+        bayMode = if (!bayVisible) null else selectedBay ?: L31AuroraWingLogic.selectedBay(s, prefs, media)
         // 同级故障互换时文案也会改变，手动翻到音乐或行程后同样要更新标题旁的提醒。
         val reminderChanged = bayVisible && old != null && old !== s &&
             L31AuroraWingLogic.panelAlerts(old) != L31AuroraWingLogic.panelAlerts(s)
         val paletteChanged = visualPrefs.colorTone != prefs.colorTone ||
             visualPrefs.followVehicleDayNight != prefs.followVehicleDayNight ||
             visualPrefs.manualDayMode != prefs.manualDayMode
+        if (paletteChanged) dirty.or(index.dial)
         visualPrefs = prefs
         nextMediaCheck = when {
             !mediaTickVisible || !playing -> Long.MAX_VALUE
@@ -440,6 +459,7 @@ class LiveScene(val theme: ThemePackage) {
             else -> nextMediaCheck
         }
         nextBlink = min(nextMediaCheck, runtimeDeadline)
+        for (effect in effects) nextBlink = min(nextBlink, effect.deadline)
         if (navActive && nav !== ClusterNavSnapshot.EMPTY)
             nextBlink = min(nextBlink, now + 1000L - now % 1000L)
         for (i in blinking) {
@@ -577,6 +597,8 @@ class LiveScene(val theme: ThemePackage) {
     private fun dynamicChanged(w: ThemeWidget): Boolean {
         val key = w.binding
         if (!(key.isNavBinding || key.isRuntimeBinding || key.isExtraMedia)) return false
+        if (key == "nav.diagnostics.connectionState" && w.visual == NavigationPart.CONNECTION)
+            return NavigationPart.connectionHint(previousBindings.nav) != NavigationPart.connectionHint(bindings.nav)
         return if (w.type == WidgetType.TEXT && w.precision < 0) previousBindings.text(key) != bindings.text(key)
             else previousBindings.number(key) != bindings.number(key) || previousBindings.text(key) != bindings.text(key)
     }
@@ -587,6 +609,11 @@ class LiveScene(val theme: ThemePackage) {
         b: StandardVehicleState,
     ): Boolean {
         if (w.modeTint && a.driveModeDisplay != b.driveModeDisplay) return true
+        if (w.isDialPower && (a.powerKw != b.powerKw || a.powerPct != b.powerPct)) return true
+        if (w.visual == OfficialOdometer.TOTAL_UNIT && (a.odoKm != b.odoKm || a.vehicleFresh != b.vehicleFresh)) return true
+        if (w.visual == OfficialOdometer.TRIP_CAPTION && (a.tripKm != b.tripKm || a.vehicleFresh != b.vehicleFresh)) return true
+        if ((w.visual == OfficialDial.NEEDLE || w.visual == OfficialDial.TRAIL_KEY) &&
+            Signals.number(w.binding, a) != Signals.number(w.binding, b)) return true
         if (w.type == WidgetType.PAGE_CARD) return pageChanged(a, b)
         if (w.carSkin?.custom == true) return w.carSkin.changed(a, b)
         // A bay mode switch is handled separately after resolving media and vehicle alerts.

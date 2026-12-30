@@ -14,6 +14,7 @@ internal class OfficialRoadComponents {
     private val symbols by lazy { NavAssistRoadCanvas() }
     private val takeover by lazy { NavTakeoverCanvas() }
     private val messages by lazy { NavRoadMessageCanvas() }
+    private val messageLanes = NavLaneLayout()
 
     fun clear() {
         navigation?.clearCache()
@@ -35,19 +36,29 @@ internal class OfficialRoadComponents {
             ClusterComponent.NAVIGATION, ClusterComponent.NAV_LANES, ClusterComponent.ASSIST_ROAD -> {
                 val panorama = kind == ClusterComponent.NAVIGATION
                 val carOnly = kind == ClusterComponent.ASSIST_ROAD
+                if (!panorama && widget.visual == RoadTemplates.MESSAGES) {
+                    // 独立提示沿用同一时刻车道有效性，即使道路本体未重绘也能独立刷新。
+                    if (!carOnly && nav.mode == NavMode.NAVIGATING) messageLanes.update(nav.lanes, elapsedMs)
+                    else messageLanes.reset()
+                    drawMessages(canvas, widget, state, messageLanes.hasProtocolData, palette)
+                    return
+                }
                 // 独立车况道路使用单独的时钟，避免与同一主题中的导航路线互相重置虚线相位。
                 val renderer = if (carOnly) {
                     vehicleRoad ?: F510sAmapNavVectorRenderer(showRoadMessages = true).also { vehicleRoad = it }
                 } else {
                     navigation ?: F510sAmapNavVectorRenderer(showRoadMessages = true).also { navigation = it }
                 }
+                val standby = carOnly && widget.visual == NavigationPart.STANDBY
+                val top = if (standby) Nav.STAGE_TOP + 44f else ROAD_TOP
+                val bottom = if (standby) Nav.STAGE_TOP + 276f else ROAD_BOTTOM
                 canvas.fit(
                     widget,
                     if (panorama) Nav.STAGE_WIDTH else ROAD_RIGHT - ROAD_LEFT,
-                    if (panorama) Nav.STAGE_HEIGHT else ROAD_BOTTOM - ROAD_TOP,
+                    if (panorama) Nav.STAGE_HEIGHT else bottom - top,
                 ) {
                     val centerY = if (panorama) (Nav.STAGE_TOP + Nav.STAGE_BOTTOM) / 2f
-                        else (ROAD_TOP + ROAD_BOTTOM) / 2f
+                        else (top + bottom) / 2f
                     translate(-Nav.STAGE_CX, -centerY)
                     renderer.render(
                         this, if (carOnly) ClusterNavSnapshot.EMPTY else nav, palette,
@@ -55,16 +66,13 @@ internal class OfficialRoadComponents {
                         navRoadAdvance = roadAdvance, roadOnly = !panorama,
                         allowNavRoadSimSpeed = !carOnly && allowSimSpeed,
                         allowNavRoadOfflineFallback = !carOnly && allowOfflineFallback,
+                        visualParams = widget.paramsValue,
+                        inlineRoadMessages = panorama || widget.visual != RoadTemplates.SURFACE,
+                        standbySurface = standby,
                     )
                 }
             }
-            ClusterComponent.ROAD_MESSAGES -> {
-                if (messages.prepare(state, lanes = false) <= ROAD_TOP) return
-                canvas.fit(widget, ROAD_RIGHT - ROAD_LEFT, 48f) {
-                    translate(-NavCarPose.CX, -ROAD_TOP - 24f)
-                    messages.draw(this, palette.m5)
-                }
-            }
+            ClusterComponent.ROAD_MESSAGES -> drawMessages(canvas, widget, state, false, palette)
             ClusterComponent.TAKEOVER -> {
                 val level = NavAssistDisplay.takeoverFor(state)
                 if (level !in 1..3) return
@@ -86,6 +94,18 @@ internal class OfficialRoadComponents {
                 }
             }
             else -> Unit
+        }
+    }
+
+    private fun drawMessages(
+        canvas: Canvas, widget: ThemeWidget, state: StandardVehicleState, lanes: Boolean,
+        palette: L31AuroraWingPalette,
+    ) {
+        if (messages.prepare(state, lanes) <= ROAD_TOP) return
+        val h = RoadTemplates.MESSAGE_HEIGHT.toFloat()
+        canvas.fit(widget, ROAD_RIGHT - ROAD_LEFT, h) {
+            translate(-NavCarPose.CX, -ROAD_TOP - h / 2f)
+            messages.draw(this, palette.m5)
         }
     }
 

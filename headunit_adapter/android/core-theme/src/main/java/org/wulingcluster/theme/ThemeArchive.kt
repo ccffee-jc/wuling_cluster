@@ -79,7 +79,7 @@ fun newThemeId() = "custom_" + UUID.randomUUID().toString()
 internal val themeImageExtensions = setOf("png", "webp", "jpg", "jpeg")
 
 internal fun ThemeWidget.imagePaths() =
-    listOf(assetDark, assetLight).filter { it.isNotBlank() } + carSkin?.paths.orEmpty() +
+    listOf(assetDark, assetLight).filter { it.isNotBlank() } + carSkin?.paths.orEmpty() + effects?.imagePaths.orEmpty() +
         wallpaper?.styles.orEmpty().mapNotNull {
             when (it.kind) {
                 "image" -> it.asset
@@ -96,19 +96,31 @@ fun ThemePackage.assets() = widgets.flatMap { w ->
 /** Feature floors match the repository validator. Check even non-current layouts
  * so switching vehicles cannot silently drop part of an installed theme. */
 internal fun ThemePackage.portableManifest(): ThemeManifest {
-    require(manifest.minRuntime in 1..3) { "不支持主题运行时 ${manifest.minRuntime}" }
-    var runtime = maxOf(2, manifest.minRuntime)
+    require(manifest.minRuntime in 1..4) { "不支持主题运行时 ${manifest.minRuntime}" }
+    var runtime = maxOf(if ("vehicle.fuel_gauge_percent" in manifest.requiredSignals) 4 else 2, manifest.minRuntime)
     var advanced = false
     fun inspectLayout(layout: ThemePackage) {
         for (widget in layout.widgets) {
-            if (widget.wallpaper != null) runtime = 3
+            if (widget.effects != null || widget.visual.startsWith("native.") ||
+                Signals.wire(widget.binding) == "vehicle.fuel_gauge_percent" ||
+                widget.condition.startsWith("media:bay.") ||
+                widget.condition.substringAfter(':').substringBefore(':') == "vehicle.fuel_gauge_percent" ||
+                (widget.params.isNotBlank() && widget.component in listOf(
+                    ClusterComponent.NAVIGATION, ClusterComponent.NAV_LANES, ClusterComponent.ASSIST_ROAD)) ||
+                (widget.dynamic == DYNAMIC_COVER && widget.assetDark.isBlank() && widget.assetLight.isBlank()))
+                runtime = 4
+            if (widget.wallpaper != null) runtime = maxOf(3, runtime)
             if (widget.wallpaper != null || widget.type == WidgetType.INSTRUMENT ||
                 widget.dynamic.isNotBlank() || widget.borderWidth > 0f) advanced = true
         }
     }
     inspectLayout(this)
     for (id in manifest.variants.keys) inspectLayout(variant(id))
-    val code = maxOf(manifest.minAppVersionCode, if (advanced) 10002 else 1)
+    val code = maxOf(manifest.minAppVersionCode, when {
+        runtime >= 4 -> 10004
+        advanced -> 10002
+        else -> 1
+    })
     return manifest.copy(
         schemaVersion = 2, minRuntime = runtime, minAppVersionCode = code,
         minAppVersionName = if (code >= 10000) {
@@ -147,17 +159,18 @@ class ThemeArchive(
             )
         pkg.scene
         (pkg.assets() + manifest.variants.values).forEach { dir.child(it) }
-        return pkg
+        return pkg.withComponentEditor(doc?.optJSONObject("editor"))
     }
 
     fun save(document: ThemePackage): ThemePackage {
-        val pkg = document.copy(manifest = document.portableManifest())
+        val pkg = document.copy(manifest = document.portableManifest()).cleanComponentMetadata()
         val dir = root.child(pkg.manifest.id)
         require(!pkg.manifest.builtIn && dir.canonicalPath == File(pkg.rootDirPath).canonicalPath)
         pkg.scene
         dir.mkdirs()
         val doc =
             JSONObject().put("manifest", pkg.manifest.toJson()).put("layout", pkg.toLayoutJson())
+        pkg.componentEditorJson()?.let { doc.put("editor", it) }
         val temp = File.createTempFile("saving", ".tmp", dir)
         try {
             temp.writeText(doc.toString())
@@ -361,6 +374,8 @@ fun ThemePackage.variant(id: String): ThemePackage {
                     variants = emptyMap(),
                 ),
             widgets = ThemePackage.parseWidgets(layout, 2),
+            componentRoots = emptySet(),
+            componentDesign = emptyMap(),
         )
         .also { it.scene }
 }

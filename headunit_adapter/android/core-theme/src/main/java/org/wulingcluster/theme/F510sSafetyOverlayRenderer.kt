@@ -339,6 +339,7 @@ object F510sSafetyOverlayRenderer {
         iconProvider: ClusterIconProvider?,
         elapsedMs: Long,
         showAllIconsPreview: Boolean = true,
+        showClock: Boolean = true,
     ): SafetyRenderResult {
         val active = ArrayList<String>(8)
         var failReason: String? = null
@@ -357,14 +358,7 @@ object F510sSafetyOverlayRenderer {
             canvas.drawRect(14f, 49f, (CANVAS_WIDTH - 14).toFloat(), 50f, s.fill)
 
             // Row 1 时钟 (x=16..114)
-            val clockStr = state.clockText.ifBlank { "--:--" }
-            s.text.letterSpacing = 0.04f
-            s.text.typeface = s.boldTypeface
-            s.text.textSize = 28f
-            s.text.textAlign = Paint.Align.CENTER
-            s.text.color = COLOR_TEXT_PRIMARY
-            drawCenteredText(canvas, clockStr, 65f, 26f, s.text)
-            s.text.letterSpacing = 0f
+            if (showClock) drawClock(canvas, state.clockText.ifBlank { "--:--" }, 65f, 26f, COLOR_TEXT_PRIMARY)
 
             // Row 1 垂直分组细线
             s.fill.color = COLOR_BORDER
@@ -1196,6 +1190,17 @@ object F510sSafetyOverlayRenderer {
             s.text.color = COLOR_TEXT_MUTED
             if (kpa != null) canvas.drawText("kPa", x0 + 14f + kw, y0 + cellH - 12f, s.text)
         }
+    }
+
+    internal fun drawClock(canvas: Canvas, text: String, cx: Float, cy: Float, color: Int) {
+        val s = scratchLocal.get() ?: RenderScratch()
+        s.text.letterSpacing = .04f
+        s.text.typeface = s.boldTypeface
+        s.text.textSize = 28f
+        s.text.textAlign = Paint.Align.CENTER
+        s.text.color = color
+        drawCenteredText(canvas, text, cx, cy, s.text)
+        s.text.letterSpacing = 0f
     }
 
     private fun drawCenteredText(canvas: Canvas, text: String, cx: Float, cy: Float, paint: Paint) {

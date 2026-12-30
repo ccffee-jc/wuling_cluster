@@ -5,7 +5,6 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.util.Log
-import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToLong
 import kotlin.math.sin
@@ -114,6 +113,7 @@ internal class InstrumentExtras {
         val media = music.takeIf { Wing.hasValidMedia(it) }
         val guiding = nav.mode == NavMode.NAVIGATING
         val active = nav.mode != NavMode.STANDBY
+        val footer = if (widget.visual == NavigationPart.FOOTER) NavFooterLayout.OFFICIAL else NavFooterLayout.STANDARD
         when (kind) {
             ClusterComponent.MAP_FULLBLEED -> {
                 if (ThemeVisualRegistry.keyOf(widget) == "nav.card") {
@@ -157,9 +157,17 @@ internal class InstrumentExtras {
                 }
             }
             ClusterComponent.NAV_TURN -> if (guiding) {
-                canvas.fit(widget, Nav.CONTENT_LEFT, Nav.TBT_TOP, Nav.CONTENT_RIGHT, Nav.TBT_BOTTOM) {
-                    navigation.prepareWidgets(palette, modeKey)
-                    navigation.drawTurnPanel(canvas, nav, elapsedMs)
+                navigation.prepareWidgets(palette, modeKey)
+                if (widget.visual == NavigationPart.NEXT_TURN) {
+                    canvas.fit(widget, Nav.CONTENT_LEFT, Layout.LIMIT_TOP, Nav.CONTENT_LEFT + 84f, Layout.LIMIT_BOTTOM) {
+                        navigation.drawTurnPanel(canvas, nav, elapsedMs, widget.visual)
+                    }
+                } else {
+                    val right = if (widget.visual == NavigationPart.COMPACT_TURN) Layout.EXIT_RIGHT_WITH_LIGHT + 4f
+                        else Nav.CONTENT_RIGHT
+                    canvas.fit(widget, Nav.CONTENT_LEFT, Nav.TBT_TOP, right, Nav.TBT_BOTTOM) {
+                        navigation.drawTurnPanel(canvas, nav, elapsedMs, widget.visual)
+                    }
                 }
             }
             ClusterComponent.NAV_LIMIT -> if (active) {
@@ -169,29 +177,35 @@ internal class InstrumentExtras {
                 }
             }
             ClusterComponent.NAV_LIGHT -> if (active) {
-                canvas.fit(widget, Layout.SIGNAL_LEFT, Layout.SIGNAL_TOP, Layout.SIGNAL_RIGHT, Layout.SIGNAL_BOTTOM) {
+                val row = widget.visual == NavigationPart.CRUISE_LIGHTS
+                val wide = row || widget.visual == NavigationPart.CRUISE_LIGHTS_ONLY
+                canvas.fit(widget, if (wide) Nav.CONTENT_LEFT else Layout.SIGNAL_LEFT,
+                    if (row) Nav.STAGE_TOP + 44f else Layout.SIGNAL_TOP, Layout.SIGNAL_RIGHT, Layout.SIGNAL_BOTTOM) {
                     navigation.prepareWidgets(palette, modeKey)
-                    navigation.drawLightPanel(canvas, nav, elapsedMs)
+                    navigation.drawLightPanel(canvas, nav, elapsedMs, widget.visual)
                 }
             }
             ClusterComponent.NAV_EVENTS -> if (active) {
-                canvas.fit(widget, Layout.EVENT_LEFT, Layout.EVENT_TOP, Layout.EVENT_RIGHT, Layout.EVENT_BOTTOM) {
+                val inset = if (widget.visual == NavigationPart.EVENTS) NavigationPart.INSET else 0
+                canvas.fit(widget, Layout.EVENT_LEFT - inset, Layout.EVENT_TOP - inset,
+                    Layout.EVENT_RIGHT + inset, Layout.EVENT_BOTTOM + inset) {
                     navigation.prepareWidgets(palette, modeKey).drawEvent(canvas, nav.safetyAlert, nav.camera, elapsedMs)
                 }
             }
             ClusterComponent.NAV_TRIP -> if (guiding && nav.guide != null) {
-                canvas.fit(widget, Nav.CONTENT_LEFT, Layout.FOOTER_TOP, Layout.FOOTER_ETA_RIGHT, Layout.FOOTER_BOTTOM) {
-                    navigation.prepareWidgets(palette, modeKey).drawTrip(canvas, nav.guide)
+                canvas.fit(widget, Nav.CONTENT_LEFT, Layout.FOOTER_TOP, Layout.FOOTER_ETA_RIGHT, footer.bottom) {
+                    navigation.prepareWidgets(palette, modeKey, footer).drawTrip(canvas, nav.guide)
                 }
             }
             ClusterComponent.NAV_TRAFFIC -> if (guiding) {
-                canvas.fit(widget, Layout.TMC_BAR_LEFT, Layout.TMC_TICK_TOP, Layout.TMC_BAR_RIGHT, Layout.TMC_TICK_BOTTOM) {
-                    navigation.prepareWidgets(palette, modeKey).drawHorizontalTmc(canvas, nav.tmc, elapsedMs)
+                canvas.fit(widget, Layout.TMC_BAR_LEFT, footer.tickTop, Layout.TMC_BAR_RIGHT, footer.tickBottom) {
+                    navigation.prepareWidgets(palette, modeKey, footer).drawHorizontalTmc(canvas, nav.tmc, elapsedMs)
                 }
             }
             ClusterComponent.NAV_SERVICE -> if (guiding) {
-                canvas.fit(widget, Layout.SERVICE_LEFT, Layout.FOOTER_TOP, Layout.SERVICE_RIGHT, Layout.FOOTER_BOTTOM) {
-                    navigation.prepareWidgets(palette, modeKey).drawService(canvas, nav.guide)
+                val inset = if (footer == NavFooterLayout.OFFICIAL) NavigationPart.INSET else 0
+                canvas.fit(widget, Layout.SERVICE_LEFT - inset, Layout.FOOTER_TOP, Layout.SERVICE_RIGHT + inset, footer.bottom) {
+                    navigation.prepareWidgets(palette, modeKey, footer).drawService(canvas, nav.guide)
                 }
             }
             ClusterComponent.NAV_ROAD -> if (active) {
@@ -242,8 +256,11 @@ internal class InstrumentExtras {
                     dial(canvas, widget, fraction, p, accent, kind == ClusterComponent.TRAIL)
                 }
             }
-            ClusterComponent.POWER_RAIL -> canvas.fit(widget, 0f, 0f, 280f, 54f) {
-                powerRail(canvas, state, numeric.takeIf { widget.binding == "power_pct" }, p, accent)
+            ClusterComponent.POWER_RAIL -> {
+                val railOnly = widget.visual == GaugeTemplates.NATIVE_RAIL
+                canvas.fit(widget, 0f, if (railOnly) 32f else 0f, 280f, if (railOnly) 48f else 54f) {
+                    powerRail(canvas, state, numeric.takeIf { widget.binding == "power_pct" }, p, accent, railOnly)
+                }
             }
             else -> Unit
         }
@@ -309,9 +326,9 @@ internal class InstrumentExtras {
         label(canvas, snap.artist.ifBlank { "未知歌手" }, 0f, 63f, 288f, 18f, p.sub)
         // 装饰性律动沿播放进度推进。暂停时改画静态暂停标识。
         if (playing) {
-            val phase = snap.estimatePositionMs(now) / 175.0
+            val position = snap.estimatePositionMs(now)
             repeat(5) { i ->
-                val h = 3f + 9f * abs(sin(phase + i * 1.2)).toFloat()
+                val h = playbackBarHalfHeight(position, i)
                 val x = 260f + i * 7f
                 canvas.drawRoundRect(x, 23f - h, x + 4f, 23f + h, 2f, 2f, ink(accent))
             }
@@ -408,10 +425,19 @@ internal class InstrumentExtras {
             if (trail) {
                 oval.set(-rx, -ry, rx, ry)
                 line.strokeWidth = stroke
-                line.color = withAlpha(p.track, .65f)
-                canvas.drawArc(oval, start, sweep, false, line)
+                val tipOnly = w.visual == GaugeTemplates.NATIVE_TIP
+                val bandOnly = w.visual == GaugeTemplates.NATIVE_BAND
+                if (!tipOnly && !bandOnly) {
+                    line.color = withAlpha(p.track, .65f)
+                    canvas.drawArc(oval, start, sweep, false, line)
+                }
                 val delta = (fraction - w.fraction(0f)) * sweep
                 if (delta == 0f) return@offset
+                if (tipOnly) {
+                    val theta = Math.toRadians(angle.toDouble())
+                    canvas.drawCircle(rx * kotlin.math.cos(theta).toFloat(), ry * sin(theta).toFloat(), stroke * .35f, ink(color))
+                    return@offset
+                }
                 line.color = withAlpha(color, .24f)
                 canvas.drawArc(oval, angle - delta, delta, false, line)
                 val step = delta.coerceIn(-42f, 42f) / 20f
@@ -422,6 +448,7 @@ internal class InstrumentExtras {
                     line.color = trailAlpha[i] or rgb
                     canvas.drawArc(oval, a, segment, false, line)
                 }
+                if (bandOnly) return@offset
                 val theta = Math.toRadians(angle.toDouble())
                 canvas.drawCircle(rx * kotlin.math.cos(theta).toFloat(), ry * sin(theta).toFloat(), stroke * .35f, ink(p.tip))
             } else {
@@ -440,6 +467,7 @@ internal class InstrumentExtras {
                     needleHalfWidth = halfWidth
                 }
                 canvas.drawPath(needle, ink(color))
+                if (w.visual == GaugeTemplates.NATIVE_BLADE) return@offset
                 canvas.drawCircle(0f, 0f, r * .084f, ink(p.div))
                 canvas.drawCircle(0f, 0f, r * .058f, ink(color))
                 canvas.drawCircle(0f, 0f, r * .024f, ink(p.ink))
@@ -449,7 +477,9 @@ internal class InstrumentExtras {
 
     private var lastKw = 0
     private var kwLabel = "0 kW"
-    private fun powerRail(canvas: Canvas, state: StandardVehicleState, numeric: Float?, p: M5Tokens, accent: Int) {
+    private fun powerRail(
+        canvas: Canvas, state: StandardVehicleState, numeric: Float?, p: M5Tokens, accent: Int, railOnly: Boolean,
+    ) {
         val target = state.powerPct.coerceIn(-100, 100)
         val conflict = Wing.isPowerDirectionMismatch(state.powerKw, target)
         val value = if (conflict || target == 0) 0f else
@@ -459,13 +489,15 @@ internal class InstrumentExtras {
             value >= 70 -> p.hot
             else -> accent
         }
-        if (lastKw != state.powerKw) {
-            lastKw = state.powerKw
-            kwLabel = Wing.formatPowerKw(state.powerKw) + " kW"
+        if (!railOnly) {
+            if (lastKw != state.powerKw) {
+                lastKw = state.powerKw
+                kwLabel = Wing.formatPowerKw(state.powerKw) + " kW"
+            }
+            label(canvas, "回收", 4f, 23f, 56f, 15f, if (value < 0f) p.green else p.sub)
+            label(canvas, "驱动", 276f, 23f, 56f, 15f, if (value > 0f) color else p.sub, align = Paint.Align.RIGHT)
+            label(canvas, if (conflict) "—" else kwLabel, 140f, 24f, 150f, 22f, p.ink, true, Paint.Align.CENTER)
         }
-        label(canvas, "回收", 4f, 23f, 56f, 15f, if (value < 0f) p.green else p.sub)
-        label(canvas, "驱动", 276f, 23f, 56f, 15f, if (value > 0f) color else p.sub, align = Paint.Align.RIGHT)
-        label(canvas, if (conflict) "—" else kwLabel, 140f, 24f, 150f, 22f, p.ink, true, Paint.Align.CENTER)
         canvas.drawRoundRect(4f, 36f, 137f, 44f, 4f, 4f, ink(p.empty))
         canvas.drawRoundRect(143f, 36f, 276f, 44f, 4f, 4f, ink(p.empty))
         if (value != 0f) {

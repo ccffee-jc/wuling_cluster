@@ -71,6 +71,7 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
         }
     }
 
+    private val speedLabel = Reading()
     private val cruiseSpeedLabel = Reading()
     private val takeoverIcon = NavTakeoverCanvas()
     private val evLabel = Reading()
@@ -119,8 +120,11 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
         synchronized(renderLock) {
             paletteBundle?.recycle()
             paletteBundle = null
+            dialPalette = null
+            leafColors.clear()
             coverCache?.recycle()
             coverCache = null
+            bayProgressPaint = null
             navVectorRenderer?.clearCache()
             dayNightDebouncer.reset()
             resetMotionState()
@@ -222,19 +226,12 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
             canvas.bodyRegion(regions, L31Regions.bay, bundle) {
                 val navMusic = isNavVectorMode && bayMode == L31RightBayMode.MUSIC && musicState != null
                 if (!navMusic) bayLyrics.reset()
-                val critical = VehicleAlerts.criticalMask(state)
-                val tires = VehicleAlerts.tireWarning(state)
                 when (bayMode) {
-                    L31RightBayMode.ALERT_S5 -> if (critical != 0L) {
-                        drawFaultDetails(canvas, state, p.m5, critical, tires)
-                    } else drawTires(canvas, state, p.m5, alert = tires)
-                    L31RightBayMode.TPMS -> drawTires(canvas, state, p.m5, alert = tires, critical = critical)
                     L31RightBayMode.MUSIC -> drawMusicBayLocked(canvas, musicState, elapsedMs, frozen, bundle, navMusic)
                     L31RightBayMode.TRIP -> drawTripBayLocked(canvas, state, bundle)
+                    L31RightBayMode.ALERT_S5, L31RightBayMode.TPMS -> Unit
                 }
-                if ((critical != 0L || tires) && (bayMode == L31RightBayMode.TRIP || bayMode == L31RightBayMode.MUSIC)) {
-                    drawBayReminder(canvas, p.m5, critical)
-                }
+                drawBaySafety(canvas, state, p.m5, bayMode)
                 navLyricsScrolling = navMusic && bayLyrics.isScrolling
             }
 
@@ -347,6 +344,7 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
         drawOpaqueBackground: Boolean = true,
         fixedDateText: String? = null,
         lampsOnly: Boolean = false,
+        detachedLabels: Boolean = false,
     ): SafetyRenderResult {
         val topBarMode = L31AuroraWingLogic.resolveTopBarMode(state, prefs)
         val missingIcons = ArrayList<String>(4)
@@ -371,9 +369,9 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
                     if (drawOpaqueBackground) {
                         canvas.drawBitmap(bundle.background, 0f, 0f, scratch.bmpPaint)
                     }
-                    canvas.label(state.clockText.ifBlank { "--:--" }, 24f, 37f, 26f, t.ink, maxWidth = 92f)
+                    if (!detachedLabels) drawTopClock(canvas, state.clockText.ifBlank { "--:--" }, 24f, 28f, t.ink)
                     drawGearStripLocked(canvas, state, bundle)
-                    canvas.label(state.driveModeDisplay.label, 770f, 35f, 17f, t.ink, align = Paint.Align.CENTER)
+                    if (!detachedLabels) drawTopMode(canvas, state.driveModeDisplay.label, 770f, 30f, t.ink)
                     if (topBarMode != L31TopBarMode.INSPECT_45) {
                         val date = fixedDateText ?: lastFixedDateText ?: run {
                             ensureDateStringsLocked()
@@ -669,6 +667,14 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
         restoreToCount(saved)
     }
 
+    internal fun drawTopClock(canvas: Canvas, text: String, x: Float, cy: Float, color: Int) {
+        canvas.label(text, x, cy + 9f, 26f, color, maxWidth = 92f)
+    }
+
+    internal fun drawTopMode(canvas: Canvas, text: String, cx: Float, cy: Float, color: Int) {
+        canvas.label(text, cx, cy + 5f, 17f, color, align = Paint.Align.CENTER)
+    }
+
     /** 数字只压缩宽度，不截断有效位；歌曲等自由文本使用 drawFittedText。 */
     private fun Canvas.label(
         value: String, x: Float, y: Float, size: Float, color: Int, bold: Boolean = false,
@@ -718,37 +724,148 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
         }
         bundle.dialSpeed = -1
         if (!speedValid) return
-        val p = bundle.palette.m5
         val a = L31AuroraWingLogic.speedAngle(v)
-        if (v > 0) {
-            val sweep = a - 128f
-            canvas.arc(151f, 128f, sweep, alpha(p.ice, .75f), L31AuroraWingLogic.SPEED_ARC_WIDTH)
-            canvas.arc(148f, 128f, sweep, bundle.modeTrail, 3f)
-            val start = max(128f, a - 28f)
-            val step = (a - start) / 28f
-            for (i in 1 until 28) {
-                val angle = start + step * i
-                canvas.arc(134.5f, angle, step + .04f, bundle.outerTrail[i], 33f)
-                canvas.arc(149f, angle, step + .04f, bundle.innerTrail[i], 11f)
-                canvas.arc(151f, angle, step + .04f, bundle.edgeTrail[i], 2f)
-            }
-        }
-        val dx = cos(a * DEG_TO_RAD).toFloat()
-        val dy = sin(a * DEG_TO_RAD).toFloat()
-        canvas.glow(196f + 146f * dx, 278f + 146f * dy, 26f, 26f, bundle.iceGlow, if (p.day) .10f else .26f)
-        canvas.spoke(dx, dy, 126f, 157f, alpha(p.ice, .10f), 9f)
-        canvas.spoke(dx, dy, 127f, 156f, alpha(p.ice, .28f), 5f)
-        canvas.spoke(dx, dy, 128f, 155f, p.needle, 2.6f)
-        canvas.spoke(dx, dy, 150f, 157f, p.tip, 1.5f)
+        if (v > 0) drawTrail(canvas, bundle, a, 128f, L31AuroraWingLogic.SPEED_ARC_WIDTH)
+        drawNeedle(canvas, bundle, a, 2.6f)
         bundle.dialSpeed = v
     }
 
-    private fun drawSpeedNumbersLocked(canvas: Canvas, bundle: PaletteBundle, speedKmh: Int) {
+    private fun drawTrail(
+        canvas: Canvas, bundle: DialPalette, a: Float, startAngle: Float, width: Float, tint: Rail? = null,
+    ) {
         val p = bundle.palette.m5
-        val v = speedKmh.coerceIn(0, SPEED_TEXT.lastIndex)
-        val value = if (speedKmh >= 0) SPEED_TEXT[v] else "—"
+        val sweep = a - startAngle
+        canvas.arc(151f, startAngle, sweep, alpha(tint?.color ?: p.ice, .75f), width)
+        canvas.arc(148f, startAngle, sweep, tinted(bundle.modeTrail, tint), 3f)
+        val start = a - sweep.coerceIn(-28f, 28f)
+        val step = (a - start) / 28f
+        for (i in 1 until 28) {
+            val angle = start + step * i
+            canvas.arc(134.5f, angle, step + .04f, tinted(bundle.outerTrail[i], tint), 33f)
+            canvas.arc(149f, angle, step + .04f, tinted(bundle.innerTrail[i], tint), 11f)
+            canvas.arc(151f, angle, step + .04f, tinted(bundle.edgeTrail[i], tint), 2f)
+        }
+    }
+
+    private fun tinted(color: Int, tint: Rail?) =
+        if (tint == null) color else (color and -0x1000000) or (tint.color and 0xffffff)
+
+    private fun drawNeedle(canvas: Canvas, bundle: DialPalette, a: Float, width: Float, tint: Rail? = null) {
+        val p = bundle.palette.m5
+        val dx = cos(a * DEG_TO_RAD).toFloat()
+        val dy = sin(a * DEG_TO_RAD).toFloat()
+        canvas.glow(196f + 146f * dx, 278f + 146f * dy, 26f, 26f, tint?.glow ?: bundle.iceGlow, if (p.day) .10f else .26f)
+        canvas.spoke(dx, dy, 126f, 157f, alpha(tint?.color ?: p.ice, .10f), 9f)
+        canvas.spoke(dx, dy, 127f, 156f, alpha(tint?.color ?: p.ice, .28f), 5f)
+        canvas.spoke(dx, dy, 128f, 155f, tint?.color ?: p.needle, width)
+        canvas.spoke(dx, dy, 150f, 157f, tint?.tip ?: p.tip, 1.5f)
+    }
+
+    // The converted dashboard has no dependency on the backing store of the full theme.
+    private var dialPalette: DialPalette? = null
+
+    private fun leafPalette(state: StandardVehicleState, prefs: L31VisualPrefs): DialPalette {
+        val palette = L31AuroraWingPalette.resolve(
+            prefs.colorTone, if (prefs.followVehicleDayNight) !state.themeDark else prefs.manualDayMode,
+        )
+        val mode = state.driveModeDisplay.paletteKey
+        return dialPalette?.takeIf { it.palette.id == palette.id && it.modeKey == mode }
+            ?: DialPalette(palette, mode).also { dialPalette = it }
+    }
+
+    private val leafColors = mutableMapOf<Int, Rail>()
+
+    /** Keep the original optical treatment on individual leaves. A node with an edited
+     * typeface, colour, format or data source uses the ordinary theme painter instead. */
+    internal fun drawDialLeaf(
+        canvas: Canvas, w: ThemeWidget, state: StandardVehicleState, prefs: L31VisualPrefs,
+        accent: Int,
+    ): Boolean {
+        val source = OfficialDial.originalStyle(w) ?: return false
+        val b = leafPalette(state, prefs)
+        val p = b.palette.m5
+        // A colour change must never turn a small halo into an opaque ellipse or
+        // route the independent needle to the generic full arc renderer.
+        val tint = if (w.modeTint == source.modeTint && w.accentColor == source.accentColor &&
+            w.colorDark == source.colorDark && w.colorLight == source.colorLight) null else {
+            val color = if (w.type == WidgetType.BACKGROUND && !w.modeTint)
+                runCatching { Color.parseColor(if (state.themeDark) w.colorDark else w.colorLight) }
+                    .getOrDefault(accent) else accent
+            if (leafColors.size >= 64) leafColors.clear()
+            leafColors.getOrPut(color) { Rail(color, color, power = true) }
+        }
+        val sx = w.width.toFloat() / source.width
+        val sy = w.height.toFloat() / source.height
+        val weight = w.stroke / min(sx, sy)
+        val saved = canvas.save()
+        try {
+            if (!canvas.clipRect(w.x, w.y, w.x + w.width, w.y + w.height)) return true
+            canvas.translate(w.x.toFloat(), w.y.toFloat())
+            canvas.scale(sx, sy)
+            if (w.visual == OfficialDial.CRUISE_VALUE || w.visual == OfficialDial.CRUISE_LABEL) {
+                val speed = NavDriverAssist.forVehicle(state)?.setSpeedKmh ?: return true
+                val cx = source.width * .5f
+                if (w.visual == OfficialDial.CRUISE_VALUE) {
+                    val number = cruiseSpeedLabel(speed.toLong())
+                    setTextStyle(scratch.text, 23f, p.ink, true, Paint.Align.CENTER)
+                    scratch.text.getTextBounds(number, 0, number.length, scratch.srcRect)
+                    canvas.label(number, cx, 17f - scratch.srcRect.exactCenterY(), 23f, p.ink, true, Paint.Align.CENTER, 39f)
+                } else canvas.label("设定", cx, 15f, 15f, p.sub, align = Paint.Align.CENTER)
+                PriorityRegions.mark(canvas, 0f, 0f, source.width.toFloat(), source.height.toFloat())
+                return true
+            }
+            canvas.translate(-source.x.toFloat(), -source.y.toFloat() - OfficialDial.TOP)
+            when (w.visual) {
+                OfficialDial.HALO -> canvas.glow(116f, 286f, 172f, 150f, tint?.glow ?: b.iceGlow, if (p.day) .04f else .079f)
+                OfficialDial.MODE_HALO -> canvas.glow(194f, 298f, 181f, 160f, tint?.glow ?: b.modeGlow, if (p.day) .012f else .027f)
+                OfficialDial.BASE_HALO -> canvas.glow(196f, 438f, 118f, 18f, tint?.glow ?: b.iceGlow, if (p.day) .04f else .12f)
+                OfficialDial.BASE_LINE -> canvas.shade(92f, 447f, 300f, 1f, tint?.gradient ?: b.dialLine)
+                OfficialDial.TICKS -> drawTicks(canvas, p, includeText = false)
+                OfficialDial.SPEED -> drawSpeedDigits(canvas, b, if (state.vehicleFresh == false) -1 else state.speedKmh, 118f)
+                OfficialDial.UNIT -> canvas.label(w.format, 196f, 327f, 19f, p.sub, align = Paint.Align.CENTER)
+                OfficialDial.TRAIL_KEY, OfficialDial.NEEDLE -> {
+                    val value = Signals.number(w.binding, state) ?: return true
+                    if (w.binding == "speed_kmh" && value < 0f) return true
+                    val fraction = w.fraction(value)
+                    val angle = w.arcStart + w.arcSweep * fraction
+                    if (w.visual == OfficialDial.NEEDLE) drawNeedle(canvas, b, angle, weight, tint)
+                    else if (fraction != w.fraction(0f))
+                        drawTrail(canvas, b, angle, w.arcStart + w.arcSweep * w.fraction(0f), weight, tint)
+                }
+                OfficialDial.KW, OfficialDial.KW_UNIT, OfficialDial.PERCENT, OfficialDial.RAIL -> {
+                    if (state.vehicleFresh == false) return w.visual != OfficialDial.KW
+                    drawPowerRail(canvas, state, b, w.visual, tint)
+                }
+                else -> {
+                    val arc = OfficialDial.arcByVisual[w.visual]
+                    if (arc != null) {
+                        val color = if (arc.alpha == 1f) p.track else alpha(p.tick, arc.alpha)
+                        canvas.arc(arc.radius.toFloat(), w.arcStart, w.arcSweep, color, weight)
+                    } else {
+                        val mark = OfficialDial.markByVisual[w.visual] ?: return false
+                        setTextStyle(scratch.text, 13f, p.sub, false, Paint.Align.CENTER)
+                        scratch.text.getTextBounds(w.format, 0, w.format.length, scratch.srcRect)
+                        canvas.drawText(w.format, mark.x, mark.y - scratch.srcRect.exactCenterY(), scratch.text)
+                    }
+                }
+            }
+        } finally {
+            canvas.restoreToCount(saved)
+        }
+        return true
+    }
+
+    private fun drawSpeedNumbersLocked(canvas: Canvas, bundle: PaletteBundle, speedKmh: Int) {
+        drawSpeedDigits(canvas, bundle, speedKmh, 118f)
+        canvas.label("km/h", 196f, 327f, 19f, bundle.palette.m5.sub, align = Paint.Align.CENTER)
+    }
+
+    private fun drawSpeedDigits(canvas: Canvas, bundle: DialPalette, speedKmh: Int, size: Float) {
+        val p = bundle.palette.m5
+        // The arc ends at 180. Its tick-label table is not a limit on the numeric readout.
+        val value = if (speedKmh >= 0) speedLabel(speedKmh.toLong()) else "—"
         val paint = scratch.speed
-        paint.textSize = if (v >= 100) 108f else 118f
+        paint.textSize = if (speedKmh >= 100) size * (108f / 118f) else size
         val saved = canvas.save()
         try {
             canvas.translate(192f, 294f)
@@ -764,7 +881,6 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
             paint.shader = null
             canvas.restoreToCount(saved)
         }
-        canvas.label("km/h", 196f, 327f, 19f, p.sub, align = Paint.Align.CENTER)
     }
 
     private fun drawNavDriverAssist(canvas: Canvas, state: StandardVehicleState, p: M5Tokens, elapsedMs: Long) {
@@ -800,15 +916,19 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
         scratch.icons.assist(canvas, art, NavDriverAssist.CX.toInt(), cy.toInt(), day)
     }
 
-    private fun drawPowerRail(canvas: Canvas, state: StandardVehicleState, bundle: PaletteBundle) {
+    private fun drawPowerRail(
+        canvas: Canvas, state: StandardVehicleState, bundle: DialPalette,
+        part: String? = null, overrideRail: Rail? = null,
+    ) {
         val p = bundle.palette.m5
         val kw = state.powerKw
         val target = state.powerPct.coerceIn(-100, 100)
         val conflict = L31AuroraWingLogic.isPowerDirectionMismatch(kw, target)
-        val smooth = motion.smoothPower.roundToInt().coerceIn(-100, 100)
+        val smooth = if (part == null) motion.smoothPower.roundToInt().coerceIn(-100, 100) else target
         // 切换回收/输出时，不把平滑过程残留的旧方向与新 kW 混排。
         val v = if (conflict || target == 0) 0 else if (smooth * target < 0) target else smooth
         val rail = when {
+            overrideRail != null -> overrideRail
             v < 0 -> bundle.regen
             v >= 70 -> bundle.hot
             else -> bundle.drive
@@ -825,14 +945,22 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
             lastPowerText = value
         }
         val w = powerTextWidth
+        if (powerUnitWidth == 0f) {
+            setTextStyle(scratch.text, 17f, p.sub, false, Paint.Align.LEFT)
+            powerUnitWidth = scratch.text.measureText(" kW")
+            setTextStyle(scratch.text, 29f, color, true, Paint.Align.LEFT)
+        }
         val x = 196f - (w + powerUnitWidth) * .5f
-        canvas.drawText(value, x, 382f, scratch.text)
-        setTextStyle(scratch.text, 17f, p.sub, false, Paint.Align.LEFT)
-        canvas.drawText(" kW", x + w, 382f, scratch.text)
-        if (!conflict && target != 0) {
+        if (part == null || part == OfficialDial.KW) canvas.drawText(value, x, 382f, scratch.text)
+        if (part == null || part == OfficialDial.KW_UNIT) {
+            setTextStyle(scratch.text, 17f, p.sub, false, Paint.Align.LEFT)
+            canvas.drawText(" kW", x + w, 382f, scratch.text)
+        }
+        if ((part == null || part == OfficialDial.PERCENT) && !conflict && target != 0) {
             canvas.label(POWER_TEXT[target + 100], 196f, 412f, 16f,
                 if (target in 1..69) p.sub else rail.color, align = Paint.Align.CENTER)
         }
+        if (part != null && part != OfficialDial.RAIL) return
         val tint = if (p.day) .19f else .25f
         canvas.box(124f, 425f, 70f, 5f, p.slot, 2.5f)
         canvas.box(124f, 425f, 70f, 5f, alpha(p.ice, tint), 2.5f)
@@ -845,6 +973,73 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
             canvas.shade(a, 425f, b, 5f, rail.gradient, 2.5f)
         }
         canvas.box(195.5f, 423f, 1f, 9f, p.sub)
+    }
+
+    /**
+     * Draw exactly one independently movable energy label, icon detail or gradient. The
+     * source rectangle includes its optical margins, so clipping and invalidation agree.
+     */
+    internal fun drawEnergyLeaf(
+        canvas: Canvas, w: ThemeWidget, state: StandardVehicleState, prefs: L31VisualPrefs,
+    ): Boolean {
+        val source = OfficialEnergy.originalStyle(w) ?: return false
+        if (state.vehicleFresh == false && w.binding.isNotEmpty()) return false
+        val b = leafPalette(state, prefs)
+        val p = b.palette.m5
+        val soc = state.soc
+        val low = soc in 0..20
+        val rail = if (low) b.lowBattery else b.electric
+        val valueColor = if (low) rail.color else p.ink
+        val unitColor = if (low) rail.color else p.sub
+        val saved = canvas.save()
+        try {
+            if (!canvas.clipRect(w.x, w.y, w.x + w.width, w.y + w.height)) return true
+            canvas.translate(w.x.toFloat(), w.y.toFloat())
+            canvas.scale(w.width.toFloat() / source.width, w.height.toFloat() / source.height)
+            canvas.translate(-source.x.toFloat() - L31Regions.energy.left, -source.y.toFloat() - L31Regions.energy.top)
+            when (w.visual) {
+                OfficialEnergy.GLOW -> canvas.glow(1074f, 151f, 166f, 86f, b.electric.glow, if (p.day) .03f else .06f)
+                OfficialEnergy.RULE -> canvas.shade(920f, 219f, 1256f, 1f, b.energyRule)
+                OfficialEnergy.EV_SOC -> {
+                    if (soc !in 0..100) return false
+                    val width = canvas.label(SPEED_TEXT[soc], 936f, 156f, 48f, valueColor, true)
+                    canvas.label("%", 939f + width, 154f, 23f, unitColor)
+                }
+                OfficialEnergy.EV_RANGE -> canvas.unitRight(evLabel(state.evRangeKm.toLong()), 154f, 32f, p, 18f, width = 160f)
+                OfficialEnergy.EV_RAIL -> canvas.energyBar(936f, 170f, 304f, 7f, soc / 100f, rail, p)
+                OfficialEnergy.EV_CAPTION -> canvas.label(w.format, 936f, 201f, 16f, p.sub)
+                OfficialEnergy.EV_LABEL -> canvas.label(w.format, 1240f, 201f, 16f, p.sub, align = Paint.Align.RIGHT)
+                OfficialEnergy.BATTERY -> canvas.edge(936f, 120f, 20f, 14f, 2f, if (soc in 0..100) rail.color else p.sub, 2f)
+                OfficialEnergy.POST -> canvas.box(957f, 124f, 3f, 6f, if (soc in 0..100) rail.color else p.sub, 1f)
+                OfficialEnergy.CELL -> canvas.box(939f, 123f, soc * .14f, 8f, rail.color, 1f)
+                OfficialEnergy.SOC -> {
+                    if (soc !in 0..100) return false
+                    val width = canvas.label(SPEED_TEXT[soc], 966f, 137f, if (soc == 100) 25f else 28f, valueColor, true, maxWidth = 49f)
+                    canvas.label("%", 969f + width, 136f, 15f, unitColor)
+                }
+                OfficialEnergy.RAIL -> canvas.energyBar(1032f, 126f, 112f, 6f, soc / 100f, rail, p)
+                OfficialEnergy.RANGE -> canvas.unitRight(evLabel(state.evRangeKm.toLong()), 137f, 23f, p)
+                OfficialEnergy.FUEL -> canvas.label(w.format, 966f, 169f, 17f, if (FuelGauge.low(state.fuelBars)) p.red else p.sub)
+                OfficialEnergy.FUEL_RAIL -> if (FuelGauge.valid(state.fuelBars)) {
+                    canvas.energyBar(1032f, 159f, 112f, 6f, FuelGauge.fraction(state.fuelBars),
+                        if (FuelGauge.low(state.fuelBars)) b.lowFuel else b.fuel, p)
+                }
+                OfficialEnergy.NO_FUEL -> canvas.label(w.format, 1088f, 169f, 17f, p.sub, align = Paint.Align.CENTER)
+                OfficialEnergy.FUEL_RANGE -> canvas.unitRight(fuelLabel(state.fuelRangeKm.toLong()), 170f, 23f, p)
+                OfficialEnergy.COMBINED_CAPTION -> canvas.label(w.format, 936f, 205f, 16f, p.sub)
+                OfficialEnergy.EV_MODE, OfficialEnergy.HEV_MODE -> {
+                    val color = HybridIndicator.resolve(state.hybridMode)?.color(p.day) ?: return false
+                    canvas.label(w.format, 1088f, 205f, 18f, color, true, Paint.Align.RIGHT, 66f)
+                }
+                OfficialEnergy.COMBINED -> canvas.unitRight(
+                    combinedLabel(state.evRangeKm.toLong() + state.fuelRangeKm), 205f, 24f, p, color = p.ink, width = 125f,
+                )
+                else -> return false
+            }
+        } finally {
+            canvas.restoreToCount(saved)
+        }
+        return true
     }
 
     private fun drawEnergyAreaLocked(canvas: Canvas, state: StandardVehicleState, bundle: PaletteBundle) {
@@ -1187,6 +1382,53 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
         return tripLabel
     }
 
+    /** Match the original baseline and measured neighbours without painting another leaf. */
+    internal fun drawOdometerLeaf(
+        canvas: Canvas, w: ThemeWidget, state: StandardVehicleState, prefs: L31VisualPrefs,
+    ): Boolean {
+        val source = OfficialOdometer.originalStyle(w) ?: return false
+        val color = leafPalette(state, prefs).palette.m5.sub
+        val y = L31AuroraWingLogic.NAV_ODO_BASELINE_Y
+        fun advance(value: String, size: Float, bold: Boolean = false): Float {
+            setTextStyle(scratch.text, size, color, bold, Paint.Align.LEFT)
+            return scratch.text.measureText(value)
+        }
+        val saved = canvas.save()
+        try {
+            if (!canvas.clipRect(w.x, w.y, w.x + w.width, w.y + w.height)) return true
+            canvas.translate(w.x.toFloat(), w.y.toFloat())
+            canvas.scale(w.width.toFloat() / source.width, w.height.toFloat() / source.height)
+            canvas.translate(-source.x.toFloat() - L31Regions.odometer.left, -source.y.toFloat() - L31Regions.odometer.top)
+            when (w.visual) {
+                OfficialOdometer.TOTAL_CAPTION -> canvas.label(w.format, 392f, y, 18f, color)
+                OfficialOdometer.TOTAL, OfficialOdometer.TOTAL_UNIT -> {
+                    val number = if (OfficialOdometer.hasTotal(state)) odoLabel(state.odoKm) else "—"
+                    val x = 406f + advance("总里程", 18f)
+                    if (w.visual == OfficialOdometer.TOTAL) {
+                        canvas.label(number, x, y, 23f, color, true, maxWidth = 114f)
+                    } else {
+                        canvas.label(w.format, x + min(advance(number, 23f, true), 114f) + 5f, y, 16f, color)
+                    }
+                }
+                OfficialOdometer.TRIP_UNIT -> canvas.label(w.format, 888f, y, 16f, color, align = Paint.Align.RIGHT)
+                OfficialOdometer.TRIP, OfficialOdometer.TRIP_CAPTION -> {
+                    val number = if (OfficialOdometer.hasTrip(state)) tripText(state) else "—"
+                    val unitWidth = advance("km", 16f)
+                    if (w.visual == OfficialOdometer.TRIP) {
+                        canvas.label(number, 883f - unitWidth, y, 23f, color, true, Paint.Align.RIGHT, 115f)
+                    } else {
+                        val x = 871f - unitWidth - min(advance(number, 23f, true), 115f)
+                        canvas.label(w.format, x, y, 18f, color, align = Paint.Align.RIGHT)
+                    }
+                }
+                else -> return false
+            }
+        } finally {
+            canvas.restoreToCount(saved)
+        }
+        return true
+    }
+
     private fun drawOdometerLocked(canvas: Canvas, state: StandardVehicleState, p: M5Tokens, officialNavigation: Boolean) {
         val y = if (officialNavigation) L31AuroraWingLogic.NAV_ODO_BASELINE_Y else L31AuroraWingLogic.ODO_BASELINE_Y
         val labelSize = if (officialNavigation) 18f else 16f
@@ -1213,22 +1455,9 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
         drawFittedText(canvas, snap.title.ifBlank { "未知曲目" }, 1020f, 281f, 156f, Paint.Align.LEFT,
             21f, if (playing) p.ink else p.sub, true)
         drawFittedText(canvas, snap.artist.ifBlank { "未知歌手" }, 1020f, 309f, 220f, Paint.Align.LEFT, 16f, p.sub, false)
-        val beat = if (frozen) 0L else elapsedMs / L31AuroraWingLogic.SPECTRUM_PERIOD_MS
-        for (i in 0 until L31AuroraWingLogic.SPECTRUM_BARS) {
-            val h = if (playing) {
-                4f + (16 * abs(sin(.71 * i + beat * .55) * cos(.28 * i - beat * .46))).roundToInt()
-            } else 3f
-            canvas.box(1189f + 4f * i, 277f - h * .5f, 2f, h, alpha(p.bars, if (playing) 1f - .033f * i else .56f), 1f)
-        }
+        drawBaySpectrum(canvas, p, elapsedMs, frozen, playing)
         val position = snap.estimatePositionMs(elapsedMs)
-        if (snap.durationMs > 0L) {
-            canvas.box(1020f, 324f, 220f, 4f, p.empty, 2f)
-            if (position > 0L) {
-                val b = 1020f + 220f * (position.toFloat() / snap.durationMs).coerceIn(0f, 1f)
-                canvas.shade(1020f, 324f, b, 4f, bundle.progress, 2f)
-                canvas.glow(b, 326f, 7f, 4f, bundle.progressGlow, .24f)
-            }
-        }
+        drawBayProgress(canvas, p, position, snap.durationMs)
         if (navMusic) {
             bayLyrics.draw(canvas, music, elapsedMs, frozen, p)
             return
@@ -1239,6 +1468,52 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
         drawFittedText(canvas, lyrics.current.ifEmpty { "暂无歌词" }, 936f, baselines[0], 304f, Paint.Align.LEFT,
             if (active) 21f else 17f, if (playing) p.lyric else p.sub, active)
         drawFittedText(canvas, lyrics.next, 936f, baselines[1], 304f, Paint.Align.LEFT, 17f, p.sub, false)
+    }
+
+    /** Isolated playback leaves reuse the original phase and paint, without allocating a full dial. */
+    internal fun drawComponentBayMusicPart(
+        canvas: Canvas, state: StandardVehicleState, prefs: L31VisualPrefs, elapsedMs: Long,
+        music: L31MusicRenderState?, visual: String,
+    ) {
+        val snap = music?.snapshot ?: return
+        synchronized(renderLock) {
+            val p = resolvePaletteLocked(prefs, state, elapsedMs).m5
+            when (visual) {
+                SpecialTemplates.BAY_SPECTRUM -> drawBaySpectrum(
+                    canvas, p, elapsedMs, false, snap.playbackState == L31MusicSnapshot.PLAYBACK_PLAYING,
+                )
+                SpecialTemplates.BAY_PROGRESS -> drawBayProgress(canvas, p, snap.estimatePositionMs(elapsedMs), snap.durationMs)
+            }
+        }
+    }
+
+    private fun drawBaySpectrum(canvas: Canvas, p: M5Tokens, elapsedMs: Long, frozen: Boolean, playing: Boolean) {
+        val beat = if (frozen) 0L else elapsedMs / L31AuroraWingLogic.SPECTRUM_PERIOD_MS
+        for (i in 0 until L31AuroraWingLogic.SPECTRUM_BARS) {
+            val h = if (playing) {
+                4f + (16 * abs(sin(.71 * i + beat * .55) * cos(.28 * i - beat * .46))).roundToInt()
+            } else 3f
+            canvas.box(1189f + 4f * i, 277f - h * .5f, 2f, h, alpha(p.bars, if (playing) 1f - .033f * i else .56f), 1f)
+        }
+    }
+
+    private class BayProgressPaint(val color: Int) {
+        val fill = horizontal(intArrayOf(alpha(color, .69f), color))
+        val glow = radial(color)
+    }
+    private var bayProgressPaint: BayProgressPaint? = null
+
+    private fun drawBayProgress(canvas: Canvas, p: M5Tokens, position: Long, duration: Long) {
+        if (duration > 0L) {
+            val brush = bayProgressPaint?.takeIf { it.color == p.progress }
+                ?: BayProgressPaint(p.progress).also { bayProgressPaint = it }
+            canvas.box(1020f, 324f, 220f, 4f, p.empty, 2f)
+            if (position > 0L) {
+                val b = 1020f + 220f * (position.toFloat() / duration).coerceIn(0f, 1f)
+                canvas.shade(1020f, 324f, b, 4f, brush.fill, 2f)
+                canvas.glow(b, 326f, 7f, 4f, brush.glow, .24f)
+            }
+        }
     }
 
     /** 与 S2 大封面共用防眩分级、位图缓存和无封面时的唱片图案。 */
@@ -1279,6 +1554,10 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
         }
         canvas.edge(x - .5f, y - .5f, size + 1f, size + 1f, radius + .5f, alpha(p.m5.sub, .41f))
     }
+
+    /** Same antiglare tier, night mask and bitmap cache as the native music card. */
+    internal fun processedAlbum(src: Bitmap, revision: Long, day: Boolean): Bitmap =
+        synchronized(renderLock) { getOrBuildProcessedCoverLocked(src, revision, 152, day) }
 
     private fun getOrBuildProcessedCoverLocked(
         src: Bitmap,
@@ -1375,6 +1654,32 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
         if (state.powertrain.equals("PHEV", ignoreCase = true)) {
             canvas.label("混动累计里程", 936f, 434f, 14f, p.sub)
             canvas.unitRight(hevLabel(state.hevOdoKm.coerceAtLeast(0L)), 434f, 18f, p, 14f, p.fuel, 180f)
+        }
+    }
+
+    /** 可编辑副舱中的原生安全层。普通页由场景节点绘制，抢占和手动翻页提醒仍由原来的策略决定。 */
+    internal fun drawComponentBayAlerts(
+        canvas: Canvas, state: StandardVehicleState, prefs: L31VisualPrefs, elapsedMs: Long,
+        music: L31MusicRenderState?,
+    ) {
+        synchronized(renderLock) {
+            val mode = L31AuroraWingLogic.selectedBay(state, prefs, music)
+            val p = resolvePaletteLocked(prefs, state, elapsedMs).m5
+            drawBaySafety(canvas, state, p, mode)
+            navLyricsScrolling = false
+        }
+    }
+
+    private fun drawBaySafety(canvas: Canvas, state: StandardVehicleState, p: M5Tokens, mode: L31RightBayMode) {
+        val critical = VehicleAlerts.criticalMask(state)
+        val tires = VehicleAlerts.tireWarning(state)
+        when (mode) {
+            L31RightBayMode.ALERT_S5 -> if (critical != 0L) {
+                drawFaultDetails(canvas, state, p, critical, tires)
+            } else drawTires(canvas, state, p, alert = tires)
+            L31RightBayMode.TPMS -> drawTires(canvas, state, p, alert = tires, critical = critical)
+            L31RightBayMode.MUSIC, L31RightBayMode.TRIP ->
+                if (critical != 0L || tires) drawBayReminder(canvas, p, critical)
         }
     }
 
@@ -1646,27 +1951,14 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
         }
     }
 
-    /** 仅在色板、驾驶模式或 LIVE 状态切换时构造，普通帧只消费位图和着色器。 */
-    private class PaletteBundle(
+    /** Shared shader resources for native and independently editable dial parts. */
+    private open class DialPalette(
         val palette: L31AuroraWingPalette,
         val modeKey: String,
-        splitBackdrop: Boolean,
     ) {
-        val paletteId = palette.id
-        private val t = palette.m5
-        val background = Bitmap.createBitmap(1280, 480, Bitmap.Config.ARGB_8888).apply { density = Bitmap.DENSITY_NONE }
-        // 整屏主题复用背景；自制主题另存左翼的透明图层，坐标仍使用原生 1280×480。
-        val isolatedDial = if (splitBackdrop) L31Regions.leftWing.let {
-            Bitmap.createBitmap(it.right - it.left, it.bottom - it.top, Bitmap.Config.ARGB_8888)
-                .apply { density = Bitmap.DENSITY_NONE }
-        } else null
-        val dialCanvas = Canvas(isolatedDial ?: background).apply {
-            if (isolatedDial != null) translate(0f, -L31Regions.leftWing.top.toFloat())
-        }
-        lateinit var cleanDial: Bitmap
-        var dialSpeed = -1
-
+        protected val t = palette.m5
         val modeColor = t.mode(modeKey)
+        val dialLine = rule(t.ice, .52f)
         val modeGlow = radial(modeColor)
         val modeTrail = alpha(modeColor, when (modeKey) {
             "E" -> .12f
@@ -1687,11 +1979,30 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
         val lowBattery = Rail(t.amber, t.amber)
         val fuel = Rail(t.ice, if (t.day) t.ice else t.tip)
         val lowFuel = Rail(t.red, t.red)
-        val progress = horizontal(intArrayOf(alpha(t.progress, .69f), t.progress))
-        val progressGlow = radial(t.progress)
+        val energyRule = rule(t.div, .88f)
+    }
+
+    /** 仅在色板、驾驶模式或 LIVE 状态切换时构造，普通帧只消费位图和着色器。 */
+    private class PaletteBundle(
+        palette: L31AuroraWingPalette,
+        modeKey: String,
+        splitBackdrop: Boolean,
+    ) : DialPalette(palette, modeKey) {
+        val paletteId = palette.id
+        val background = Bitmap.createBitmap(1280, 480, Bitmap.Config.ARGB_8888).apply { density = Bitmap.DENSITY_NONE }
+        // 整屏主题复用背景；自制主题另存左翼的透明图层，坐标仍使用原生 1280×480。
+        val isolatedDial = if (splitBackdrop) L31Regions.leftWing.let {
+            Bitmap.createBitmap(it.right - it.left, it.bottom - it.top, Bitmap.Config.ARGB_8888)
+                .apply { density = Bitmap.DENSITY_NONE }
+        } else null
+        val dialCanvas = Canvas(isolatedDial ?: background).apply {
+            if (isolatedDial != null) translate(0f, -L31Regions.leftWing.top.toFloat())
+        }
+        lateinit var cleanDial: Bitmap
+        var dialSpeed = -1
+
         val topRule = rule(t.div, .92f)
         val tripRule = rule(t.div, 1f)
-        val energyRule = rule(t.div, .88f)
 
         // 流光翼境的车身材质。
         private val p = palette
@@ -1767,12 +2078,21 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
 
     private fun bakeDial(bundle: PaletteBundle, canvas: Canvas) {
         val p = bundle.palette.m5
-        canvas.arc(151f, 128f, 168f, p.track, 1.25f)
-        canvas.arc(153f, 128f, 168f, alpha(p.tick, .20f), .5f)
-        canvas.arc(137f, 128f, 168f, alpha(p.tick, .39f), .75f)
-        canvas.arc(132f, 128f, 168f, alpha(p.tick, .26f), .5f)
-        canvas.arc(125f, 128f, 168f, alpha(p.tick, .11f), .8f)
+        for (arc in OfficialDial.arcs) {
+            val color = if (arc.alpha == 1f) p.track else alpha(p.tick, arc.alpha)
+            canvas.arc(arc.radius.toFloat(), 128f, 168f, color, arc.width)
+        }
         setTextStyle(scratch.text, 13f, p.sub, false, Paint.Align.CENTER)
+        drawTicks(canvas, p, includeText = true)
+        setTextStyle(scratch.text, 17f, p.sub, false, Paint.Align.LEFT)
+        powerUnitWidth = scratch.text.measureText(" kW")
+        val source = bundle.isolatedDial ?: bundle.background
+        val y = if (bundle.isolatedDial == null) DIAL_Y else DIAL_Y - L31Regions.leftWing.top
+        bundle.cleanDial = Bitmap.createBitmap(source, DIAL_X, y, DIAL_W, DIAL_H)
+        canvas.clipRect(DIAL_X, DIAL_Y, DIAL_X + DIAL_W, DIAL_Y + DIAL_H)
+    }
+
+    private fun drawTicks(canvas: Canvas, p: M5Tokens, includeText: Boolean) {
         for (speed in 0..180 step 5) {
             val angle = L31AuroraWingLogic.speedAngle(speed) * DEG_TO_RAD
             val dx = cos(angle).toFloat()
@@ -1780,6 +2100,7 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
             when {
                 speed in SPEED_MARK_VALUES -> {
                     canvas.spoke(dx, dy, 140f, 151f, p.sub, 1.8f)
+                    if (!includeText) continue
                     val text = SPEED_TEXT[speed]
                     scratch.text.getTextBounds(text, 0, text.length, scratch.srcRect)
                     canvas.drawText(text, 196f + 165f * dx, 278f + 165f * dy - scratch.srcRect.exactCenterY(), scratch.text)
@@ -1788,12 +2109,6 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
                 else -> canvas.spoke(dx, dy, 147f, 151f, alpha(p.tick, .83f), .8f)
             }
         }
-        setTextStyle(scratch.text, 17f, p.sub, false, Paint.Align.LEFT)
-        powerUnitWidth = scratch.text.measureText(" kW")
-        val source = bundle.isolatedDial ?: bundle.background
-        val y = if (bundle.isolatedDial == null) DIAL_Y else DIAL_Y - L31Regions.leftWing.top
-        bundle.cleanDial = Bitmap.createBitmap(source, DIAL_X, y, DIAL_W, DIAL_H)
-        canvas.clipRect(DIAL_X, DIAL_Y, DIAL_X + DIAL_W, DIAL_Y + DIAL_H)
     }
 
     internal enum class CenterDispatch {

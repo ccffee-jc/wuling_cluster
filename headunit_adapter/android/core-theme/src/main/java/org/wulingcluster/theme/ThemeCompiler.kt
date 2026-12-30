@@ -19,7 +19,8 @@ internal class BakedNode(
     val inputs = rules.fold(0) { mask, rule -> mask or rule.inputs }
     val dynamic =
         widget.component != null || widget.modeTint || widget.lampKey.isNotBlank() ||
-            widget.dynamic.isNotBlank() || widget.wallpaper != null ||
+            widget.dynamic.isNotBlank() || widget.wallpaper != null || widget.isWingLeaf ||
+            widget.effects?.let { it.states.isNotEmpty() || it.motions.isNotEmpty() || it.hideDefault } == true ||
             rules.any { it.op.isNotEmpty() && it.op != "day" && it.op != "night" }
     val still =
         !dynamic &&
@@ -30,7 +31,8 @@ internal class BakedNode(
                 WidgetType.TEXT -> true
                 else -> false
             }
-    val track = !dynamic && widget.type == WidgetType.ARC_GAUGE && widget.opacity == 100
+    val track = !dynamic && widget.type == WidgetType.ARC_GAUGE && widget.opacity == 100 &&
+        widget.effects?.mirrorX != true && widget.effects?.mirrorY != true
 
     fun enabled(state: StandardVehicleState) =
         widget.lampVisible(state) && rules.all { it.matches(state) }
@@ -96,16 +98,17 @@ internal object ThemeCompiler {
             if (w.type == WidgetType.GROUP || w.type == WidgetType.VIDEO_SLOT) continue
             val rules = scene.rulesFor(w.id).filter { it.op.isNotEmpty() || it.page >= 0 }
             // Legacy labels are not clipped. Their ink can only be narrowed after layout.
-            val area =
-                if (
-                    w.type == WidgetType.TEXT && w.overflow == "legacy" && w.binding != "gear_strip"
-                )
-                    whole
-                else w.footprint(m.width)
+            val area = when {
+                w.type == WidgetType.TEXT && w.overflow == "legacy" &&
+                    (w.binding != "gear_strip" || w.effects != null) -> whole
+                w.effects?.moves == true -> w.effectCoverage()
+                else -> w.footprint(m.width)
+            }
             val skip =
                 when {
                     !w.visible || w.opacity == 0 -> Skip.HIDDEN
-                    w.type == WidgetType.TEXT && w.binding.isEmpty() && w.format.isEmpty() ->
+                    w.type == WidgetType.TEXT && w.binding.isEmpty() && w.format.isEmpty() &&
+                        w.effects?.states?.none { !it.format.isNullOrEmpty() } != false ->
                         Skip.EMPTY
                     area.outside(m.width, m.height) -> Skip.OUTSIDE
                     impossible(w, rules) -> Skip.IMPOSSIBLE
@@ -165,9 +168,9 @@ internal object ThemeCompiler {
     }
 
     private fun covers(w: ThemeWidget, dark: Boolean, images: Map<String, ImageInfo>): Boolean {
-        if (w.opacity != 100) return false
+        if (w.opacity != 100 || w.visual == OriginalCarParts.SHADOW || w.visual == OriginalCarParts.PART) return false
         // 实时派生内容的透明度/色彩随封面变化，不能当作静态不透明遮挡层裁剪下方节点。
-        if (w.dynamic.isNotBlank() || w.wallpaper != null) return false
+        if (w.dynamic.isNotBlank() || w.wallpaper != null || w.effects != null) return false
         val path = w.asset(dark)
         if (w.type == WidgetType.BACKGROUND && path.isBlank()) return true
         return (w.type == WidgetType.IMAGE || w.type == WidgetType.BACKGROUND) &&

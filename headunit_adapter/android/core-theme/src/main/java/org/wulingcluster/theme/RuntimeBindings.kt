@@ -4,6 +4,8 @@ import java.util.Calendar
 import java.util.Locale
 import org.wulingcluster.sdk.ClusterNavSnapshot
 import org.wulingcluster.sdk.L31MusicRenderState
+import org.wulingcluster.sdk.L31VisualPrefs
+import org.wulingcluster.sdk.StandardVehicleState
 
 /** Only the host publishes values. Themes have no reflection, command or filesystem access. */
 object ThemeRuntimeSource {
@@ -195,6 +197,8 @@ internal object RuntimeBindings {
         "media:playing" to "正在播放音乐", "media:track" to "有曲目",
         "media:lyrics" to "有同步歌词", "media:cover" to "有封面",
         "media:bridge" to "音乐桥可用",
+        "media:bay.music" to "智能副舱显示音乐",
+        "media:bay.trip" to "智能副舱显示行程",
     )
 
     fun sample(wallTime: Long = System.currentTimeMillis()): Map<String, Any?> = buildMap {
@@ -222,6 +226,7 @@ internal class BindingFrame(
     private val now: Long = 0,
     private val music: L31MusicRenderState? = null,
     val runtime: Map<String, Any?> = emptyMap(),
+    val selectedBay: L31RightBayMode? = null,
 ) {
     private val track = music?.snapshot
     private val hasTrack = track?.hasTrack == true
@@ -288,6 +293,8 @@ internal class BindingFrame(
         "app:display" -> runtime["app.allowDisp"] == true
         "media:playing" -> ThemeMediaState.playing
         "media:track" -> hasTrack
+        "media:bay.music" -> selectedBay == L31RightBayMode.MUSIC
+        "media:bay.trip" -> selectedBay == L31RightBayMode.TRIP
         "media:lyrics" -> value("media.has_lyrics") == true
         "media:cover" -> value("media.has_cover") == true
         "media:bridge" -> track?.bridgeAvailable == true
@@ -301,10 +308,14 @@ internal class BindingFrame(
             get() = local.get() ?: empty
             set(value) = local.set(value)
 
-        fun preview(theme: ThemePackage, nav: ClusterNavSnapshot?, now: Long, music: L31MusicRenderState?) {
+        fun preview(
+            theme: ThemePackage, nav: ClusterNavSnapshot?, now: Long, music: L31MusicRenderState?,
+            state: StandardVehicleState? = null, prefs: L31VisualPrefs = L31VisualPrefs(),
+        ) {
             current = BindingFrame(nav ?: ClusterNavSnapshot.EMPTY, now, music,
-                if (theme.usesRuntimeBindings) RuntimeBindings.sample() else emptyMap())
-            if (theme.usesMusicWidgets || theme.usesMediaAmbient) {
+                if (theme.usesRuntimeBindings) RuntimeBindings.sample() else emptyMap(),
+                if (theme.usesNavBay && state != null) L31AuroraWingLogic.selectedBay(state, prefs, music) else null)
+            if (theme.usesMusicWidgets || theme.usesMediaAmbient || theme.usesMediaCover) {
                 if (music != null) ThemeMediaState.update(music, now) else ThemeMediaState.reset()
             }
         }

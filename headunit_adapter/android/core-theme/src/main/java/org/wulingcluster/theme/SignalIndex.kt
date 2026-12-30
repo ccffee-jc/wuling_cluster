@@ -139,15 +139,18 @@ internal val String.isTimedMediaSignal: Boolean
         else -> false
     }
 
-internal class VisibilityRule(private val w: ThemeWidget) {
-    val op = w.condition.substringBefore(':')
-    val arg = w.condition.substringAfter(':')
+internal class VisibilityRule(
+    private val condition: String, private val visible: Boolean = true, val page: Int = -1,
+) {
+    constructor(w: ThemeWidget) : this(w.condition, w.visible, w.pageFilter)
+
+    val op = condition.substringBefore(':')
+    val arg = condition.substringAfter(':')
     val key = when (op) {
         in Signals.comparisons, in Signals.presence -> Signals.legacy(arg.substringBefore(':'))
-        "nav", "media", "app" -> w.condition
+        "nav", "media", "app" -> condition
         else -> ""
     }
-    val page = w.pageFilter
     val threshold = if (key.isNotEmpty()) arg.substringAfter(':').toFloatOrNull() else null
     val inputs =
         when (op) {
@@ -155,11 +158,11 @@ internal class VisibilityRule(private val w: ThemeWidget) {
             "off" -> Input.LAMPS.bit
             "gear" -> Input.GEAR.bit
             "powertrain" -> Input.MODE.bit
-            else -> if (w.condition in InstrumentSignals.conditions) Input.instrumentFields else Input.forBinding(key)
+            else -> if (condition in InstrumentSignals.conditions) Input.instrumentFields else Input.forBinding(key)
         }
 
     fun matches(s: StandardVehicleState): Boolean {
-        if (!w.visible || w.pageFilter >= 0 && w.pageFilter != s.curPage) return false
+        if (!visible || page >= 0 && page != s.curPage) return false
         if (s.vehicleFresh == false && (op == "on" || op == "off" || op == "gear" || op == "powertrain")) return false
         return when (op) {
             "" -> true
@@ -171,7 +174,7 @@ internal class VisibilityRule(private val w: ThemeWidget) {
             "night" -> s.themeDark
             "has" -> Signals.present(key, s)
             "missing" -> !Signals.present(key, s)
-            "nav", "media", "app" -> BindingFrame.current.matches(w.condition)
+            "nav", "media", "app" -> BindingFrame.current.matches(condition)
             in Signals.comparisons -> {
                 val value = Signals.number(key, s)?.takeIf { it.isFinite() } ?: return false
                 val limit = threshold?.takeIf { it.isFinite() } ?: return false
@@ -185,7 +188,7 @@ internal class VisibilityRule(private val w: ThemeWidget) {
                     else -> value != limit
                 }
             }
-            else -> InstrumentSignals.matches(w.condition, s)
+            else -> InstrumentSignals.matches(condition, s)
         }
     }
 }
@@ -194,6 +197,7 @@ internal class VisibilityRule(private val w: ThemeWidget) {
 internal class SignalIndex(nodes: List<BakedNode>) {
     private val all = BitSet()
     private val subscribers = Array(Input.entries.size) { BitSet() }
+    val dial = BitSet()
     val speed = BitSet()
     val power = BitSet()
     // Include inherited conditions even for hidden children. A bridge event can reveal them.
@@ -202,6 +206,7 @@ internal class SignalIndex(nodes: List<BakedNode>) {
     val navigation = BitSet()
     val runtime = BitSet()
     val extraMedia = BitSet()
+    val bayRules = BitSet()
     val ambient = BitSet()
     val covers = BitSet()
 
@@ -217,7 +222,26 @@ internal class SignalIndex(nodes: List<BakedNode>) {
             if (w.binding.isMediaBinding || covers[i] || node.rules.any { it.key.isMediaBinding })
                 media.set(i)
             if (node.rules.any { it.key.isTimedMediaSignal }) timedMediaRules.set(i)
+            if (node.rules.any { it.key.startsWith("media:bay.") }) bayRules.set(i)
             var bits = node.inputs
+            // Conditions inside a state are inputs, never unconditional visibility gates.
+            // A currently hidden state must be woken by the next matching signal.
+            w.effects?.let { effects ->
+                for (rule in effects.rules) bits = bits or rule.inputs
+                for (key in effects.sources) {
+                    bits = bits or Input.forBinding(key)
+                    if (key.isNavBinding) navigation.set(i)
+                    if (key.isRuntimeBinding) runtime.set(i)
+                    if (key.isMediaBinding) media.set(i)
+                    if (key.isExtraMedia) extraMedia.set(i)
+                    if (key.startsWith("media:bay.")) bayRules.set(i)
+                    if (key.isTimedMediaSignal) timedMediaRules.set(i)
+                }
+            }
+            if (w.isWingLeaf) dial.set(i)
+            if (w.visual == OfficialOdometer.TOTAL_UNIT) bits = bits or Input.ODO.bit
+            if (w.visual == OfficialOdometer.TRIP_CAPTION) bits = bits or Input.TRIP.bit
+            if (w.isDialPower) bits = bits or Input.KW.bit or Input.POWER.bit
             if (w.lampKey.isNotEmpty()) bits = bits or Input.LAMPS.bit
             if (w.modeTint || w.binding == "powertrain_mode") bits = bits or Input.MODE.bit or Input.CARD.bit
             if (w.type == WidgetType.PAGE_CARD) bits = -1

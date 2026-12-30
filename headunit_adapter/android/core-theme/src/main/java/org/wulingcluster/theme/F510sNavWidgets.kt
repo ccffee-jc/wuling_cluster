@@ -497,19 +497,7 @@ internal class F510sNavWidgets(
         val scale = r / Layout.LIMIT_RADIUS
         val size = if (speed >= 100) 16f else 19f
         val paint = style.text(size * scale, Layout.LIMIT_DIGITS, true, Paint.Align.LEFT, true)
-        paint.getTextBounds(digits, 0, digits.length, limitBounds)
-        val maxWidth = Layout.LIMIT_TEXT_WIDTH * scale
-        val saved = canvas.save()
-        try {
-            // 以真实字形墨迹而非 advance 或整套字体的升降部居中。
-            if (limitBounds.width() > maxWidth) canvas.scale(maxWidth / limitBounds.width(), 1f, cx, cy)
-            // 40px 小牌的数字按整像素落笔，避免笔画边缘多一次亚像素混色。
-            val x = (cx - limitBounds.exactCenterX()).roundToInt().toFloat()
-            val baseline = (cy - limitBounds.exactCenterY()).roundToInt().toFloat()
-            canvas.drawText(digits, x, baseline, paint)
-        } finally {
-            canvas.restoreToCount(saved)
-        }
+        drawLimitDigits(canvas, digits, paint, limitBounds, cx, cy, Layout.LIMIT_TEXT_WIDTH * scale)
     }
 
     /** 每个方向只画一个带箭头的圆灯，读秒紧邻灯的右侧，黄灯不借用其他相位的秒数。 */
@@ -829,5 +817,23 @@ internal class F510sNavWidgets(
             }
             canvas.drawText(serviceText, Layout.SERVICE_NAME_LEFT, footer.baseline, namePaint)
         }
+    }
+}
+
+
+/** Both standalone text and the complete sign centre on the glyph ink, including tabular digits. */
+internal fun drawLimitDigits(canvas: Canvas, digits: String, paint: Paint, limitBounds: Rect,
+                             cx: Float, cy: Float, maxWidth: Float) {
+    paint.getTextBounds(digits, 0, digits.length, limitBounds)
+    val saved = canvas.save()
+    try {
+        // 以真实字形墨迹而非 advance 或整套字体的升降部居中。
+        if (limitBounds.width() > maxWidth) canvas.scale(maxWidth / limitBounds.width(), 1f, cx, cy)
+        // 40px 小牌的数字按整像素落笔，避免笔画边缘多一次亚像素混色。
+        val x = (cx - limitBounds.exactCenterX()).roundToInt().toFloat()
+        val baseline = (cy - limitBounds.exactCenterY()).roundToInt().toFloat()
+        canvas.drawText(digits, x, baseline, paint)
+    } finally {
+        canvas.restoreToCount(saved)
     }
 }

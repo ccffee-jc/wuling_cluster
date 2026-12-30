@@ -132,8 +132,12 @@ internal class F510sNavRoadCanvas(
     private val style: F510sNavVisualStyle,
     private val assets: F510sNavVectorAssets,
 ) {
-    // 画布独占四组渐变，切换色板也不在 draw 中构造图形对象。
+    // 四组原生色板预先创建。自定颜色按节点参数缓存，避免滚动虚线时重复创建渐变。
     private val materials = L31PaletteId.values().map { Materials(M5Tokens.forId(it)) }
+    private val custom = object : LinkedHashMap<ThemeVisualParams, CustomMaterials>(4, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<ThemeVisualParams, CustomMaterials>) =
+            size > 12
+    }
     private val road = NavRoadGeometry()
     private val laneGeo = NavLaneGeometry().apply { prepareDrawing() }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
@@ -160,9 +164,11 @@ internal class F510sNavRoadCanvas(
     private var specialMask = 0
     private var dashMask = 0
     private var dashPhase = Float.NaN
+    private var previousCycles = 0
 
     fun clearCache() {
         count = 0
+        custom.clear()
         dashPhase = Float.NaN
         fill.shader = null
     }
@@ -177,15 +183,19 @@ internal class F510sNavRoadCanvas(
         motion: NavRoadMotion,
         location: NavLocationData?,
         warningBottomY: Float = top,
+        params: ThemeVisualParams = ThemeVisualParams.EMPTY,
     ) {
         if (!top.isFinite() || top >= BOTTOM) return
         val protocol = !cruise && lanes.hasProtocolData && lanes.roadCount in 1..MAX_LANES
         updatePlan(if (protocol) lanes else null, if (protocol) warningBottomY else TOP)
-        val mat = materials[style.p.id.ordinal]
+        val choices = if (params.isEmpty) null else custom.getOrPut(params) { CustomMaterials(params) }
+        val appearance = choices?.appearance
+        val mat = choices?.resolve(style.p.id) ?: materials[style.p.id.ordinal]
+        val glowEnabled = appearance?.glow != false
         val save = canvas.save()
         try {
             if (!canvas.clipRect(LEFT, TOP, RIGHT, BOTTOM)) return
-            glow(canvas, mat.horizon, road.cx, TOP, road.farW * 0.5f + 8f, roadGlowHalfHeight(TOP))
+            if (glowEnabled) glow(canvas, mat.horizon, road.cx, TOP, road.farW * 0.5f + 8f, roadGlowHalfHeight(TOP))
             drawPath(canvas, pavement, mat.pavement)
             drawPath(canvas, wash, mat.wash)
             drawPath(canvas, rim, mat.rim)
@@ -193,10 +203,11 @@ internal class F510sNavRoadCanvas(
             drawPath(canvas, innerRail, mat.innerRail)
             drawPath(canvas, rail, mat.rail)
             drawPath(canvas, specialEdges, mat.special)
-            updateDashes(motion.phase)
+            updateDashes(motion.phase, appearance?.dashCount ?: DASH_CYCLES)
             drawPath(canvas, dashes, mat.dash)
-            val height = layout.carHeight
-            glow(canvas, mat.nose, road.cx, NavCarPose.GROUND_Y - height - 2f, 55f, 42f)
+            // 只能在避让后的剩余空间内缩放，不允许覆盖车道箭头或上方告警。
+            val height = layout.carHeight * (appearance?.carScale ?: 1f)
+            if (glowEnabled) glow(canvas, mat.nose, road.cx, NavCarPose.GROUND_Y - height - 2f, 55f, 42f)
             fill.shader = null
             assets.drawCar(canvas, NavCarPose.CX, NavCarPose.GROUND_Y,
                 NavCarPose.WIDTH * height / NavCarPose.HEIGHT, height)
@@ -293,14 +304,15 @@ internal class F510sNavRoadCanvas(
         path.close()
     }
 
-    private fun updateDashes(phase: Float) {
-        if (phase == dashPhase) return
+    private fun updateDashes(phase: Float, cycles: Int) {
+        if (phase == dashPhase && cycles == previousCycles) return
+        previousCycles = cycles
         dashPhase = phase
         dashes.rewind()
         if (dashMask == 0) return
-        for (j in -1 until DASH_CYCLES) {
-            val a = ((j + phase) / DASH_CYCLES).coerceIn(0f, 1f)
-            val b = ((j + phase + 0.47f) / DASH_CYCLES).coerceIn(0f, 1f)
+        for (j in -1 until cycles) {
+            val a = ((j + phase) / cycles).coerceIn(0f, 1f)
+            val b = ((j + phase + 0.47f) / cycles).coerceIn(0f, 1f)
             if (b <= a) continue
             val y0 = dashScreenY(a)
             val y1 = dashScreenY(b)
@@ -369,17 +381,34 @@ internal class F510sNavRoadCanvas(
         }
     }
 
-    private class Materials(val p: M5Tokens) {
+    private inner class CustomMaterials(params: ThemeVisualParams) {
+        val appearance = RoadAppearance(params)
+        private val palettes = arrayOfNulls<Materials>(materials.size)
+
+        fun resolve(id: L31PaletteId): Materials {
+            val index = id.ordinal
+            palettes[index]?.let { return it }
+            val p = materials[index].p
+            val colors = appearance.colors(p.day)
+            val result = if (colors.original) materials[index] else Materials(p, colors)
+            palettes[index] = result
+            return result
+        }
+    }
+
+    private class Materials(val p: M5Tokens, colors: RoadAppearance.Colors? = null) {
+        private val railColor = colors?.rail ?: p.rail
+        private val roadColor = colors?.pavement ?: p.mid
         val horizon = glow(p.turn, 0.12f)
         val nose = glow(p.tip, if (p.day) 0.035f else 0.055f)
-        val pavement = gradient(alpha(p.far, 0.35f), p.far, p.mid, alpha(p.near, 0.12f), 0.10f, 0.72f)
+        val pavement = gradient(alpha(p.far, 0.35f), p.far, roadColor, alpha(p.near, 0.12f), 0.10f, 0.72f)
         val wash = gradient(alpha(p.wash, 0.21f), p.wash, p.wash, alpha(p.wash, 0.13f), 0.13f, 0.72f)
         val rim = fade(p.rim, 0.8f)
-        val outerRail = fade(p.rail, if (p.day) 0.05f else 0.08f)
-        val innerRail = fade(p.rail, if (p.day) 0.13f else 0.20f)
-        val rail = fade(p.rail, if (p.day) 1f else 0.92f)
+        val outerRail = fade(railColor, if (p.day) 0.05f else 0.08f)
+        val innerRail = fade(railColor, if (p.day) 0.13f else 0.20f)
+        val rail = fade(railColor, if (p.day) 1f else 0.92f)
         val special = fade(if (p.day) 0xFF956517.toInt() else 0xFFF2C775.toInt(), 0.87f)
-        val dash = fade(p.dash, 0.84f)
+        val dash = fade(colors?.dash ?: p.dash, 0.84f)
         val badge = if (p.day) 0xFF704500.toInt() else 0xFFFFDB8F.toInt()
         val outline = if (p.day) 0xFFFAF7E8.toInt() else 0xFF19242B.toInt()
 

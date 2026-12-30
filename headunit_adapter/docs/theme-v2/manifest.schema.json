@@ -17,7 +17,8 @@
     "minRuntime": {
       "type": "integer",
       "minimum": 1,
-      "maximum": 3
+      "maximum": 4,
+      "description": "检查主布局和所有车型变体。场景壁纸至少为 3，图形、状态样式和行为至少为 4。"
     },
     "version": {
       "type": "string"

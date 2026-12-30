@@ -125,17 +125,20 @@ class MapThemePackageTest {
         assertEquals("电量", evSocLabel.format)
         assertTrue(evLabel.y < evRange.y && evRange.y + evRange.height <= evBar.y && evBar.y + evBar.height < evSocValue.y)
 
-        // PHEV 双区：上纯电（22pt 绿 + 百分比 + 条）、下燃油（22pt 橙 + n/8 格数 + 8 格条），全部在能量卡内
+        // PHEV 双区：上纯电（22pt 绿 + 百分比 + 条）、下燃油（22pt 橙 + 原厂油量条），全部在能量卡内
         val phevEv = byId.getValue("phev_ev_range")
         val phevSoc = byId.getValue("phev_soc_value")
         val phevFuel = byId.getValue("phev_fuel_range")
         val phevFuelBar = byId.getValue("phev_fuel_bar")
-        // 燃油侧只保留大号续航 + 8 格油量条，不显示 n/8 格数文字
+        // 燃油侧只保留大号续航 + 油量条，不显示 n/8 格数文字
         assertFalse(byId.containsKey("phev_fuel_value"))
         assertEquals(22f, phevEv.fontSize)
         assertEquals(22f, phevFuel.fontSize)
         assertEquals("%s%%", phevSoc.format)
-        assertEquals(8f, phevFuelBar.max)
+        // 导入早期 0..8 油量条时，按原车 0..100 量程和非线性刻度显示。
+        assertEquals(100f, phevFuelBar.max)
+        assertEquals(0f, phevFuelBar.fraction(7f))
+        assertEquals(1f, phevFuelBar.fraction(91f))
         assertEquals("fuel_bars", phevFuelBar.binding)
         val phevSocBar = byId.getValue("phev_soc_bar")
         assertTrue(phevEv.y + phevEv.height <= phevSocBar.y)
@@ -194,7 +197,11 @@ class MapThemePackageTest {
         val fault = clear.copy(lampWord1 = 0x20000044L, lampWord2 = 0x4L, themeDark = true)
         assertFalse(scene.shown(idle, fault))
         assertTrue(scene.shown(warn, fault))
-        val faultW2 = clear.copy(lampWord1 = 0L, lampWord2 = 0x100000L, themeDark = false)
+        // W2 bit20 为油量图标，bit2 为整车故障。
+        val fuelIcon = clear.copy(lampWord2 = 0x100000L, themeDark = false)
+        assertTrue(scene.shown(idle, fuelIcon))
+        assertFalse(scene.shown(warn, fuelIcon))
+        val faultW2 = clear.copy(lampWord1 = 0L, lampWord2 = 0x4L, themeDark = false)
         assertFalse(scene.shown(idle, faultW2))
         assertTrue(scene.shown(warn, faultW2))
     }

@@ -54,14 +54,16 @@ internal fun BakedScene.report(
             continue
         }
         if (!node.enabled(state)) continue
-        if (w.asset(state.themeDark).isNotBlank()) assets.add(w.asset(state.themeDark))
+        val displayed = if (w.effects == null) w else EffectPlayer().resolve(w, state, 0L)?.widget ?: continue
+        if (displayed.asset(state.themeDark).isNotBlank()) assets.add(displayed.asset(state.themeDark))
         w.carSkin?.forEachImage(state) { assets.add(it) }
         if (role == Layer.BASE) baked++
         else {
             live++
             if (role == Layer.TRACK) tracks++
             if (w.topSafety) safety++
-            if (w.binding in listOf("speed_kmh", "power_pct", "power_kw")) fast++
+            if (w.binding in listOf("speed_kmh", "power_pct", "power_kw") || w.effects?.timed == true ||
+                w.effects?.sources?.any { it == "speed_kmh" || it == "power_pct" || it == "power_kw" } == true) fast++
             if (w.type == WidgetType.LAMP || w.lampKey.isNotBlank() || node.dynamic) events++
         }
         if (w.x < 0 || w.y < 0 || w.x + w.width > m.width || w.y + w.height > m.height)

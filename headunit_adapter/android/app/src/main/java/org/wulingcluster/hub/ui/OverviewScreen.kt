@@ -1106,10 +1106,14 @@ private fun LivePreview(width: Int, height: Int, fullResolution: Boolean) {
 
 // 主题库和编辑器沿用首页配色及副舱选择，昼夜仍由预览开关决定。
 @Composable
-internal fun previewVisualPrefs(pkg: ThemePackage): L31VisualPrefs? {
+internal fun previewVisualPrefs(pkg: ThemePackage, previewBay: L31SubPanelMode? = null): L31VisualPrefs? {
     if (!pkg.usesOfficialWidgets) return null
     val prefs by Hub.l31VisualPrefs.collectWhileStarted()
-    return prefs.copy(followVehicleDayNight = true)
+    // Only the local simulation can force a panel. Never mutate saved panel visibility or alert state.
+    return if (previewBay != null && pkg.usesNavBay)
+        prefs.copy(followVehicleDayNight = true, subPanelMode = previewBay, navPanels = NavPanelSettings(),
+            manualPanelAlerts = 0L)
+    else prefs.copy(followVehicleDayNight = true)
 }
 
 @Composable
@@ -1121,6 +1125,7 @@ internal fun ThemeImage(
     studioDemo: Boolean = false,
     navPreview: NavigationPreview = NavigationPreview.NAVIGATION,
     previewMusic: Boolean = true,
+    previewBay: L31SubPanelMode? = null,
 ) {
     // 所有主题都可能用车型条件，包括仅有文字、图片或分组的主题。
     val previewState = if (!studioDemo) {
@@ -1139,7 +1144,7 @@ internal fun ThemeImage(
     } else state
     val assets = LocalContext.current.applicationContext.assets
     val icons = remember(assets) { AssetClusterIconProvider(assets) }
-    val customPrefs = previewVisualPrefs(pkg)
+    val customPrefs = previewVisualPrefs(pkg, previewBay)
     val image by
         produceState<Bitmap?>(null, pkg, previewState, sampleVideo, icons, customPrefs, studioDemo, navPreview, previewMusic) {
             value =

@@ -42,14 +42,32 @@ internal class InstrumentSafety {
             Bar.drawStandalone(canvas, slot, state, iconProvider, widget.width, widget.height)
             return
         }
-        val scale = minOf(widget.width.toFloat() / kind.width, widget.height.toFloat() / kind.height)
+        // Editable templates keep only OEM glyph selection, flashing and alert arbitration here.
+        val part = SafetyPart.of(widget)
+        val width = part?.width ?: kind.width
+        val height = part?.height ?: kind.height
+        val scale = minOf(widget.width.toFloat() / width, widget.height.toFloat() / height)
         val saved = canvas.save()
         try {
-            val y = if (kind == ClusterComponent.SAFETY_BAR) 0f else (widget.height - kind.height * scale) / 2
-            canvas.translate((widget.width - kind.width * scale) / 2, y)
+            val y = if (kind == ClusterComponent.SAFETY_BAR) 0f else (widget.height - height * scale) / 2
+            canvas.translate((widget.width - width * scale) / 2, y)
             canvas.scale(scale, scale)
             val palette = L31AuroraWingPalette.resolve(L31ColorTone.BLUE, !state.themeDark)
             p = palette.m5
+            if (part != null) {
+                if (state.vehicleFresh == false) return
+                when (part) {
+                    SafetyPart.CRUISE_LIGHT -> canvas.cruiseLight(state, elapsedMs, 31, 31)
+                    SafetyPart.CRUISE_RING -> NavDriverAssist.speedArtwork(NavDriverAssist.forVehicle(state))?.let {
+                        icons.assist(canvas, it, 31, 31, p.day)
+                    }
+                    SafetyPart.FUEL_ICON -> FuelArtwork.resolve(state.fuelIndicator, p.day)?.bitmap?.let {
+                        icons.fit(canvas, it, 0, 0, width, height, protect = state.fuelIndicator == 2)
+                    }
+                    SafetyPart.VEHICLE_ALERT, SafetyPart.ASSIST_ALERT -> canvas.alerts(state, part)
+                }
+                return
+            }
             when (kind) {
                 ClusterComponent.CRUISE -> canvas.cruise(state, elapsedMs)
                 ClusterComponent.ALERTS -> canvas.alerts(state)
@@ -57,7 +75,8 @@ internal class InstrumentSafety {
                 ClusterComponent.DRIVER_ASSIST -> NavDriverAssist.forVehicle(state)?.let { canvas.assist(state, it) }
                 ClusterComponent.SAFETY_BAR -> {
                     if (!L31AuroraWingLogic.hasActiveRow2(state)) canvas.clipRect(0f, 0f, 1280f, 56f)
-                    Bar.drawSafetyOverlay(canvas, state, iconProvider, elapsedMs, showAllIconsPreview = false)
+                    Bar.drawSafetyOverlay(canvas, state, iconProvider, elapsedMs, showAllIconsPreview = false,
+                        showClock = widget.visual != "native.safety.lamps")
                 }
                 ClusterComponent.CAR -> {
                     if (!DriverAssistState.supports(state.modelId)) return
@@ -98,14 +117,19 @@ internal class InstrumentSafety {
         drawText(value, x, y - (type.ascent() + type.descent()) * .5f, type)
     }
 
-    private fun Canvas.cruise(s: StandardVehicleState, now: Long) {
-        val assist = NavDriverAssist.forVehicle(s) ?: return
-        NavDriverAssist.indicatorArtwork(assist, now)?.let {
-            if (!icons.assist(this, it, 50, 30, p.day)) {
-                PriorityRegions.mark(this, 2f, 18f, 98f, 42f)
-                label(InstrumentSignals.text("cruise_indicator", s).orEmpty(), 50f, 30f, 15f, 96f)
+    private fun Canvas.cruiseLight(s: StandardVehicleState, now: Long, cx: Int, cy: Int) {
+        NavDriverAssist.indicatorArtwork(NavDriverAssist.forVehicle(s), now)?.let {
+            if (!icons.assist(this, it, cx, cy, p.day)) {
+                val half = cx - 2f
+                PriorityRegions.mark(this, cx - half, cy - 12f, cx + half, cy + 12f)
+                label(InstrumentSignals.text("cruise_indicator", s).orEmpty(), cx.toFloat(), cy.toFloat(), 15f, half * 2)
             }
         }
+    }
+
+    private fun Canvas.cruise(s: StandardVehicleState, now: Long) {
+        val assist = NavDriverAssist.forVehicle(s) ?: return
+        cruiseLight(s, now, 50, 30)
         val style = NavDriverAssist.speedArtwork(assist) ?: return
         val speed = assist.setSpeedKmh ?: return
         icons.assist(this, style, 50, 95, p.day)
@@ -115,24 +139,24 @@ internal class InstrumentSafety {
         label("设定 km/h", 50f, 143f, 15f, 96f, p.sub)
     }
 
-    private fun Canvas.alerts(s: StandardVehicleState) {
+    private fun Canvas.alerts(s: StandardVehicleState, part: SafetyPart? = null) {
         val mask = VehicleAlerts.criticalMask(s)
         val critical = mask != 0L
         val warning = critical || VehicleAlerts.tireWarning(s)
         val vehicle = s.faultPopupId > 0 || warning
         val assist = s.adasPopupId > 0
-        if (vehicle) {
+        if (vehicle && part != SafetyPart.ASSIST_ALERT) {
             val message = when {
                 s.faultPopupId > 0 -> s.faultPopupText ?: "未收录的车辆提示 #${s.faultPopupId}"
                 else -> VehicleAlerts.summary(mask)
             }
             // 弹窗可能是普通状态提示。并发告警仍需有独立的可读标记，不能只依赖颜色。
             val badge = if (s.faultPopupId > 0 && warning) VehicleAlerts.summary(mask) else "车辆提示"
-            popup(if (assist) 30f else 60f, badge, message, if (critical) p.red else p.amber)
+            popup(if (part != null || assist) 30f else 60f, badge, message, if (critical) p.red else p.amber)
         }
-        if (assist) {
+        if (assist && part != SafetyPart.VEHICLE_ALERT) {
             val message = s.adasPopupText ?: "未收录的驾驶辅助提示 #${s.adasPopupId}"
-            popup(if (vehicle) 90f else 60f, "驾驶辅助", message, p.ice)
+            popup(if (part != null) 30f else if (vehicle) 90f else 60f, "驾驶辅助", message, p.ice)
         }
     }
 

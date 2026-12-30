@@ -8,6 +8,9 @@ import java.io.File
 import org.wulingcluster.protocol.*
 import org.wulingcluster.theme.TargetProfile
 
+// Debug-only package can run beside a normal installation on a simulator bench.
+internal fun Context.clusterPort(port: Int) = if (packageName.endsWith(".studiotest")) port + 10000 else port
+
 interface PlatformAdapter {
     val profile: TargetProfile
 
@@ -70,6 +73,7 @@ class AndroidHeadUnit(private val context: Context) : PlatformAdapter {
 
     override fun connect(listener: VehicleAdapterListener) =
         F510sAdapter(
+            port10010 = context.clusterPort(10010), port10011 = context.clusterPort(10011),
             listener = listener,
             elapsedMs = android.os.SystemClock::elapsedRealtime,
             targetSelection = { targetSelection },

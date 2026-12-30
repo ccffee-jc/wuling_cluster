@@ -236,8 +236,145 @@
       "if": { "required": ["source"], "properties": { "source": { "const": "custom" } } },
       "then": { "required": ["body"] }
     },
+    "shape": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["RECT", "ELLIPSE", "LINE", "PATH", "TICKS", "ARC", "SEGMENTS"], "default": "RECT" },
+        "points": {
+          "description": "局部坐标归一化为 0 至 1，依次填 x、y，使用完整的坐标对。空数组采用默认顶点。",
+          "type": "array",
+          "maxItems": 256,
+          "items": { "type": "number", "minimum": 0, "maximum": 1 }
+        },
+        "filled": { "type": "boolean", "default": true },
+        "count": { "type": "integer", "minimum": 2, "maximum": 360, "default": 11 },
+        "majorEvery": { "type": "integer", "minimum": 1, "maximum": 360, "default": 5 },
+        "length": { "type": "number", "minimum": 0.1, "maximum": 2048, "default": 10 },
+        "gap": { "type": "number", "minimum": 0, "maximum": 1024, "default": 3 }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "kind": { "const": "LINE" } }, "required": ["kind"] },
+          "then": { "properties": { "points": { "anyOf": [{ "maxItems": 0 }, { "minItems": 4, "maxItems": 4 }] } } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "PATH" } }, "required": ["kind"] },
+          "then": { "properties": { "points": { "anyOf": [{ "maxItems": 0 }, { "minItems": 4 }] } } }
+        },
+        {
+          "if": { "properties": { "kind": { "enum": ["LINE", "PATH"] } }, "required": ["kind"] },
+          "else": { "properties": { "points": { "maxItems": 0 } } }
+        }
+      ]
+    },
+    "stateStyle": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "conditions": {
+          "type": "array",
+          "description": "每项遵循 Visibility.condition 语法。全部满足时匹配。空列表始终匹配。",
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": { "type": "string", "maxLength": 256, "pattern": "\\S" }
+        },
+        "assetDark": { "$ref": "#/$defs/carImage" },
+        "assetLight": { "$ref": "#/$defs/carImage" },
+        "colorDark": { "$ref": "#/$defs/drawing/properties/colorDark" },
+        "colorLight": { "$ref": "#/$defs/drawing/properties/colorLight" },
+        "dx": { "type": "integer", "minimum": -8192, "maximum": 8192 },
+        "dy": { "type": "integer", "minimum": -8192, "maximum": 8192 },
+        "width": { "type": "integer", "minimum": 1, "maximum": 8192 },
+        "height": { "type": "integer", "minimum": 1, "maximum": 8192 },
+        "opacity": { "$ref": "#/$defs/drawing/properties/opacity" },
+        "fontSize": { "$ref": "#/$defs/drawing/properties/fontSize" },
+        "format": { "$ref": "#/$defs/drawing/properties/format" },
+        "blinkMs": { "$ref": "#/$defs/motion/properties/durationMs", "description": "仅匹配此状态时闪烁。0 关闭。" },
+        "hidden": { "type": "boolean", "default": false }
+      }
+    },
+    "motion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "enum": ["ROTATE", "TRANSLATE_X", "TRANSLATE_Y", "SCALE", "OPACITY", "BLINK", "SCROLL"] },
+        "source": { "type": "string", "description": "信号字典中的数值字段 ID。省略时使用固定值或按周期循环。" },
+        "inputMin": { "type": "number", "default": 0 },
+        "inputMax": { "type": "number", "default": 100 },
+        "from": { "type": "number", "default": 0 },
+        "to": { "type": "number", "default": 100 },
+        "durationMs": { "type": "integer", "anyOf": [{ "const": 0 }, { "minimum": 100, "maximum": 600000 }], "default": 0 },
+        "smoothingMs": { "type": "integer", "minimum": 0, "maximum": 60000, "default": 0 }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "kind": { "const": "ROTATE" } } },
+          "then": { "properties": { "from": { "minimum": -3600, "maximum": 3600 }, "to": { "minimum": -3600, "maximum": 3600 } } }
+        },
+        {
+          "if": { "properties": { "kind": { "enum": ["TRANSLATE_X", "TRANSLATE_Y"] } } },
+          "then": { "properties": { "from": { "minimum": -8192, "maximum": 8192 }, "to": { "minimum": -8192, "maximum": 8192 } } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "SCALE" } } },
+          "then": { "required": ["from", "to"], "properties": { "from": { "minimum": 0.01, "maximum": 16 }, "to": { "minimum": 0.01, "maximum": 16 } } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "OPACITY" } } },
+          "then": { "properties": { "from": { "minimum": 0, "maximum": 100 }, "to": { "minimum": 0, "maximum": 100 } } }
+        },
+        {
+          "if": { "properties": { "kind": { "enum": ["BLINK", "SCROLL"] } } },
+          "then": { "properties": { "source": { "const": "" } } }
+        }
+      ]
+    },
+    "shadow": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "colorDark": { "$ref": "#/$defs/drawing/properties/colorDark", "default": "#80000000" },
+        "colorLight": { "$ref": "#/$defs/drawing/properties/colorLight", "default": "#60000000" },
+        "dx": { "type": "number", "minimum": -64, "maximum": 64, "default": 2 },
+        "dy": { "type": "number", "minimum": -64, "maximum": 64, "default": 3 },
+        "blur": { "type": "number", "minimum": 0.5, "maximum": 32, "default": 4 }
+      }
+    },
+    "effects": {
+      "type": "object",
+      "description": "绘制属性。使用时需 minRuntime >= 4。",
+      "additionalProperties": false,
+      "properties": {
+        "shape": { "$ref": "#/$defs/shape" },
+        "states": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/stateStyle" } },
+        "hideDefault": { "type": "boolean", "default": false },
+        "mirrorX": { "type": "boolean", "default": false },
+        "mirrorY": { "type": "boolean", "default": false },
+        "clipCorners": { "type": "boolean", "default": false },
+        "shadow": { "$ref": "#/$defs/shadow" },
+        "pivotX": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.5 },
+        "pivotY": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.5 },
+        "motions": {
+          "type": "array",
+          "maxItems": 7,
+          "items": { "$ref": "#/$defs/motion" },
+          "allOf": [
+            { "contains": { "properties": { "kind": { "const": "ROTATE" } } }, "minContains": 0, "maxContains": 1 },
+            { "contains": { "properties": { "kind": { "const": "TRANSLATE_X" } } }, "minContains": 0, "maxContains": 1 },
+            { "contains": { "properties": { "kind": { "const": "TRANSLATE_Y" } } }, "minContains": 0, "maxContains": 1 },
+            { "contains": { "properties": { "kind": { "const": "SCALE" } } }, "minContains": 0, "maxContains": 1 },
+            { "contains": { "properties": { "kind": { "const": "OPACITY" } } }, "minContains": 0, "maxContains": 1 },
+            { "contains": { "properties": { "kind": { "const": "BLINK" } } }, "minContains": 0, "maxContains": 1 },
+            { "contains": { "properties": { "kind": { "const": "SCROLL" } } }, "minContains": 0, "maxContains": 1 }
+          ]
+        }
+      }
+    },
     "drawing": {
       "type": "object",
+      "additionalProperties": false,
       "properties": {
         "type": {
           "enum": [
@@ -315,8 +452,10 @@
           "maximum": 100
         },
         "imageFit": {
+          "description": "旧包的 contain 按 fit 显示。新主题请用 fit。",
           "enum": [
             "fit",
+            "contain",
             "stretch",
             "crop"
           ]
@@ -416,6 +555,7 @@
           "description": "组件参数。CAR 的 source 缺省时使用内置车模，其他组件沿用各自的视觉参数。"
         },
         "wallpaper": { "$ref": "#/$defs/wallpaper" },
+        "effects": { "$ref": "#/$defs/effects" },
         "dynamic": {
           "type": "string",
           "maxLength": 64,
@@ -442,6 +582,71 @@
         "type"
       ],
       "dependentSchemas": {
+        "effects": {
+          "properties": {
+            "type": { "enum": ["BACKGROUND", "IMAGE", "TEXT", "ARC_GAUGE", "PROGRESS_BAR", "INSTRUMENT"] },
+            "component": { "enum": ["NEEDLE", "TRAIL", "SEGMENTS", "POWER_RAIL"] },
+            "lampKey": { "const": "" },
+            "wallpaper": false
+          },
+          "allOf": [
+            {
+              "if": { "properties": { "type": { "const": "IMAGE" } } },
+              "else": { "properties": { "effects": { "properties": { "clipCorners": { "const": false } } } } }
+            },
+            {
+              "if": {
+                "anyOf": [
+                  { "properties": { "type": { "enum": ["IMAGE", "TEXT"] } } },
+                  {
+                    "properties": {
+                      "type": { "const": "BACKGROUND" },
+                      "dynamic": { "const": "" },
+                      "effects": { "properties": {
+                        "shape": { "properties": { "kind": { "not": { "const": "SEGMENTS" } } } }
+                      } }
+                    }
+                  }
+                ]
+              },
+              "else": { "properties": { "effects": { "properties": { "shadow": false } } } }
+            },
+            {
+              "if": { "properties": { "type": { "const": "BACKGROUND" }, "dynamic": { "const": "" } } },
+              "else": { "properties": { "effects": { "properties": { "shape": false } } } }
+            },
+            {
+              "if": { "properties": { "type": { "const": "TEXT" } } },
+              "else": {
+                "properties": {
+                  "effects": {
+                    "properties": {
+                      "states": { "items": { "properties": { "fontSize": false, "format": false } } },
+                      "motions": { "items": { "properties": { "kind": { "not": { "const": "SCROLL" } } } } }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "type": { "enum": ["BACKGROUND", "IMAGE"] },
+                  "effects": { "not": { "required": ["shape"] } }
+                }
+              },
+              "else": {
+                "properties": {
+                  "effects": {
+                    "properties": {
+                      "states": { "items": { "properties": { "assetDark": false, "assetLight": false } } }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
         "wallpaper": {
           "oneOf": [
             { "properties": { "type": { "const": "BACKGROUND" } } },
@@ -473,6 +678,7 @@
     },
     "binding": {
       "type": "object",
+      "additionalProperties": false,
       "properties": {
         "type": {
           "const": "Binding"
@@ -489,6 +695,7 @@
     },
     "visibility": {
       "type": "object",
+      "additionalProperties": false,
       "properties": {
         "type": {
           "const": "Visibility"

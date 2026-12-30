@@ -25,11 +25,11 @@ val configuredNdkVersion =
 
 val configuredVersionName =
     providers.gradleProperty("clusterVersionName").orNull?.trim()?.takeIf { it.isNotEmpty() }
-        ?: "1.0.3"
+        ?: "1.0.4"
 
 val configuredVersionCode =
     providers.gradleProperty("clusterVersionCode").orNull?.trim()?.toIntOrNull()
-        ?: 10003
+        ?: 10004
 
 val releaseStoreFilePath = System.getenv("RELEASE_STORE_FILE")?.trim().orEmpty()
 val releaseStorePassword = System.getenv("RELEASE_STORE_PASSWORD").orEmpty()
@@ -73,6 +73,7 @@ android {
     buildTypes {
         getByName("debug") {
             if (providers.gradleProperty("storeSandbox").isPresent) applicationIdSuffix = ".storetest"
+            else if (providers.gradleProperty("studioSandbox").isPresent) applicationIdSuffix = ".studiotest"
         }
         getByName("release") {
             isDebuggable = false

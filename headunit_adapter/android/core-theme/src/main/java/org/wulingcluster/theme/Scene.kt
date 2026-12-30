@@ -180,6 +180,25 @@ object Signals {
         }
 }
 
+/** The same predicate syntax is used by node visibility and all state branches. */
+internal fun validThemeCondition(
+    expression: String, lamps: Set<String> = org.wulingcluster.sdk.ClusterLampLabels.names.keys,
+    available: Set<String>? = null,
+): Boolean {
+    val op = expression.substringBefore(':')
+    val arg = expression.substringAfter(':')
+    val wire = arg.substringBefore(':')
+    val key = Signals.legacy(wire)
+    val known = Signals.wire(key) == wire && (available == null || wire in available)
+    return when (op) {
+        "on", "off" -> arg in lamps || arg == "hv"
+        in Signals.comparisons -> known && ':' in arg && key in Signals.numericKeys &&
+            arg.substringAfter(':').toFloatOrNull()?.isFinite() == true
+        in Signals.presence -> known && key in Signals.names && wire == arg
+        else -> expression in Signals.conditions
+    }
+}
+
 object SceneFormat {
     private val metadata =
         listOf("id", "label", "parentId", "locked", "visible", "topSafety", "zIndex")
@@ -189,7 +208,7 @@ object SceneFormat {
         "colorDark", "colorLight", "accentColor", "lampKey", "blinkMs", "slotName", "cornerRadius",
         "opacity", "imageFit", "min", "max", "arcStart", "arcSweep", "stroke", "reverse", "precision",
         "overflow", "component", "modeTint", "visual", "params", "dynamic", "borderColorDark",
-        "borderColorLight", "borderOpacity", "borderWidth", "wallpaper",
+        "borderColorLight", "borderOpacity", "borderWidth", "wallpaper", "effects",
     )
     private val bindingProperties = setOf("type", "source")
     private val visibilityProperties = setOf("type", "condition", "page")
@@ -304,7 +323,7 @@ class Scene(val theme: ThemePackage) {
 
     init {
         val m = theme.manifest
-        require(m.width in 32..4096 && m.height in 32..2160 && m.minRuntime <= 3)
+        require(m.width in 32..4096 && m.height in 32..2160 && m.minRuntime in 1..4)
         require(nodes.size == theme.widgets.size && "" !in nodes && nodes.size <= 1000) {
             "节点标识重复或数量超限"
         }
@@ -342,6 +361,7 @@ class Scene(val theme: ThemePackage) {
                 ) {
                     "节点属性无效：${n.label}"
                 }
+                n.effects?.validate(n)
                 require(n.wallpaper == null || n.width.toLong() * n.height <= 2_097_152) {
                     "${n.label} 壁纸区域不能超过 2097152 像素"
                 }
@@ -411,19 +431,14 @@ class Scene(val theme: ThemePackage) {
                         (w.x < 0 || w.y < 0 || w.x + w.width > m.width || w.y + w.height > m.height)
                 )
                     add("$title 超出画布")
-                val arg = w.condition.substringAfter(':')
-                val valid =
-                    when (w.condition.substringBefore(':')) {
-                        "on",
-                        "off" -> arg in target.lamps || arg == "hv"
-                        in Signals.comparisons ->
-                            ':' in arg && Signals.legacy(arg.substringBefore(':')) in Signals.numeric &&
-                                arg.substringBefore(':') in available &&
-                                arg.substringAfter(':').toFloatOrNull()?.isFinite() == true
-                        in Signals.presence -> arg in available && Signals.legacy(arg) in Signals.names
-                        else -> w.condition in Signals.conditions
-                    }
-                if (!valid) add("$title 显示条件无效")
+                if (!validThemeCondition(w.condition, target.lamps.keys, available)) add("$title 显示条件无效")
+                w.effects?.let { effects ->
+                    if (effects.states.any { style ->
+                            style.conditions.any { !validThemeCondition(it, target.lamps.keys, available) }
+                        }) add("$title 状态条件不可用")
+                    if (effects.motions.any { it.source.isNotEmpty() && Signals.wire(it.source) !in available })
+                        add("$title 行为信号不可用")
+                }
                 if (w.type == WidgetType.GROUP) continue
                 if (w.pageFilter >= 0 && w.pageFilter !in target.pages) add("$title 分页不可用")
                 if (w.binding.isNotEmpty() && Signals.wire(w.binding) !in available)
@@ -441,16 +456,19 @@ class Scene(val theme: ThemePackage) {
                 )
                     add("$title 槽名为空或重复")
                 if (
-                    (w.type in listOf(WidgetType.PROGRESS_BAR, WidgetType.ARC_GAUGE) || w.component?.isMeter == true) &&
+                    (w.type in listOf(WidgetType.PROGRESS_BAR, WidgetType.ARC_GAUGE) || w.component?.isMeter == true ||
+                        (w.effects?.shape?.kind == EffectShape.SEGMENTS && w.binding.isNotEmpty())) &&
                         (w.min >= w.max || w.binding !in Signals.numeric)
                 )
                     add("$title 数值范围或绑定无效")
-                if (w.type == WidgetType.IMAGE && w.assetDark.isBlank() && w.assetLight.isBlank())
+                if (w.type == WidgetType.IMAGE && w.assetDark.isBlank() && w.assetLight.isBlank() &&
+                    w.dynamic != DYNAMIC_COVER && w.effects?.imagePaths.isNullOrEmpty())
                     add("$title 尚未选图")
             }
             val speeds = ordered.indices.filter { i ->
                 val w = ordered[i]
                 val speedText = w.type == WidgetType.TEXT && w.binding == "speed_kmh" &&
+                    w.effects?.guaranteesSpeed != false &&
                     w.format.contains("%s") && listOfNotNull(
                         w.colorDark, w.colorLight, w.accentColor.takeIf { w.modeTint },
                     ).none { it.startsWith("#00") && it.length == 9 }
@@ -470,6 +488,9 @@ class Scene(val theme: ThemePackage) {
                         val color = if (dark) w.colorDark else w.colorLight
                         w.type == WidgetType.BACKGROUND && w.visible && w.topSafety &&
                             w.opacity == 100 && w.cornerRadius == 0f && w.wallpaper == null &&
+                            (w.effects == null || (w.effects.shadow == null && !w.effects.hideDefault && w.effects.states.isEmpty() &&
+                                w.effects.motions.isEmpty() && (w.effects.shape == null ||
+                                    w.effects.shape.kind == EffectShape.RECT && w.effects.shape.filled))) &&
                             w.asset(dark).isEmpty() && w.dynamic.isEmpty() &&
                             (color.length == 7 || color.startsWith("#FF", true)) &&
                             lineage.getValue(w.id).all {
@@ -510,6 +531,8 @@ fun ThemePackage.forDisplay(target: TargetProfile): ThemePackage {
                         fontSize = it.fontSize * k,
                         stroke = it.stroke * k,
                         cornerRadius = it.cornerRadius * k,
+                        borderWidth = (it.borderWidth * k).coerceAtMost(64f),
+                        effects = it.effects?.scaled(k, k),
                     )
                 },
         )

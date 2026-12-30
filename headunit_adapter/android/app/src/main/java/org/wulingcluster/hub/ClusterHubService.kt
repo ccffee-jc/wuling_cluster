@@ -124,7 +124,7 @@ class ClusterHubService : Service() {
         }
         val notif = builder
             .setContentTitle("五菱仪表基座运行中")
-            .setContentText("监听 10010/10011 · 开放视频合成(10020/AIDL)与数据总线(10021/AIDL)")
+            .setContentText("监听 ${clusterPort(10010)}/${clusterPort(10011)} · 开放视频合成(${clusterPort(10020)}/AIDL)与数据总线(${clusterPort(10021)}/AIDL)")
             .setSmallIcon(R.drawable.ic_stat_cluster)
             .setOngoing(true)
             .build()

@@ -54,12 +54,24 @@ class ThemeCanvasRenderer {
         var initialized = false
         var baselineSize = -1f
         var text = ""
+        var advance = 0f
+        var style: ThemeWidget? = null
+        var colorActive = false
         var x = 0f
         var y = 0f
     }
 
     private var live: LiveScene? = null
     private val components = ComponentRenderer()
+    private val shapes = ShapeRenderer()
+    private val shadowPainter = WidgetShadowPainter()
+    private val shadowTextPaint = Paint()
+    private val imageCorners = Path()
+    private val signBounds = Rect()
+    private val signStyle by lazy { F510sNavVisualStyle() }
+    private val previewPlayers = HashMap<String, EffectPlayer>()
+    private var previewScene: Scene? = null
+    private var previewTime = 0L
     private val wallpapers = WallpaperLayers()
 
     /** Explicit editor preview only. Ordinary exports and thumbnails always use the poster. */
@@ -98,6 +110,8 @@ class ThemeCanvasRenderer {
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val groundShadow = CarGroundShadow()
+    private val partPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
     private val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
     // 动态媒体背景/封面：按封面来源与版本缓存；切歌时重算，播放期间只做低帧率光晕漂移。
@@ -312,6 +326,7 @@ class ThemeCanvasRenderer {
         releaseStaging()
         val assets = if (live != null) bitmapCache.snapshot().values else emptyList()
         bitmapCache.evictAll()
+        shadowPainter.clear()
         // Live rendering uses synchronous software canvases. Editor bitmaps, however,
         // may still be referenced by Android display lists and must be left to GC.
         for (bmp in assets) bmp.recycle()
@@ -330,6 +345,8 @@ class ThemeCanvasRenderer {
         darkMode = null
         targetSizes.clear()
         textRuns.clear()
+        previewPlayers.clear()
+        previewScene = null
         footprints.clear()
         colors.clear()
         lampFaces.clear()
@@ -372,7 +389,10 @@ class ThemeCanvasRenderer {
         if (darkMode != state.themeDark) {
             if (darkMode != null) {
                 val retained = theme.scene.ordered.mapTo(HashSet()) { it.asset(state.themeDark) }
-                theme.scene.ordered.forEach { w -> w.carSkin?.let { retained.addAll(it.paths) } }
+                theme.scene.ordered.forEach { w ->
+                    w.carSkin?.let { retained.addAll(it.paths) }
+                    w.effects?.let { retained.addAll(it.imagePaths) }
+                }
                 for (key in bitmapCache.snapshot().keys) {
                     if (key !in retained) bitmapCache.remove(key)?.recycle()
                 }
@@ -389,7 +409,29 @@ class ThemeCanvasRenderer {
         }
         val previous = frame.previous
         frame.dirtyWidgets { w, shown, toggled ->
-            if (w.type == WidgetType.TEXT && w.binding != "gear_strip") {
+            if (w.isWingLeaf && w.effects == null && (w.type == WidgetType.TEXT || w.type == WidgetType.PROGRESS_BAR)) {
+                // Adaptive numerals, unit position and optical baselines extend beyond
+                // the regular text metrics. Invalidate both original and edited fits.
+                textRuns.remove(w.id)
+                damage.cover(footprint(w))
+            } else if (w.effects != null) {
+                val effect = checkNotNull(frame.effect(w.id))
+                effect.previous?.let { damage.cover(it) }
+                effect.area?.let { damage.cover(it) }
+                // Layout only when the text or style changed. Scrolling is just an offset.
+                if (w.type == WidgetType.TEXT && w.binding != "gear_strip") {
+                    val pose = effect.frame
+                    if (pose == null) textRuns.remove(w.id)
+                    else textRuns[w.id]?.let { run ->
+                        val style = pose.widget
+                        val text = resolveBindingText(style, state)
+                        if (style.modeTint || style != run.style || text != run.text || pose.colorActive != run.colorActive) {
+                            run.initialized = false
+                            layoutText(run, theme, style, state, text, pose.colorActive)
+                        }
+                    }
+                }
+            } else if (w.type == WidgetType.TEXT && w.binding != "gear_strip") {
                 val run = textRuns[w.id]
                 if (!shown) {
                     if (run != null) damage.cover(run.ink)
@@ -425,6 +467,10 @@ class ThemeCanvasRenderer {
                 damage.cover(footprint(w))
             }
         }
+    }
+
+    private fun DirtyRects.cover(area: PaintArea) {
+        add(area.left - 3, area.top - 3, area.right + 3, area.bottom + 3)
     }
 
     private fun DirtyRects.cover(bounds: Rect) {
@@ -485,7 +531,8 @@ class ThemeCanvasRenderer {
                 val source = bitmapCache.get(key) ?: continue
                 if (source.allocationByteCount >= 256 * 1024) {
                     bakedOnce.add(key)
-                    fun ThemeWidget.usesImage() = asset(state.themeDark) == key || carSkin?.paths?.contains(key) == true
+                    fun ThemeWidget.usesImage() = asset(state.themeDark) == key ||
+                        carSkin?.paths?.contains(key) == true || effects?.imagePaths?.contains(key) == true
                     if (frame.normal.none { it.usesImage() } && frame.safety.none { it.usesImage() })
                         bitmapCache.remove(key)?.recycle()
                 }
@@ -598,10 +645,16 @@ class ThemeCanvasRenderer {
             val w = frame.compiled.nodes[i].widget
             i = hits.nextSetBit(i + 1)
             if (lampOnlySafety && w.topSafety && !w.isSafetyLamp) continue
-            val r = textRuns[w.id]?.ink ?: footprint(w)
-            if (r.isEmpty || !damage.intersects(r.left-3, r.top-3, r.right+3, r.bottom+3)) continue
+            if (w.effects != null) {
+                val r = frame.effect(w.id)?.area ?: continue
+                if (!damage.intersects(r.left-3, r.top-3, r.right+3, r.bottom+3)) continue
+                if (fits && !damage.contains(r.left-3, r.top-3, r.right+3, r.bottom+3)) fits = false
+            } else {
+                val r = textRuns[w.id]?.ink ?: footprint(w)
+                if (r.isEmpty || !damage.intersects(r.left-3, r.top-3, r.right+3, r.bottom+3)) continue
+                if (fits && !damage.contains(r.left-3, r.top-3, r.right+3, r.bottom+3)) fits = false
+            }
             if (w.topSafety) safetyPatch.add(w) else normalPatch.add(w)
-            if (fits && !damage.contains(r.left-3, r.top-3, r.right+3, r.bottom+3)) fits = false
         }
         return fits
     }
@@ -737,9 +790,10 @@ class ThemeCanvasRenderer {
             return
         }
 
+        preparePreviewPlayers(theme.scene, elapsedMs, frozen)
         BindingFrame.preview(theme, navSnapshot, if (nowElapsedMs > 0L) nowElapsedMs else elapsedMs,
             if (theme.usesMusicWidgets || theme.usesMediaAmbient || theme.usesMediaCover)
-                l31MusicDataSource?.snapshotMusic() else null)
+                l31MusicDataSource?.snapshotMusic() else null, state, l31VisualPrefs)
         // Advance once per frame. Safety overlays reuse the same gauge positions.
         if (!safetyPassOnly || frozen || legacyFrameMs == Long.MIN_VALUE) {
             val factor = if (frozen || legacyFrameMs == Long.MIN_VALUE) 1f
@@ -786,25 +840,34 @@ class ThemeCanvasRenderer {
     fun renderEditor(
         canvas: Canvas, editor: EditorScene, showSlot: Boolean,
         navSnapshot: ClusterNavSnapshot? = null, elapsedMs: Long = SystemClock.elapsedRealtime(),
+        effectTimeMs: Long = elapsedMs,
     ) {
         wallpapers.navigating = navSnapshot?.mode == NavMode.NAVIGATING
         components.preview(elapsedMs, navSnapshot, l31MusicDataSource, null)
         val theme = editor.scene.theme
+        preparePreviewPlayers(editor.scene, effectTimeMs, false)
         wallpapers.cruising = navSnapshot?.mode == NavMode.CRUISE
-        BindingFrame.preview(theme, navSnapshot, elapsedMs, l31MusicDataSource?.snapshotMusic())
+        BindingFrame.preview(theme, navSnapshot, elapsedMs, l31MusicDataSource?.snapshotMusic(), editor.state, l31VisualPrefs)
         smoothSpeed = editor.state.speedKmh.toFloat()
         smoothPower = editor.state.powerPct.toFloat()
         for (pass in 0..1) {
             if (pass == 1 && showSlot) drawSlotSamples(canvas, theme, editor.state)
             for (item in editor.items) {
                 if (item.widget.type != WidgetType.VIDEO_SLOT && item.widget.topSafety == (pass == 1)) {
-                    drawItem(canvas, theme, item.widget, item.sample, guides = false)
+                    drawItem(canvas, theme, item.widget, item.sample, guides = false, editorItem = item)
                 }
             }
         }
         for (slot in editor.slotGuides) {
             drawItem(canvas, theme, slot, editor.state, guides = true)
         }
+    }
+
+    private fun preparePreviewPlayers(scene: Scene, elapsedMs: Long, frozen: Boolean) {
+        if (live != null) clearCache()
+        if (scene !== previewScene || frozen || elapsedMs < previewTime) previewPlayers.clear()
+        previewScene = scene
+        previewTime = elapsedMs
     }
 
     private fun drawItem(
@@ -814,7 +877,49 @@ class ThemeCanvasRenderer {
         state: StandardVehicleState,
         guides: Boolean,
         lampsOnly: Boolean = false,
+        editorItem: EditorScene.Item? = null,
     ) {
+        if (widget.effects != null) {
+            val projection = live
+            val pose = if (projection != null) projection.effect(widget.id)?.frame else {
+                val player = previewPlayers.getOrPut(widget.id) { EffectPlayer() }
+                player.resolve(widget, state, previewTime).also {
+                    if (it != null && (player.needsMotion || widget.effects.timed)) legacyNeedsMotion = true
+                }
+            }
+            editorItem?.pose = pose
+            if (pose == null || pose.widget.opacity == 0) return
+            val w = pose.widget
+            val restore = canvas.save()
+            try {
+                canvas.translate(pose.tx, pose.ty)
+                canvas.rotate(pose.degrees, pose.px, pose.py)
+                canvas.scale(pose.scale, pose.scale, pose.px, pose.py)
+                val fx = widget.effects
+                if (fx.mirrorX || fx.mirrorY) {
+                    // Reflect inside the box. A custom pivot still controls rotation and scaling.
+                    canvas.scale(if (fx.mirrorX) -1f else 1f, if (fx.mirrorY) -1f else 1f,
+                        w.x + w.width * .5f, w.y + w.height * .5f)
+                }
+                // Bound every transformed raster to its declared box, including strokes
+                // and antialiasing. Only old unbounded text opts into whole-scene damage.
+                if (w.type != WidgetType.TEXT || w.overflow != "legacy" || pose.scroll != null || fx.shadow != null) {
+                    if (!canvas.clipRect(w.x, w.y, w.x + w.width, w.y + w.height)) return
+                }
+                if (w.opacity < 100) canvas.saveLayerAlpha(null, w.opacity * 255 / 100)
+                if (fx.shadow != null && w.type != WidgetType.TEXT) {
+                    val tint = shadowColor(fx.shadow, state.themeDark)
+                    shadowPainter.draw(canvas, theme.rootDirPath, w, state.themeDark, fx.shadow, tint,
+                        if (w.modeTint) accent(w, state) else 0) { maskCanvas ->
+                        drawWidget(maskCanvas, theme, w, state, guides, lampsOnly, pose)
+                    }
+                }
+                drawWidget(canvas, theme, w, state, guides, lampsOnly, pose)
+            } finally {
+                canvas.restoreToCount(restore)
+            }
+            return
+        }
         if (widget.opacity < 100) {
             val alpha = widget.opacity * 255 / 100
             if (live == null || widget.type == WidgetType.TEXT && widget.overflow == "legacy") {
@@ -828,7 +933,10 @@ class ThemeCanvasRenderer {
         if (widget.opacity < 100) canvas.restore()
     }
 
-    private fun accent(w: ThemeWidget, state: StandardVehicleState, fallback: Int = 0xFF2F7CF6.toInt()): Int {
+    private fun accent(
+        w: ThemeWidget, state: StandardVehicleState, fallback: Int = 0xFF2F7CF6.toInt(), colorActive: Boolean = false,
+    ): Int {
+        if (colorActive) return parseColorSafe(w.accentColor, fallback)
         if (w.binding == "fuel_bars" && state.powertrain == "PHEV" && FuelGauge.low(state.fuelBars)) {
             return 0xFFEF4444.toInt()
         }
@@ -843,11 +951,34 @@ class ThemeCanvasRenderer {
         state: StandardVehicleState,
         showVideoSlotGuides: Boolean,
         lampsOnly: Boolean,
+        pose: EffectFrame? = null,
     ) {
+        val colorActive = pose?.colorActive == true
+        val scroll = pose?.scroll
         val dark = state.themeDark
         val dst = RectF(w.x.toFloat(), w.y.toFloat(), (w.x + w.width).toFloat(), (w.y + w.height).toFloat())
 
+        if (w.visual.startsWith(OfficialDial.PREFIX) && l31Renderer.drawDialLeaf(
+                canvas, w, state, l31VisualPrefs, accent(w, state, colorActive = colorActive))) return
+        if (w.visual.startsWith(OfficialEnergy.PREFIX) && l31Renderer.drawEnergyLeaf(canvas, w, state, l31VisualPrefs)) return
+        if (w.visual.startsWith(OfficialOdometer.PREFIX) && l31Renderer.drawOdometerLeaf(canvas, w, state, l31VisualPrefs)) return
         val asset = w.asset(dark)
+        if (w.type == WidgetType.BACKGROUND && w.visual == OriginalCarParts.SHADOW) {
+            val saved = canvas.save()
+            try {
+                if (canvas.clipRect(dst) && w.projectCarPart(canvas)) with(InstrumentCarPose) {
+                    groundShadow.draw(canvas, 0f, -2f * bodyHeight / 49f,
+                        31f * bodyWidth / 44f, 6f * bodyHeight / 49f)
+                }
+            } finally {
+                canvas.restoreToCount(saved)
+            }
+            return
+        }
+        if (w.effects?.shape != null) {
+            shapes.draw(canvas, w, dst, dark, accent(w, state, colorActive = colorActive), numeric(w, state))
+            return
+        }
         if (w.wallpaper != null) {
             val style = if (live == null) w.wallpaper.resolve(state, dark, wallpapers.navigating, wallpapers.cruising)
                 else live?.wallpapers?.get(w.id)
@@ -865,7 +996,7 @@ class ThemeCanvasRenderer {
             WidgetType.INSTRUMENT -> if (w.carSkin?.custom == true) {
                 drawCarSkin(canvas, theme, w, dst, state)
             } else components.draw(
-                canvas, w, state, live, iconProvider, accent(w, state), numeric(w, state), l31VisualPrefs,
+                canvas, w, state, live, iconProvider, accent(w, state, colorActive = colorActive), numeric(w, state), l31VisualPrefs,
                 lampsOnly = lampsOnly,
             )
             WidgetType.BACKGROUND -> {
@@ -895,7 +1026,7 @@ class ThemeCanvasRenderer {
 
             WidgetType.IMAGE -> {
                 if (w.lampKey.isNotEmpty() && !state.hasLamp(w.lampKey)) return
-                if (w.dynamic == DYNAMIC_COVER && drawDynamicCover(canvas, w, dst)) return
+                if (w.dynamic == DYNAMIC_COVER && drawDynamicCover(canvas, w, dst, dark)) return
                 val bmp = loadThemeBitmap(theme, asset)
                 if (bmp != null) {
                     image(canvas, bmp, dst, w)
@@ -903,12 +1034,44 @@ class ThemeCanvasRenderer {
             }
 
             WidgetType.TEXT -> {
-                if (w.binding == "gear_strip") {
-                    drawGearStrip(canvas, dst, state.gear, dark, accent(w, state), w.fontSize)
+                if (w.visual == BasicTemplates.LIMIT_LABEL && w.binding == "nav.limitedSpeed" &&
+                    w.fontPath.isEmpty() && w.bold && w.align == "center" && w.format == "%s" &&
+                    w.precision == -1 && !w.modeTint && w.effects?.shadow == null && scroll == null) {
+                    val speed = Signals.number(w.binding, state)?.toInt()?.takeIf { it > 0 } ?: return
+                    val color = parseColorSafe(if (dark) w.colorDark else w.colorLight, F510sNavWidgetLayout.LIMIT_DIGITS)
+                    val saved = canvas.save()
+                    try {
+                        val k = min(w.width, w.height) * 1.4f / 40f
+                        canvas.translate(dst.centerX(), dst.centerY())
+                        canvas.scale(k, k)
+                        val paint = signStyle.text(w.fontSize / k, color, true, Paint.Align.LEFT, true)
+                        drawLimitDigits(canvas, speed.coerceAtMost(999).toString(), paint, signBounds,
+                            0f, 0f, F510sNavWidgetLayout.LIMIT_TEXT_WIDTH)
+                    } finally {
+                        canvas.restoreToCount(saved)
+                    }
                     return
                 }
-                val run = if (live == null) TextRun().also { layoutText(it,theme,w,state) }
-                    else textRuns.getOrPut(w.id) { TextRun().also { layoutText(it,theme,w,state) } }
+                if (w.binding == "gear_strip") {
+                    drawGearStrip(canvas, dst, state.gear, dark, accent(w, state, colorActive = colorActive), w.fontSize,
+                        w.effects?.shadow)
+                    return
+                }
+                val run = if (live == null) TextRun().also { layoutText(it, theme, w, state, colorActive = colorActive) }
+                    else textRuns.getOrPut(w.id) { TextRun().also { layoutText(it, theme, w, state, colorActive = colorActive) } }
+                var x = run.x
+                if (scroll != null) {
+                    val overflow = run.advance - w.width
+                    live?.effect(w.id)?.scrolling = overflow > 0f
+                    if (overflow > 0f) {
+                        val origin = when (run.paint.textAlign) {
+                            Paint.Align.LEFT -> 0f
+                            Paint.Align.RIGHT -> run.advance
+                            else -> run.advance / 2f
+                        }
+                        x = w.x + origin - overflow * ((scroll - .1f) / .8f).coerceIn(0f, 1f)
+                    }
+                }
                 if (run.text.isEmpty()) return
                 if (live == null) textPaint.set(run.paint)
                 canvas.save()
@@ -927,7 +1090,9 @@ class ThemeCanvasRenderer {
                 if (priorityText) with(run.ink) {
                     PriorityRegions.mark(canvas, left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat())
                 }
-                canvas.drawText(run.text,run.x,run.y,run.paint)
+                if (!drawTopLabel(canvas, w, dst, run)) {
+                    canvas.drawText(run.text, x, run.y, textWithShadow(run.paint, w.effects?.shadow, dark))
+                }
                 canvas.restore()
             }
 
@@ -939,7 +1104,7 @@ class ThemeCanvasRenderer {
                 val zero = w.fraction(0f)
                 strokePaint.strokeWidth = w.arcStroke()
                 strokePaint.strokeCap = Paint.Cap.ROUND
-                strokePaint.color = when (w.powerBand(raw)) {
+                strokePaint.color = if (colorActive) accent(w, state, colorActive = true) else when (w.powerBand(raw)) {
                     -1 -> 0xFF18A979.toInt()
                     1 -> 0xFFE67E22.toInt()
                     else -> accent(w, state)
@@ -950,10 +1115,12 @@ class ThemeCanvasRenderer {
             WidgetType.PROGRESS_BAR -> {
                 val pct = w.fraction(numeric(w, state) ?: return)
                 val r = min(w.cornerRadius, dst.height() / 2f)
-                fillPaint.color = if (dark) 0xFF1E293B.toInt() else 0xFFCBD5E1.toInt()
-                canvas.drawRoundRect(dst, r, r, fillPaint)
-                fillPaint.color = if (w.binding == "soc" && state.soc <= 20) 0xFFEF4444.toInt()
-                else accent(w, state, 0xFF18A979.toInt())
+                if (w.visual != BasicTemplates.PROGRESS_FILL) {
+                    fillPaint.color = if (dark) 0xFF1E293B.toInt() else 0xFFCBD5E1.toInt()
+                    canvas.drawRoundRect(dst, r, r, fillPaint)
+                }
+                fillPaint.color = if (!colorActive && w.binding == "soc" && state.soc <= 20) 0xFFEF4444.toInt()
+                else accent(w, state, 0xFF18A979.toInt(), colorActive)
                 val bar = RectF(dst.left, dst.top, dst.left + dst.width() * pct, dst.bottom)
                 canvas.drawRoundRect(bar, r, r, fillPaint)
             }
@@ -1016,21 +1183,48 @@ class ThemeCanvasRenderer {
         }
     }
 
-    private fun layoutText(run: TextRun, theme: ThemePackage, w: ThemeWidget,
-                           state: StandardVehicleState, text: String = resolveBindingText(w, state)) {
+    // Some Android 9 fonts have taller line metrics than the manufacturer's
+    // fixed clock box. Use the original paint on unmodified labels only.
+    private fun drawTopLabel(canvas: Canvas, w: ThemeWidget, dst: RectF, run: TextRun): Boolean {
+        if (w.visual.isEmpty() || w.fontPath.isNotEmpty() || w.format != "%s" || w.effects != null) return false
+        when {
+            w.visual == SpecialTemplates.TOP_CLOCK && w.binding == "clock" && !w.bold && w.align == "left" &&
+                w.fontSize == 26f && w.width == 92 && w.height == 36 ->
+                l31Renderer.drawTopClock(canvas, run.text, dst.left, dst.centerY(), run.paint.color)
+            w.visual == SpecialTemplates.TOP_MODE && w.binding == "drive_mode" && !w.bold && w.align == "center" &&
+                w.fontSize == 17f && w.width == 76 && w.height == 26 ->
+                l31Renderer.drawTopMode(canvas, run.text, dst.centerX(), dst.centerY(), run.paint.color)
+            w.visual == SpecialTemplates.SAFETY_CLOCK && w.binding == "clock" && w.bold && w.align == "center" &&
+                w.fontSize == 28f && w.width == 98 && w.height == 40 ->
+                F510sSafetyOverlayRenderer.drawClock(canvas, run.text, dst.centerX(), dst.centerY(), run.paint.color)
+            else -> return false
+        }
+        return true
+    }
+
+    private fun layoutText(
+        run: TextRun, theme: ThemePackage, w: ThemeWidget, state: StandardVehicleState,
+        text: String = resolveBindingText(w, state), colorActive: Boolean = false,
+    ) {
         run.text = text
+        run.colorActive = colorActive
+        run.style = w
+        run.advance = 0f
         run.ink.setEmpty()
         if (text.isEmpty()) return
         val p = run.paint
         // Runs belong to one immutable theme and are cleared on day/night and page changes.
         if (!run.initialized || w.modeTint) {
+            // A state can move the baseline or change its box without changing its font.
+            if (!run.initialized) run.baselineSize = -1f
             p.color = if (w.modeTint || w.binding == "powertrain_mode" || w.binding == "gear") {
-                accent(w, state)
+                accent(w, state, colorActive = colorActive)
             } else {
                 parseColorSafe(if (state.themeDark) w.colorDark else w.colorLight,
                     if (state.themeDark) Color.WHITE else 0xFF080D11.toInt())
             }
             p.typeface = resolveTypeface(theme, w.fontPath, w.bold)
+            p.letterSpacing = if (w.visual == SpecialTemplates.SAFETY_CLOCK) .04f else 0f
             p.textAlign = when (w.align.lowercase()) {
                 "left" -> Paint.Align.LEFT
                 "right" -> Paint.Align.RIGHT
@@ -1044,18 +1238,26 @@ class ThemeCanvasRenderer {
             run.initialized = true
         }
         p.textSize = w.fontSize
-        var advance = if (p.textAlign != Paint.Align.LEFT || w.overflow == "fit")
+        val scroll = w.effects?.motions?.any { it.kind == EffectKind.SCROLL } == true
+        var advance = if (scroll || p.textAlign != Paint.Align.LEFT || w.overflow == "fit")
             p.measureText(text) else 0f
         if (w.overflow == "fit") {
-            val factor = min(w.width / advance.coerceAtLeast(1f), w.height / p.fontSpacing)
+            val factor = min(if (scroll) 1f else w.width / advance.coerceAtLeast(1f), w.height / p.fontSpacing)
             if (factor < 1f) {
                 p.textSize *= factor
                 advance = p.measureText(text)
             }
         }
+        run.advance = advance
         if (run.baselineSize != p.textSize) {
-            val fm = p.fontMetrics
-            run.y = w.y + w.height/2f - (fm.ascent+fm.descent)/2f
+            // Top bar labels keep the original baseline offsets at their design size.
+            // Resized or restyled labels follow the same editable text layout and clipping.
+            val offset = when {
+                w.fontPath.isEmpty() && w.visual == SpecialTemplates.TOP_CLOCK -> p.textSize * (9f / 26f)
+                w.fontPath.isEmpty() && w.visual == SpecialTemplates.TOP_MODE -> p.textSize * (5f / 17f)
+                else -> p.fontMetrics.let { -(it.ascent + it.descent) / 2f }
+            }
+            run.y = w.y + w.height/2f + offset
             run.baselineSize = p.textSize
         }
         val left = when (p.textAlign) {
@@ -1097,7 +1299,15 @@ class ThemeCanvasRenderer {
             val scale = if (w.imageFit == "crop") max(sx, sy) else min(sx, sy)
             rect.inset((dst.width() - bmp.width * scale) / 2, (dst.height() - bmp.height * scale) / 2)
         }
-        c.drawBitmap(bmp, null, rect, imgPaint)
+        if (w.effects?.clipCorners == true && w.cornerRadius > 0f) {
+            val imageBounds = if (w.imageFit == "fit") rect else dst
+            val radius = min(w.cornerRadius, min(imageBounds.width(), imageBounds.height()) * .5f)
+            imageCorners.rewind()
+            imageCorners.addRoundRect(imageBounds, radius, radius, Path.Direction.CW)
+            c.clipPath(imageCorners)
+        }
+        if (w.visual == OriginalCarParts.PART && w.imageFit == "stretch") w.projectCarPart(c, rect)
+        c.drawBitmap(bmp, null, rect, if (w.visual == OriginalCarParts.PART) partPaint else imgPaint)
         c.restore()
     }
 
@@ -1122,9 +1332,13 @@ class ThemeCanvasRenderer {
      * `media.cover` 实时封面：取 [ThemeMediaState.coverBitmap] 按圆角裁切居中铺满；无曲目/无封面返回 false，
      * 由调用方回退主题内置静态素材。
      */
-    private fun drawDynamicCover(canvas: Canvas, w: ThemeWidget, dst: RectF): Boolean {
-        val bmp =
-            ThemeMediaState.coverBitmap?.takeIf { !it.isRecycled && ThemeMediaState.hasTrack } ?: return false
+    private fun drawDynamicCover(canvas: Canvas, w: ThemeWidget, dst: RectF, dark: Boolean): Boolean {
+        val original = ThemeMediaState.coverBitmap?.takeIf { !it.isRecycled && ThemeMediaState.hasTrack } ?: return false
+        // The native artwork is square. An author changing its aspect ratio gets a
+        // regular editable image with its original proportions and no extra crop pass.
+        val bmp = if (w.visual == BasicTemplates.COVER_TONE && w.width == w.height)
+            l31Renderer.processedAlbum(original, ThemeMediaState.coverRevision, !dark)
+        else original
         val wpx = bmp.width.toFloat()
         val hpx = bmp.height.toFloat()
         if (wpx <= 0f || hpx <= 0f) return false
@@ -1136,12 +1350,16 @@ class ThemeCanvasRenderer {
         } else {
             canvas.clipRect(dst)
         }
-        val sc = max(dst.width() / wpx, dst.height() / hpx)
-        val dw = wpx * sc
-        val dh = hpx * sc
-        val left = dst.left + (dst.width() - dw) * 0.5f
-        val top = dst.top + (dst.height() - dh) * 0.5f
-        scratchRect.set(left, top, left + dw, top + dh)
+        if (w.visual == SpecialTemplates.BAY_COVER && w.imageFit == "stretch") {
+            scratchRect.set(dst)
+        } else {
+            val sc = max(dst.width() / wpx, dst.height() / hpx)
+            val dw = wpx * sc
+            val dh = hpx * sc
+            val left = dst.left + (dst.width() - dw) * 0.5f
+            val top = dst.top + (dst.height() - dh) * 0.5f
+            scratchRect.set(left, top, left + dw, top + dh)
+        }
         canvas.drawBitmap(bmp, null, scratchRect, imgPaint)
         canvas.restore()
         return true
@@ -1346,7 +1564,19 @@ class ThemeCanvasRenderer {
     private fun indexOf(outer: Int, inner: Int, w: Int, horizontal: Boolean): Int =
         if (horizontal) outer * w + inner else inner * w + outer
 
-    private fun drawGearStrip(canvas: Canvas, dst: RectF, gear: String, dark: Boolean, accent: Int, fontSize: Float) {
+    private fun shadowColor(shadow: WidgetShadow, dark: Boolean): Int =
+        parseColorSafe(if (dark) shadow.colorDark else shadow.colorLight, Color.TRANSPARENT)
+
+    private fun textWithShadow(paint: Paint, shadow: WidgetShadow?, dark: Boolean): Paint {
+        if (shadow == null) return paint
+        shadowTextPaint.set(paint)
+        shadowTextPaint.setShadowLayer(shadow.blur, shadow.dx, shadow.dy, shadowColor(shadow, dark))
+        return shadowTextPaint
+    }
+
+    private fun drawGearStrip(
+        canvas: Canvas, dst: RectF, gear: String, dark: Boolean, accent: Int, fontSize: Float, shadow: WidgetShadow?,
+    ) {
         val gears = arrayOf("P", "R", "N", "D")
         val step = dst.width() / gears.size
         textPaint.textAlign = Paint.Align.CENTER
@@ -1362,7 +1592,7 @@ class ThemeCanvasRenderer {
                 else -> 0xFF94A3B8.toInt()
             }
             val cx = dst.left + step * (i + 0.5f)
-            canvas.drawText(g, cx, dst.centerY() + textPaint.textSize * 0.35f, textPaint)
+            canvas.drawText(g, cx, dst.centerY() + textPaint.textSize * 0.35f, textWithShadow(textPaint, shadow, dark))
         }
     }
 
@@ -1784,9 +2014,33 @@ class ThemeCanvasRenderer {
 }
 
 internal fun resolveBindingText(w: ThemeWidget, st: StandardVehicleState): String {
+    if (w.binding == "clock" && (w.visual == SpecialTemplates.TOP_CLOCK || w.visual == SpecialTemplates.SAFETY_CLOCK) &&
+        (st.clockText.isBlank() || st.vehicleFresh == false)) return w.format.replace("%s", "--:--").replace("%%", "%")
     if (Signals.unavailable(w.binding, st) && w.binding.isNotEmpty()) return "—"
+    if (w.isDialPower) {
+        val pct = st.powerPct.coerceIn(-100, 100)
+        val value = when {
+            w.visual == OfficialDial.KW && w.binding == "power_kw" -> {
+                if (L31AuroraWingLogic.isPowerDirectionMismatch(st.powerKw, pct)) "—"
+                else L31AuroraWingLogic.formatPowerKw(st.powerKw)
+            }
+            w.visual == OfficialDial.PERCENT && w.binding == "power_pct" ->
+                OfficialDial.percentage(st.powerKw, pct)
+            else -> null
+        }
+        if (value != null) return if (value.isEmpty()) "" else w.format.replace("%s", value).replace("%%", "%")
+    }
     val raw: Any = when (w.binding) {
         "" -> return w.format
+        "nav.routeRemainDis", "nav.sapaDist" -> if (w.visual == BasicTemplates.NAV_DISTANCE)
+            BindingFrame.current.number(w.binding)?.let { F510sAmapNavVectorLogic.formatDistanceCompact(it.toInt()) } ?: "—"
+        else BindingFrame.current.text(w.binding) ?: "—"
+        "nav.etaText" -> if (w.visual == BasicTemplates.NAV_ETA)
+            F510sNavWidgetLayout.compactEta(BindingFrame.current.text(w.binding).orEmpty())
+        else BindingFrame.current.text(w.binding) ?: "—"
+        "nav.diagnostics.connectionState" -> if (w.visual == NavigationPart.CONNECTION)
+            NavigationPart.connectionHint(BindingFrame.current.nav)
+        else BindingFrame.current.text(w.binding) ?: "—"
         "speed_kmh" -> st.speedKmh
         "power_pct" -> {
             val v = st.powerPct
@@ -1801,9 +2055,10 @@ internal fun resolveBindingText(w: ThemeWidget, st: StandardVehicleState): Strin
         "gear" -> if (st.gearValid) st.gear else "—"
         "gear_strip" -> st.gear
         "clock" -> st.clockText
-        "odo_km" -> st.odoKm
+        "odo_km" -> if (w.visual == OfficialOdometer.TOTAL && !OfficialOdometer.hasTotal(st)) return "—" else st.odoKm
         "odo_short" -> return "ODO ${st.odoKm} km"
-        "trip_km" -> "%.1f".format(st.tripKm)
+        "trip_km" -> if (w.visual == OfficialOdometer.TRIP && !OfficialOdometer.hasTrip(st)) return "—"
+            else "%.1f".format(st.tripKm)
         "odo_trip" -> return "ODO ${st.odoKm} km   TRIP ${"%.1f".format(st.tripKm)} km"
         "powertrain_mode" -> {
             val mode = st.driveModeDisplay

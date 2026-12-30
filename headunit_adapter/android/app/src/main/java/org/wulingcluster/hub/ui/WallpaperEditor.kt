@@ -37,7 +37,7 @@ internal fun WallpaperPicker(s: StudioState, close: () -> Unit) {
             }
             Action("＋ 新建全屏背景", Modifier.fillMaxWidth(), primary = backgrounds.isEmpty(), enabled = !s.saving) {
                 val m = s.doc.manifest
-                s.wallpaperTarget = component(WidgetType.BACKGROUND, m.width, m.height)
+                s.wallpaperTarget = component(WidgetType.BACKGROUND, m.width, m.height).copy(parentId = s.scopeRoot)
                 s.drawer = ""
                 s.popup = "wallpaper"
             }
@@ -132,7 +132,7 @@ internal fun WallpaperEditor(s: StudioState, node: ThemeWidget, apply: () -> Uni
             }
             Action("完成", enabled = !s.saving) { finish(false) }
             Spacer(Modifier.width(8.dp))
-            Action("应用到仪表", primary = true, enabled = !s.saving) { popup = "activate" }
+            if (!s.editingComponent) Action("应用到仪表", primary = true, enabled = !s.saving) { popup = "activate" }
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val panelWidth = minOf(406.dp, maxWidth * .47f)

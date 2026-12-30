@@ -56,6 +56,7 @@ fun ThemePackage.group(ids: Set<String>, id: String): ThemePackage {
 fun ThemePackage.ungroup(id: String): ThemePackage {
     val g = scene.nodes.getValue(id)
     require(g.type == WidgetType.GROUP && !scene.world.getValue(id).locked)
+    val parentOpacity = scene.world[g.parentId]?.opacity ?: 100
     val result =
         widgets
             .filterNot { it.id == id }
@@ -63,10 +64,28 @@ fun ThemePackage.ungroup(id: String): ThemePackage {
                 if (n.parentId != id) n
                 else {
                     val w = scene.world.getValue(n.id)
-                    scene.place(n.copy(parentId = g.parentId), w.x, w.y)
+                    // Each V2 node can have only one condition and page. Losing an
+                    // ancestor rule here can expose invalid readings or hide a warning.
+                    require(g.condition.isEmpty() || n.condition.isEmpty() || g.condition == n.condition) {
+                        "分组和「${n.label}」均有显示条件，请先调整条件再解组"
+                    }
+                    require(g.pageFilter < 0 || n.pageFilter < 0 || g.pageFilter == n.pageFilter) {
+                        "分组与「${n.label}」的分页不同，请先调整分页再解组"
+                    }
+                    val opacity = g.opacity * n.opacity / 100
+                    val merged = n.copy(
+                        parentId = g.parentId,
+                        visible = n.visible && g.visible,
+                        topSafety = n.topSafety || g.topSafety,
+                        opacity = if (opacity * parentOpacity / 100 == w.opacity) opacity
+                            else (w.opacity * 100 + parentOpacity - 1) / parentOpacity,
+                        condition = n.condition.ifEmpty { g.condition },
+                        pageFilter = if (n.pageFilter < 0) g.pageFilter else n.pageFilter,
+                    )
+                    scene.place(merged, w.x, w.y)
                 }
             }
-    return copy(widgets = result)
+    return copy(widgets = result, componentRoots = componentRoots - id).cleanComponentMetadata()
 }
 
 fun Scene.subtree(ids: Set<String>): Set<String> {
@@ -82,7 +101,7 @@ fun ThemePackage.duplicate(ids: Set<String>): ThemePackage {
             .map { n ->
                 val slot =
                     if (n.type == WidgetType.VIDEO_SLOT)
-                        n.slotName + "_" + selected.getValue(n.id).take(4)
+                        n.slotName.take(119) + "_" + selected.getValue(n.id).take(8)
                     else n.slotName
                 n.copy(
                     id = selected.getValue(n.id),
@@ -91,7 +110,13 @@ fun ThemePackage.duplicate(ids: Set<String>): ThemePackage {
                     slotName = slot,
                 )
             }
-    return copy(widgets = widgets + copies)
+    val roots = componentRoots.mapNotNull { selected[it] }
+    val design = componentDesign.filterKeys { it in selected }.mapKeys { selected.getValue(it.key) }
+    return copy(
+        widgets = widgets + copies,
+        componentRoots = componentRoots + roots,
+        componentDesign = componentDesign + design,
+    )
 }
 
 enum class AlignmentOp(val title: String) {

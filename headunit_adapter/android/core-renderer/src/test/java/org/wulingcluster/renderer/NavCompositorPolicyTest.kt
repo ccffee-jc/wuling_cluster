@@ -779,7 +779,8 @@ class NavCompositorPolicyTest {
         assertFalse(camNormal.isValidAt(6_000L))
         assertFalse(camNormal.copy(active = false).isValidAt(2_000L))
         assertFalse(camNormal.copy(expiresAtElapsedMs = 0L).isValidAt(2_000L))
-        assertTrue(camNormal.copy(cameraType = 5).isIntervalSpeedCamera())
+        assertFalse(camNormal.copy(cameraType = 5).isIntervalSpeedCamera())
+        for (kind in 7..9) assertTrue(camNormal.copy(cameraType = kind).isIntervalSpeedCamera())
         assertTrue(camNormal.copy(intervalDistance = 5_000).isIntervalSpeedCamera())
         assertTrue(camNormal.copy(averageSpeed = 92).isIntervalSpeedCamera())
 

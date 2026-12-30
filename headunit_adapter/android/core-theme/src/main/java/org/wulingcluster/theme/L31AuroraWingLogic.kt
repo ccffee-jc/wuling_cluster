@@ -312,6 +312,11 @@ object L31AuroraWingLogic {
         if (stage == L31StageMode.S6 && showAlertDetails(state, prefs)) L31RightBayMode.ALERT_S5
         else resolveRightBayMode(stage, prefs, music, hasNavigation)
 
+    /** 同一份实时快照与翻页偏好同时决定模板子节点和原生告警层的显示。 */
+    internal fun selectedBay(
+        state: StandardVehicleState, prefs: L31VisualPrefs, music: L31MusicRenderState?,
+    ): L31RightBayMode = displayedBay(state, resolveStageMode(state, prefs, true, music), prefs, music, true)
+
     /** 根据舞台态与用户副舱偏好解析右翼下半区内容。 */
     fun resolveRightBayMode(
         stageMode: L31StageMode,

@@ -1,5 +1,6 @@
 package org.wulingcluster.theme
 
+import java.util.BitSet
 import org.junit.Assert.*
 import org.junit.Test
 import org.wulingcluster.sdk.DriverAssistState
@@ -107,19 +108,55 @@ class DirtyRectsTest {
                 faultPopupId = 1,
                 soundWord = 1L,
                 clockText = "11:12",
-                lampWord1 = 0x5, // bit2 故障位图（fault_codes/fault_active）+ bit0 hv_ready（power_state）
+                lampWord1 = 0x4001, // 0x4000 is a diagnosed warning. READY alone is not a fault.
+                uptimeMs = 900,
                 tireKpa = IntArray(4) { 180 },
                 tireTempC = IntArray(4) { 15 },
             )
-        for (key in Signals.names.keys) {
-            val view =
-                LiveScene(BuiltInPresets.f510sOemClean().copy(widgets = listOf(node("value", key))))
-            view.update(s, 0)
-            if (key == "page_label") assertTrue(view.update(t.copy(curPage = 1), 120))
-            else {
-                assertTrue(key, view.update(t, 120))
-                assertEquals(key, listOf("value"), changed(view))
+        // Exercise the complete dictionary, including sources that update independently
+        // from a vehicle frame. A parked-to-driving sample cannot change every sensor.
+        fun checkIndex(keys: Collection<String>, make: (String) -> ThemeWidget): LiveScene {
+            val view = LiveScene(ThemePackage(ThemeManifest("test", "index"), keys.map(make)))
+            val index = view.compiled.index
+            val selected = BitSet()
+            index.select(selected, s, t, false)
+            assertEquals(keys.size, view.compiled.nodes.size)
+            for ((i, compiled) in view.compiled.nodes.withIndex()) {
+                val key = compiled.widget.id
+                when {
+                    key == "page_label" -> Unit // The page switch itself forces a new projection.
+                    key.startsWith("nav.") -> assertTrue(key, index.navigation[i])
+                    key.startsWith("media.online.") || key.startsWith("app.") || key.startsWith("system.") ->
+                        assertTrue(key, index.runtime[i])
+                    key.startsWith("media.") -> assertTrue(key, index.media[i] && index.extraMedia[i])
+                    key.startsWith("media_") -> assertTrue(key, index.media[i])
+                    else -> assertTrue(key, selected[i])
+                }
             }
+            return view
+        }
+        val view = checkIndex(Signals.names.keys) { key -> node(key, key) }
+        view.update(s, 0)
+        assertTrue(view.update(t, 120))
+        val dirty = changed(view).toSet()
+        assertTrue("fault_codes" in dirty && "fault_active" in dirty)
+        for (w in view.theme.widgets) {
+            if (resolveBindingText(w, s) != resolveBindingText(w, t)) assertTrue(w.id, w.id in dirty)
+        }
+        assertTrue(view.update(t.copy(curPage = 1), 240))
+        assertTrue("page_label" in changed(view))
+
+        // A state-only dependency and a motion-only dependency must wake the same
+        // subscribers even when the drawing node itself has no text binding.
+        checkIndex(Signals.names.keys) { key ->
+            node(key, "").copy(effects = WidgetEffects(states = listOf(
+                StateStyle(conditions = listOf("has:" + Signals.wire(key)), format = "present"),
+            )))
+        }
+        checkIndex(Signals.numericKeys) { key ->
+            node(key, "").copy(effects = WidgetEffects(motions = listOf(
+                WidgetMotion(EffectKind.TRANSLATE_X, source = key),
+            )))
         }
     }
 }

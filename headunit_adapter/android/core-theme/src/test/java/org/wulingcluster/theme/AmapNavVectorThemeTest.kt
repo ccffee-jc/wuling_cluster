@@ -22,7 +22,6 @@ import org.wulingcluster.sdk.L31MusicRenderState
 import org.wulingcluster.sdk.L31MusicSnapshot
 import org.wulingcluster.sdk.L31SubPanelMode
 import org.wulingcluster.sdk.L31VisualPrefs
-import org.wulingcluster.sdk.NavCameraAlertData
 import org.wulingcluster.sdk.NavConnectionState
 import org.wulingcluster.sdk.NavDiagnostics
 import org.wulingcluster.sdk.NavGuideData
@@ -417,7 +416,10 @@ class AmapNavVectorThemeTest {
         assertEquals(NavTurnGlyph.EXIT_RIGHT, F510sAmapNavVectorLogic.resolveTurnGlyph(NavGuideData(exitNameInfo = "12B")))
         assertEquals(LaneArrowMask(straight = true, left = true), F510sAmapNavVectorLogic.resolveLaneArrowMask(2))
         assertEquals("公交抓拍", F510sAmapNavVectorLogic.resolveCameraLabel(4))
-        assertEquals("区间测速", F510sAmapNavVectorLogic.resolveCameraLabel(NavCameraAlertData(cameraType = 5).cameraType))
+        assertEquals("应急车道", F510sAmapNavVectorLogic.resolveCameraLabel(5))
+        assertEquals("区间测速", F510sAmapNavVectorLogic.resolveCameraLabel(7))
+        assertEquals("区间测速起点", F510sAmapNavVectorLogic.resolveCameraLabel(8))
+        assertEquals("区间测速终点", F510sAmapNavVectorLogic.resolveCameraLabel(9))
     }
 
     @Test

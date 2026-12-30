@@ -33,9 +33,16 @@ internal class ImageTarget {
 
 internal fun ThemeWidget.indexImageTargets(targets: MutableMap<String, ImageTarget>) {
     val styles = wallpaper?.styles.orEmpty()
+    // State swaps and scale animations may occupy a larger area than the resting node.
+    // Resolve this once on activation so the first frame does not decode a blurry fallback.
+    val scale = effects?.motions?.firstOrNull { it.kind == EffectKind.SCALE }
+        ?.let { maxOf(1f, it.from, it.to) } ?: 1f
+    val maxWidth = maxOf(width, effects?.states?.maxOfOrNull { it.width ?: width } ?: width)
+    val maxHeight = maxOf(height, effects?.states?.maxOfOrNull { it.height ?: height } ?: height)
     for (path in imagePaths().distinct()) {
         val target = targets.getOrPut(path) { ImageTarget() }
-        target.include(width, height, carLayer = carSkin != null && path != assetLight && path != assetDark)
+        target.include((maxWidth * scale).toInt(), (maxHeight * scale).toInt(),
+            carLayer = carSkin != null && path != assetLight && path != assetDark)
         // Original-size centering must use the same pixels as the editor, even in a small panel.
         for (s in styles) {
             if (s.asset != path && s.poster != path) continue

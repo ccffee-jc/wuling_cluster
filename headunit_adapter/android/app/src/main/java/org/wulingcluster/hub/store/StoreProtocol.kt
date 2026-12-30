@@ -109,7 +109,7 @@ data class StoreRecord(
 }
 
 internal const val MAX_STORE_BYTES = 100L * 1024 * 1024
-internal const val STORE_RUNTIME = 3
+internal const val STORE_RUNTIME = 4
 private val identifier = Regex("[A-Za-z0-9_-]{1,128}")
 private val semanticVersion = Regex("[0-9]{1,9}\\.[0-9]{1,9}\\.[0-9]{1,9}")
 private val digest = Regex("[0-9a-f]{64}")

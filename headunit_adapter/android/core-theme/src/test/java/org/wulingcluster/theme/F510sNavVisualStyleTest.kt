@@ -282,7 +282,13 @@ class F510sNavVisualStyleTest {
 
     @Test
     fun vectorAssetEnumsMatchFrozenContract() {
-        assertEquals(7, NavCameraKind.values().size)
+        assertEquals(
+            setOf(
+                "SPEED", "RED_LIGHT", "CAPTURE", "EMERGENCY", "BUS_LANE", "INTERVAL", "GENERIC",
+                "PEDESTRIAN", "PARKING", "PHONE", "SEAT_BELT", "LANE_LINE", "BICYCLE_LANE", "ETC",
+            ),
+            NavCameraKind.entries.map { it.name }.toSet(),
+        )
         assertEquals(6, NavSafetyKind.values().size)
         assertEquals(5, NavServiceKind.values().size)
         assertEquals(14, NavExtraArtwork.values().size)

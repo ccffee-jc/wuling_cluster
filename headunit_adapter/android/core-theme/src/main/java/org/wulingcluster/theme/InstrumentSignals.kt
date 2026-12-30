@@ -1,5 +1,6 @@
 package org.wulingcluster.theme
 
+import kotlin.math.roundToInt
 import org.wulingcluster.sdk.DriverAssistState
 import org.wulingcluster.sdk.StandardVehicleState
 
@@ -153,6 +154,10 @@ object InstrumentSignals {
     private fun Long.hexWord() = "0x" + toString(16).padStart(8, '0').uppercase()
 
     private val measures = listOf(
+        Measure("fuel_gauge_percent", "原车油表指示比例（%）") {
+            if (powertrain == "PHEV" && FuelGauge.valid(fuelBars))
+                (FuelGauge.fraction(fuelBars) * 100).roundToInt() else null
+        },
         Measure("vehicle_fresh", "实时车况可用") { vehicleFresh?.flag() },
         Measure("frame_flags", "帧头标志原值") { frameFlags },
         Measure("power_raw", "原始功率字") { powerRaw },

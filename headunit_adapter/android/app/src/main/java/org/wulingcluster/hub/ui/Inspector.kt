@@ -315,7 +315,12 @@ internal fun Inspector(s: StudioState, modifier: Modifier) {
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) panel@{
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Title("属性  /  ${n.component?.label ?: typeLabels[n.type]}", Modifier.weight(1f))
+                        val title = when {
+                            n.id in s.doc.componentRoots -> "组合组件"
+                            n.isShapeNode -> shapeChoices["shape." + n.effects?.shape?.kind?.name?.lowercase()]
+                            else -> n.component?.label ?: typeLabels[n.type]
+                        }
+                        Title("属性  /  $title", Modifier.weight(1f))
                         if (n.isLampNode)
                             Action("放大定位", selected = true) {
                                 s.locateLamp = n.id
@@ -344,6 +349,8 @@ internal fun Inspector(s: StudioState, modifier: Modifier) {
                         Text("${n.label} · 已锁定，请先解锁自身或上级节点。", color = BizColors.Warn)
                         return@panel
                     }
+                    val scopeRoot = n.id == s.scopeRoot
+                    ComponentActions(s, n)
                     if (n.supportsWallpaper) {
                         Action("壁纸 · 裁剪、调色与视频", Modifier.fillMaxWidth(), selected = true) {
                             s.popup = "wallpaper"
@@ -355,7 +362,7 @@ internal fun Inspector(s: StudioState, modifier: Modifier) {
                     Field("名称", n.label, Modifier.fillMaxWidth()) { v ->
                         if (v.isNotBlank()) s.edit { it.copy(label = v) }
                     }
-                    Row(
+                    if (!scopeRoot) Row(
                         Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -367,10 +374,10 @@ internal fun Inspector(s: StudioState, modifier: Modifier) {
                     if (n.type == WidgetType.GROUP)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Action("＋ 子节点") { s.popup = "child" }
-                            Action("解组") { s.command { s.doc.ungroup(n.id) } }
+                            if (!scopeRoot && n.id !in s.doc.componentRoots) Action("解组") { s.command { s.doc.ungroup(n.id) } }
                         }
-                    Title("位置与尺寸")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Title(if (scopeRoot) "画布尺寸" else "位置与尺寸")
+                    if (!scopeRoot) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Num("X", n.x, Modifier.weight(1f)) { v ->
                             s.edit { it.copy(x = v.toInt()) }
                         }
@@ -380,13 +387,15 @@ internal fun Inspector(s: StudioState, modifier: Modifier) {
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Num("宽", n.width, Modifier.weight(1f)) { v ->
-                            s.edit { it.copy(width = v.toInt().coerceAtLeast(1)) }
+                            if (n.id in s.doc.componentRoots) s.resize(n.id, width = v.toInt())
+                            else s.edit { it.copy(width = v.toInt().coerceAtLeast(1)) }
                         }
                         Num("高", n.height, Modifier.weight(1f)) { v ->
-                            s.edit { it.copy(height = v.toInt().coerceAtLeast(1)) }
+                            if (n.id in s.doc.componentRoots) s.resize(n.id, height = v.toInt())
+                            else s.edit { it.copy(height = v.toInt().coerceAtLeast(1)) }
                         }
                     }
-                    Pick(
+                    if (!scopeRoot) Pick(
                         "锚点",
                         n.anchor.toString(),
                         listOf("左上", "上中", "右上", "左中", "正中", "右中", "左下", "下中", "右下")
@@ -404,14 +413,53 @@ internal fun Inspector(s: StudioState, modifier: Modifier) {
                             s.edit { it.copy(opacity = v.toInt().coerceIn(0, 100)) }
                         }
                     }
-                    Action(
+                    if (n.id !in s.doc.componentRoots) Action(
                         if (n.type == WidgetType.GROUP) "＋ 添加组件" else "更换绘制组件",
                         selected = true,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         s.popup = "component"
                     }
+                    if (n.visual == "native.car.shadow") {
+                        Text("车身下的地面阴影。可调整位置、尺寸和不透明度。", color = BizColors.TextSecondary)
+                    } else BehaviorInspector(s, n)
+                    ShapeInspector(s, n)
+                    SpecialInspector(s, n)
                     if (n.type == WidgetType.TEXT) TextProperties(s, n)
+                    if (n.type == WidgetType.IMAGE)
+                        Pick("图片内容", n.dynamic, mapOf("" to "静态图片", "media.cover" to "实时专辑封面")) { v ->
+                            s.edit { it.copy(dynamic = v) }
+                        }
+                    if (n.supportsWallpaper && n.type == WidgetType.BACKGROUND && n.wallpaper == null)
+                        Pick("背景内容", n.dynamic, mapOf("" to "常规", "media.cover_ambient" to "专辑封面氛围")) { v ->
+                            s.edit { it.copy(dynamic = v) }
+                        }
+                    if (n.visual != "native.car.shadow" && !n.isShapeNode && n.type in listOf(WidgetType.BACKGROUND, WidgetType.IMAGE)) {
+                        val corner = if (n.type == WidgetType.IMAGE && n.dynamic != DYNAMIC_COVER &&
+                            n.effects?.clipCorners != true) 0f else n.cornerRadius
+                        Num("圆角", corner, Modifier.fillMaxWidth()) { v ->
+                            s.edit {
+                                val r = v.coerceIn(0f, 4096f)
+                                val fx = if (it.type == WidgetType.IMAGE && WidgetEffects.supports(it))
+                                    (it.effects ?: WidgetEffects()).copy(clipCorners = r > 0f)
+                                        .takeUnless { value -> value.empty }
+                                else it.effects
+                                it.copy(cornerRadius = r, effects = fx)
+                            }
+                        }
+                        if (n.type == WidgetType.BACKGROUND) {
+                            Num("描边宽度", n.borderWidth, Modifier.fillMaxWidth()) { v ->
+                                s.edit { it.copy(borderWidth = v.coerceIn(0f, 64f)) }
+                            }
+                            if (n.borderWidth > 0) {
+                                PaintField("夜间描边", n.borderColorDark) { v -> s.edit { it.copy(borderColorDark = v) } }
+                                PaintField("日间描边", n.borderColorLight) { v -> s.edit { it.copy(borderColorLight = v) } }
+                                Num("描边不透明度", n.borderOpacity, Modifier.fillMaxWidth()) { v ->
+                                    s.edit { it.copy(borderOpacity = v.toInt().coerceIn(0, 100)) }
+                                }
+                            }
+                        }
+                    }
                     if (n.component == ClusterComponent.CAR) CarSkinProperties(s, n)
                     val example = when (n.component) {
                         ClusterComponent.CRUISE, ClusterComponent.NAV_LEFT_WING -> "巡航与车速"
@@ -454,7 +502,7 @@ internal fun Inspector(s: StudioState, modifier: Modifier) {
                     if (
                         n.type in
                             listOf(WidgetType.IMAGE, WidgetType.LAMP, WidgetType.BACKGROUND) &&
-                            n.lampKey != "ALL_STRIP" && n.wallpaper == null
+                            !n.isShapeNode && n.visual != "native.car.shadow" && n.lampKey != "ALL_STRIP" && n.wallpaper == null
                     ) {
                         for ((label, path) in listOf("夜间图" to n.assetDark, "日间图" to n.assetLight)) {
                             val dark = label == "夜间图"
@@ -519,7 +567,7 @@ internal fun Inspector(s: StudioState, modifier: Modifier) {
                         PaintField("强调色", n.accentColor) { v ->
                             s.edit { it.copy(accentColor = v) }
                         }
-                    else if (n.type in listOf(WidgetType.TEXT, WidgetType.BACKGROUND) && n.wallpaper == null) {
+                    else if (!n.isShapeNode && n.visual != "native.car.shadow" && n.type in listOf(WidgetType.TEXT, WidgetType.BACKGROUND) && n.wallpaper == null) {
                         PaintField("夜间色", n.colorDark) { v -> s.edit { it.copy(colorDark = v) } }
                         PaintField("日间色", n.colorLight) { v -> s.edit { it.copy(colorLight = v) } }
                     }

@@ -31,15 +31,20 @@ class EditorScene(
     nav: org.wulingcluster.sdk.ClusterNavSnapshot? = null,
     music: org.wulingcluster.sdk.L31MusicRenderState? = null,
     now: Long = 0L,
+    prefs: org.wulingcluster.sdk.L31VisualPrefs = org.wulingcluster.sdk.L31VisualPrefs(),
 ) {
-    data class Item(val widget: ThemeWidget, val sample: StandardVehicleState)
+    data class Item(val widget: ThemeWidget, val sample: StandardVehicleState) {
+        // Updated by the editor renderer so pointer tests use the last drawn phase,
+        // without changing the editable node or synthesizing another animation frame.
+        internal var pose: EffectFrame? = null
+    }
 
     val items: List<Item>
     val slotGuides: List<ThemeWidget>
-    private val visible: Set<String>
+    private val visible: Map<String, Item>
 
     init {
-        BindingFrame.preview(scene.theme, nav, now, music)
+        BindingFrame.preview(scene.theme, nav, now, music, state, prefs)
         val normal = mutableListOf<Item>()
         val foreground = mutableListOf<Item>()
         for (w in scene.ordered) {
@@ -77,7 +82,10 @@ class EditorScene(
             if (focus) foreground += item else normal += item
         }
         items = normal + foreground
-        visible = items.mapTo(mutableSetOf()) { it.widget.id }
+        visible = items.associateBy { it.widget.id }
+        for (item in items) if (item.widget.effects != null) {
+            item.pose = EffectPlayer().resolve(item.widget, item.sample, now)
+        }
         // Guides are editor overlays. Never change the slot itself or its hit area.
         slotGuides =
             items.mapNotNull { item ->
@@ -92,8 +100,21 @@ class EditorScene(
             visible && (pageFilter < 0 || pageFilter == state.curPage)
         else matches(state)
 
-    fun shown(id: String) = id in visible
+    fun shown(id: String): Boolean {
+        val item = visible[id] ?: return false
+        return item.widget.effects == null || item.pose != null
+    }
+
+    fun displayBounds(id: String): ThemeWidget? {
+        val pose = visible[id]?.pose ?: return scene.world[id]
+        val a = pose.paintArea()
+        return pose.widget.copy(x = a.left, y = a.top, width = a.right - a.left, height = a.bottom - a.top)
+    }
 
     fun hits(x: Float, y: Float): List<ThemeWidget> =
-        items.asReversed().mapNotNull { item -> item.widget.takeIf { it.pickableAt(x, y) } }
+        items.asReversed().mapNotNull { item ->
+            item.widget.takeIf { w ->
+                if (w.effects == null) w.pickableAt(x, y) else item.pose?.pickableAt(x, y) == true
+            }
+        }
 }

@@ -29,7 +29,11 @@ internal class OfficialWingComponents {
             ClusterComponent.NAV_LEFT_WING -> L31Regions.leftWing
             ClusterComponent.NAV_RIGHT_WING -> L31Regions.energy
             ClusterComponent.NAV_ODO -> L31Regions.odometer
-            ClusterComponent.NAV_BAY -> L31Regions.bay
+            ClusterComponent.NAV_BAY -> when (widget.visual) {
+                SpecialTemplates.BAY_SPECTRUM -> SpecialTemplates.spectrumBounds
+                SpecialTemplates.BAY_PROGRESS -> SpecialTemplates.progressBounds
+                else -> L31Regions.bay
+            }
             ClusterComponent.NAV_TOP_BAR -> L31Regions.topBar
             ClusterComponent.NAV_BACKDROP -> backdrop
             else -> return null
@@ -50,8 +54,13 @@ internal class OfficialWingComponents {
                     canvas, state, prefs, icons, elapsedMs,
                     drawOpaqueBackground = false, fixedDateText = dateText.takeIf { it.isNotBlank() },
                     lampsOnly = lampsOnly,
+                    detachedLabels = widget.visual == SpecialTemplates.TOP_LAMPS,
                 )
-                else -> wing.renderBody(
+                else -> if (kind == ClusterComponent.NAV_BAY && widget.visual == SpecialTemplates.BAY_ALERTS) {
+                    wing.drawComponentBayAlerts(canvas, state, prefs, elapsedMs, music)
+                } else if (kind == ClusterComponent.NAV_BAY && area !== L31Regions.bay) {
+                    wing.drawComponentBayMusicPart(canvas, state, prefs, elapsedMs, music, widget.visual)
+                } else wing.renderBody(
                     canvas, state, prefs, elapsedMs, musicSource = null,
                     // 左翼随当前样本一次到位。副舱独立跟随播放器时钟，保留歌词与频谱动画。
                     frozen = area.bit != L31Regions.BAY,

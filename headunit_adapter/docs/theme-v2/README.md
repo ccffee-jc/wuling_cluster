@@ -13,8 +13,24 @@
 编辑器中点击主题名称可修改作者、作品版本与适用车型。投稿版本采用三段十进制数（例如 `1.2.0`），各段为 0 至 9999。作品版本与格式版本、基座版本相互独立。云端以「仓库 ID、作品 ID、版本 ID」定位归档，同名和同包 ID 不代表同一作品。
 
 - `supportedModels` 是经作者确认支持的车型数组。「全部车型」写入 `["F510S","F510C","F410S"]` 的快照。旧包缺省时仍可导入和编辑。布局的 `modelId` 与 `variants` 继续决定画布选择。
-- `minAppVersionCode` 是最低基座内部版本号，`minAppVersionName` 用于展示。按发布工作流，1.0.2 对应 10002。当前对仪表组件、壁纸、动态素材或描边保守采用 10002 作为下限。新版本声明的更高要求不能被主题源降低。
-- 格式仍为 V2。带场景壁纸时 `minRuntime` 至少为 3。常显车速、信号、画布、资源仍需由车机独立校验。新增组件时应同步更新车机的版本要求与兼容测试，并在投稿前确认所选仪表源支持该组件。
+- `minAppVersionCode` 是最低基座内部版本号，`minAppVersionName` 用于展示。导出时会检查主布局和全部车型变体，取所需的最高等级。主题源不能降低作品已有的版本要求。
+
+| 作品使用的能力 | 最低 `minRuntime` | 最低基座版本号 |
+| --- | --- | --- |
+| 常规 V2 布局 | 2 | 以清单声明为准 |
+| 原有仪表组件、动态素材、玻璃描边 | 2 | 10002（1.0.2） |
+| 场景壁纸 | 3 | 10002（1.0.2） |
+| `effects`、`native.*` 专用绘制、道路参数、无静态图的实时封面、`media:bay.*` 条件或 `vehicle.fuel_gauge_percent` | 4 | 10004（1.0.4） |
+
+本地合成组件本身不提高运行时要求。接收端按包内实际节点检查兼容性。投稿前请确认仪表源支持相应等级，应用前还须核对常显车速、信号、画布和资源。
+
+## 本地组件与分享
+
+作者选择「合成为组件」后，布局仍包含完整的 `GROUP` 和子节点。模板插入主题时会复制节点和引用的素材，重建 ID 及父子关系，遇到重名的视频槽会分配新名称。修改或删除「我的组件」中的模板不会连带修改已插入的内容。
+
+本地工程 `project.json` 的 `editor` 记录组件根节点和缩放基准。导出和上传仪表商店只写主题布局、清单、预览及资源，省略 `editor`、模板定义和库引用。接收端可以直接编辑展开的分组和子节点，按需重新合成到自己的组件库。原生绘制所需的 `component`、`visual`、`params` 以及 `effects` 随节点保留。
+
+组件内的节点同样计入每个布局的 1000 个节点、32 层上限。单独制作卡片时可以只画卡片。应用完整主题时，每个布局仍要保留不受条件、分页和动画影响的常显置顶车速。
 
 ## 在仓库根目录打包示例
 
@@ -33,11 +49,11 @@ python3 -m zipfile -c /tmp/travel.wctheme.zip headunit_adapter/docs/theme-v2/exa
 - 可将本地 MP4 放到应用外部目录的 `import_assets/videos/`。建议 1280×480、H.264。单文件最多 16 MiB，长边不超过 1920，短边不超过 1088。播放静音，默认上限 15 FPS，编辑器预览最多 15 FPS。可设置起止毫秒、倍速、循环、帧率和静态封面。
 - 新场景自动安排优先级，充电优先于驻车，导航优先于行驶，车辆状态和驾驶模式优先于日夜。同一场景的日夜细分条件优先。支持在「高级」调整顺序或恢复推荐顺序。按顺序采用首个匹配项，未匹配时使用默认壁纸或原背景。格式与参数范围见[壁纸字段和制作示例](../../../.agents/skills/wuling-theme/references/wallpaper.md)。
 - 仅对可见背景启动播放，同时最多两路。车况和安全灯变化优先刷新，负载上升时降低壁纸帧率，严重拥塞或视频解码失败时使用静态封面。实际解码能力取决于车机。
-- 常规导出保留原始素材、编辑参数和规则。含壁纸的主题保持 V2 格式，要求 `minRuntime=3`。给旧版 App 使用时选「导出静态兼容版」，会将日间和夜间背景分别渲染为 PNG，并使用 `minRuntime=2`。视频取封面，车辆状态切换和可编辑参数仅保留在原主题中。
+- 常规导出保留原始素材、编辑参数和规则。「导出静态兼容版」将日间和夜间壁纸分别渲染为 PNG，视频取封面。车辆状态切换和壁纸可编辑参数仅保留在原主题中。该选项只转换壁纸。若其他节点需要运行时 4，静态兼容版仍需要运行时 4。
 
 ## 坐标和显示规则
 
-- 以设计像素为单位，原点在左上角，X 向右，Y 向下。anchor 按左上至右下排列为 0 到 8。每轴选择起点、中点或终点。子节点绝对位置等于父级原点加局部偏移再加锚点差值。中点差值为父尺寸减子尺寸后除以 2，向零取整。改变父尺寸保留子节点自身尺寸。
+- 以设计像素为单位，原点在左上角，X 向右，Y 向下。anchor 按左上至右下排列为 0 到 8。每轴选择起点、中点或终点。子节点绝对位置等于父级原点加局部偏移再加锚点差值。中点差值为父尺寸减子尺寸后除以 2，向零取整。改变普通分组的尺寸保留子节点自身尺寸。组件整体缩放由编辑器换算并写入各子节点。
 - 祖先的隐藏、锁定、置顶及条件作用于子树。隐藏或条件失败的节点不显示。锁定只限制编辑。主题同层按 zIndex 升序绘制，等值按 nodes 数组顺序。编辑器反向选取可见项，槽位辅助线不拦截触摸。
 - 开启“车速和告警显示在普通视频上方”时，合成顺序为普通主题层 → 普通视频 → 主题置顶层 → 顶层视频。关闭时，普通视频移到主题置顶层上方。顶层视频始终最后合成。详见[视频通道协议](../../android/README.md#2-开放外部视频合成通道)。
 - 每个节点含一个主组件，可选一个 Binding 和一个 Visibility。GROUP 表示未挂绘制组件的节点。TEXT 的 format 用 %s 插入内容、%% 表示百分号。固定文字直接使用 format。precision 为 -1 时沿用信号默认格式。颜色接受 #RRGGBB 和 #AARRGGBB。字号为画布像素。imageFit 有 stretch、fit 和 crop。日夜只提供一张图时共用。
@@ -45,6 +61,82 @@ python3 -m zipfile -c /tmp/travel.wctheme.zip headunit_adapter/docs/theme-v2/exa
 - 描边可通过 `borderWidth`（0～64 画布像素，0 为不描边）、`borderColorDark`、`borderColorLight`、`borderOpacity`（0～100，默认 20）描述，沿节点圆角轮廓绘制，用于玻璃胶囊一类的细描边。省略时无描边。
 - Visibility.page 为 -1 时常驻，其他取真实页号。condition 支持空字符串、day、night、gear:D、powertrain:EV、on:trunk_open、off:trunk_open、lt:battery.soc:20、gt:vehicle.speed:80 等写法。多个条件可通过父组组合。未开放脚本执行。
 - variants 按目标 ID 指向 variants/ 下含 width、height、nodes 的完整布局。选择显式变体后检查比例。同宽高比可映射至实际输出尺寸。缺少必要信号、比例不匹配、存在越界或无常显置顶车速时保留草稿并拒绝应用。不同机型须验证显示和信号，不能仅凭解析成功判断兼容。
+
+## 图形、状态样式和行为
+
+运行时 4 仍使用 V2 布局。把 `effects` 写在 `components` 数组里的绘制项上，`Binding` 和 `Visibility` 保留为独立项。适用类型包括 `TEXT`、`IMAGE`、`BACKGROUND`、`PROGRESS_BAR`、`ARC_GAUGE`，以及 `NEEDLE`、`TRAIL`、`SEGMENTS`、`POWER_RAIL` 四种仪表。带壁纸或绑定灯位的节点请使用原有专用属性。
+
+### 图形
+
+普通 `BACKGROUND` 可设 `effects.shape`。图形沿用绘制项的 `colorDark`、`colorLight`、`stroke`、`cornerRadius` 和描边。下表中的参数放在 `shape` 里，起始角度 `arcStart` 和弧长角度 `arcSweep` 放在绘制项上。
+
+| `kind` | 设置方法 |
+| --- | --- |
+| `RECT`、`ELLIPSE`、`ARC` | 矩形、椭圆、圆弧。`filled` 控制填充，填充圆弧得到扇形。 |
+| `LINE`、`PATH` | `points` 依次填写 0 到 1 的局部坐标 `[x1,y1,x2,y2,...]`。直线用两个点，路径用 2 至 128 个点。省略时分别采用水平中心线和三角形。填充路径至少需要三个点。 |
+| `TICKS` | `count` 设刻度数，`majorEvery` 设主刻度间隔，`length` 设主刻度长度。整圈首尾只画一次。 |
+| `SEGMENTS` | `count` 设分段数，`gap` 设间距。可用独立的 `Binding` 绑定数值并在绘制项中设置 `min`、`max`。省略绑定时全部点亮。 |
+
+### 镜像、图片圆角与阴影
+
+在节点的「镜像与阴影」内选择水平镜像 `mirrorX` 或垂直镜像 `mirrorY`，翻转轴穿过节点中心。旋转与缩放继续使用指定的变换中心。镜像车速文字不能作为唯一的常显车速。普通图片调整圆角时会设置 `effects.clipCorners`，半径由绘制项的 `cornerRadius` 指定。未开启裁剪的旧图片保留原外观，实时封面沿用原有圆角规则。
+
+文字、图片、普通背景及除分段条以外的基础图形可配置 `effects.shadow`。阴影跟随实际内容的透明轮廓，图片和背景会在节点内留出投影空间。日夜阴影色支持 `#AARRGGBB`，横纵偏移范围均为 ±64 像素，模糊半径为 0.5 至 32 像素。以下示例为绘制项中的效果对象。
+
+```json
+{
+  "mirrorX": true,
+  "clipCorners": true,
+  "shadow": {"colorDark": "#80000000", "colorLight": "#60000000", "dx": 2, "dy": 3, "blur": 4}
+}
+```
+
+### 状态样式与多状态图片
+
+`states` 按顺序选取第一条满足全部 `conditions` 的规则。最多 64 条，每条最多 16 个不同的非空条件，沿用 `Visibility.condition` 语法。省略条件或传入空列表表示始终满足。未匹配时沿用节点默认属性，设 `hideDefault: true` 可改成隐藏。
+
+例如星光 S 左转向灯有四种门位组合。以下单个 `IMAGE` 绘制项让最具体的组合优先，左转向灯熄灭或车身信号失效时不显示。四张图都需列入资源索引。
+
+```json
+{
+  "type": "IMAGE",
+  "imageFit": "fit",
+  "effects": {
+    "hideDefault": true,
+    "states": [
+      {"conditions": ["body:turn_left", "body:front_left", "body:tail"], "assetDark": "assets/left_front_tail.png"},
+      {"conditions": ["body:turn_left", "body:front_left"], "assetDark": "assets/left_front.png"},
+      {"conditions": ["body:turn_left", "body:tail"], "assetDark": "assets/left_tail.png"},
+      {"conditions": ["body:turn_left"], "assetDark": "assets/left.png"}
+    ]
+  }
+}
+```
+
+状态可覆盖日夜图片、颜色、偏移 `dx/dy`、宽高和不透明度，也可以通过 `hidden` 隐藏或用 `blinkMs` 指定闪烁周期。日夜只设一张图或一种颜色时两者共用。只有普通背景和图片可换图，只有文字可改 `fontSize` 和 `format`。偏移和宽高只影响当前绘制项。不透明度与原节点和祖先的不透明度相乘。实际转向灯应跟随报文相位，不要叠加本地闪烁。
+
+### 行为
+
+`motions` 每种行为最多一项。以下绘制项把 0 至 240 km/h 映射为绕图片下部中心旋转的指针。另需保留独立的常显车速数字。
+
+```json
+{
+  "type": "IMAGE",
+  "assetDark": "assets/needle.png",
+  "effects": {
+    "pivotX": 0.5,
+    "pivotY": 0.8,
+    "motions": [
+      {"kind": "ROTATE", "source": "vehicle.speed", "inputMin": 0, "inputMax": 240, "from": -130, "to": 130, "smoothingMs": 150}
+    ]
+  }
+}
+```
+
+- `ROTATE` 用度，`TRANSLATE_X`、`TRANSLATE_Y` 用像素，`SCALE` 用倍数，`OPACITY` 用 0 至 100 的百分数。变换中心 `pivotX/pivotY` 按节点宽高归一化，默认在正中。
+- `source` 使用数值信号的 V2 ID。`inputMin` 必须小于 `inputMax`，超出范围的读数按端点处理。缺值时停用该项变换。省略信号时，`durationMs` 为 0 表示固定在 `from`，正值表示按周期从 `from` 到 `to` 循环。`smoothingMs` 控制平滑时间。
+- `BLINK` 和文字专用的 `SCROLL` 只用计时器，省略或清空 `source`。周期单位为毫秒，可选 100 至 600000。0 表示使用默认周期，闪烁为 1000，滚动为 5000。
+- 主车速应始终可见、置顶、保留 `%s`。带运动、滚动、闪烁、隐藏或改变显示范围的车速节点不能单独满足常显车速校验。请检查日夜三位数车速、告警和视频交叠区域。
 
 ## 统一仪表组件库
 
@@ -59,7 +151,7 @@ python3 -m zipfile -c /tmp/travel.wctheme.zip headunit_adapter/docs/theme-v2/exa
 | 日期和行程 | 日期、行程卡片、官方总里程与小计 |
 | 仪表 | 动态指针、弧形拖尾、分段电量条、双向功率条 |
 
-在「模拟车况」选择 F510C 或 F510S，切换巡航、告警、充电、智驾和接管，或单独开关车门与车灯。模拟车况、示例路线和示例媒体仅供编辑预览。实际主题读取车辆、导航桥及音乐桥提供的数据。巡航和弹窗等事件组件只在收到对应状态时出现。未收录的提示保留编号。车模根据车身字独立显示四门、尾门和灯光。纯电车只显示纯电续航，插混车的综合续航取纯电与燃油续航之和。
+在「模拟车况」选择 F510C、F510S 或 F410S，切换巡航、告警、充电、智驾和接管，或单独开关车门与车灯。模拟车况、示例路线和示例媒体仅供编辑预览。实际主题读取车辆、导航桥及音乐桥提供的数据。巡航和弹窗等事件组件只在收到对应状态时出现。未收录的提示保留编号。车模根据车身字独立显示四门、尾门和灯光。纯电车只显示纯电续航，插混车的综合续航取纯电与燃油续航之和。
 
 ### 官方导航组件
 
@@ -82,6 +174,37 @@ python3 -m zipfile -c /tmp/travel.wctheme.zip headunit_adapter/docs/theme-v2/exa
 - 组件标识见 [layout.schema.json](layout.schema.json) 中的 `component`。原厂多状态灯 `INDICATOR` 还需指定单个 `lampKey`。使用 `hv_ready` 表示 READY，`hv` 表示高压上电。
 - 显示条件见 [signals.json](signals.json) 中的 `instrumentConditions`。条件区分大小写，`drive:E` 为经济，`drive:e` 为经济+。车身信号无效时，开和关两种条件均不成立。
 - 旧版应用无法识别 `INSTRUMENT`。交换包含此组件的主题时，接收端也需要支持本组件库。导入旧主题时保留原有节点，需要的仪表组件可自行添加。
+
+### 官方模板保留的绘制与信号
+
+官方模板将可调整的文字、图片、进度等展开为普通子节点。需要车型判断、原车图标、动态避让或告警优先级的子节点仍用 `INSTRUMENT`。编辑已有布局时请保留这些子节点的 `component` 与 `visual` 配对。
+
+| `component` | `visual` | 保留的能力 |
+| --- | --- | --- |
+| `NEEDLE` | `native.needle.blade` | 椭圆表盘或非线性油表的指针杆 |
+| `TRAIL` | `native.trail.band`、`native.trail.tip` | 动态拖尾和端点，需保持量程一致 |
+| `POWER_RAIL` | `native.power.rail` | 沿用功率方向校验的双向柱 |
+| `CRUISE` | `native.cruise.indicator`、`native.cruise.ring` | 巡航工作灯和速度环 |
+| `ENERGY` | `native.fuel` | 原车油量图标 |
+| `ALERTS` | `native.alert.vehicle`、`native.alert.assist` | 车辆和辅助驾驶两路提示 |
+| `ASSIST_ROAD`、`NAV_LANES` | `native.road.surface`、`native.road.messages` | 道路投影、车模和独立的路面提示 |
+| `NAV_TOP_BAR`、`SAFETY_BAR` | 分别用 `native.top.lamps`、`native.safety.lamps` | 原车灯带、挡位等 |
+| `NAV_BAY` | `native.bay.alerts` | 胎压页、告警详情和翻页提醒 |
+
+文字、图片和图形也可以使用专用绘制。官方左翼、右翼、总里程和小计分别使用 `native.dial.*`、`native.energy.*`、`native.odo.*` 以保留原厂光效、字形和动态间距。限速牌的外圈、底色和数字分别使用 `native.nav.limitRim`、`native.nav.limitFace`、`native.nav.limitLabel`。分段条使用 `native.gauge.segments` 保留未点亮轨道。以上标识随对应节点保存，不依赖本地组件库。
+
+- 副舱音乐组和行程组分别使用 `media:bay.music` 与 `media:bay.trip` 条件。它们读取副舱当前选中的面板。请保留承载副舱行为的 `NAV_BAY` 子节点，并检查主题分页是否占用方向盘翻页键。
+- 油表数字可绑定 `vehicle.fuel_gauge_percent`。插混车油量有效时，它按原车分段刻度换算成整数百分比。绘制原车油量条仍用 `fuel.bars` 和 0 至 100 的量程，避免重复换算。
+- `NAVIGATION`、`NAV_LANES`、`ASSIST_ROAD` 的道路绘制项在 `params` 中接受 `roadGlow`、`roadDashCount`（3 至 12）、`roadCarScale`（0.7 至 1）。路面、虚线和引导线的颜色键分别为 `roadPavement`、`roadDash`、`roadRail` 后接 `Dark` 或 `Light`。省略时跟随色板。车辆报告的智驾标线和告警颜色仍由车辆状态决定。
+- `MAP_FULLBLEED` 可选 `nav.fullbleed` 全幅或 `nav.card` 圆角卡片。`params` 中的 `carWidth`、`carHeight`、`carGround` 使用 1280×480 地图坐标。`showLimit`、`showTrafficLight`、`showCamera`、`showFooter` 和 `showCruiseHud` 控制限速、红绿灯、电子眼、行程和巡航提示。
+
+### 内置车模展开
+
+转换独立 `CAR` 节点时，F510S 生成 31 个 `IMAGE`，F510C 生成 26 个 `IMAGE`。两种车模都另有一个地面阴影。F410S 继续使用内置矢量绘制。导航道路内随透视变化的车模仍由道路节点绘制。
+
+- `native.car.part` 使用包内原始 PNG。各图可以有不同的尺寸。相同层级按布局顺序绘制。保留 `params` 里的原始矩形、偏移和缩放参数，编辑位置与大小时调整节点的 `transform`。这样可以保留光束、轮胎接地点和非整数像素采样位置。
+- `native.car.shadow` 使用独立的 `BACKGROUND` 绘制渐变阴影。门灯由各图的 `effects` 和 `body:`、`body_off:` 组合条件控制。车身信号失效时保留闭门姿态。分享时会带上暂时隐藏的图片。
+- 原生节点和已转换的旧图层保持原样。直接展开内置车模可保留全部原始部件。下节的等尺寸要求适用于自定义素材套件。
 
 ## 自定义车模
 
@@ -118,7 +241,7 @@ python3 -m zipfile -c /tmp/travel.wctheme.zip headunit_adapter/docs/theme-v2/exa
 | 组合图 | `body+tail.png`、`turn_left+front_left+tail.png` | 车身或灯名后接一个或多个 `+门名`，每扇门只能指定一次 |
 
 - 所有图片使用同一宽高和原点，保留透明边距。支持 PNG、WebP、JPEG，叠加层推荐透明 PNG。整个车模在节点矩形内等比居中，位置和尺寸由节点统一控制。单图最多 16 MiB、8,388,608 像素。素材 ZIP 解压总量最多 88 MiB，完整主题另有总量限制。
-- 绘制顺序为车身、各扇门、车灯。每扇门只画对应状态的图，每盏灯只在亮起时绘制，未配置的图层跳过。转向灯跟随报文相位。F510C 和 F510S 以外车型或信号失效时只画基础车身，不叠加关闭图和灯光。
+- 绘制顺序为车身、各扇门、车灯。每扇门只画对应状态的图，每盏灯只在亮起时绘制，未配置的图层跳过。转向灯跟随报文相位。F510C、F510S、F410S 支持门灯信号。自定义车模在信号失效时只画基础车身，和有效的全零帧有别。
 - 组合图替换单个图层。例子中的 `brake+tail` 只在尾门打开且刹车灯亮时替换普通刹车灯。额外打开其他车门不会取消匹配。优先匹配门数最多的图，数量相同时按门位掩码从小到大选择（左前 1、右前 2、左后 4、右后 8、尾门 32）。无匹配时使用普通图。
 - 例如要让左转向灯随左前门和尾门改变位置，可以准备 `turn_left.png`、`turn_left+front_left.png`、`turn_left+tail.png`、`turn_left+front_left+tail.png`。同一组合调换门名顺序仍算重复。
 - 从「套用内置素材 / 导入 ZIP」生成的星光 S 模板为 144 × 190，星光为 140 × 121。替换其中一层时保持原尺寸。整套重新制作时可以选择其他尺寸。

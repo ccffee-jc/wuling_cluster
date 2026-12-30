@@ -408,14 +408,14 @@ object ClusterHubRuntime {
         }
 
         telemetryWs = TelemetryWsServer(
-            port = 10021,
+            port = appContext.clusterPort(10021),
             bindHost = "0.0.0.0",
             snapshotProvider = { _vehicle.value },
             onLog = { lvl, msg -> addLog(lvl, msg) },
         )
 
         videoTcp = ExternalVideoTcpServer(
-            port = 10020,
+            port = appContext.clusterPort(10020),
             bindHost = "0.0.0.0",
             onFrame = { source, spec, jpeg -> videoManager.ingestTcpJpegFrame(source, spec, jpeg, _activeTheme.value) },
             onLayerClosed = videoManager::closeTcpLayer,

@@ -1,24 +1,51 @@
 package org.wulingcluster.hub.ui
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.wulingcluster.hub.AssetClusterIconProvider
+import org.wulingcluster.sdk.L31SubPanelMode
+import org.wulingcluster.sdk.StandardVehicleState
 import org.wulingcluster.theme.ClusterComponent
 import org.wulingcluster.theme.ComponentGroup
+import org.wulingcluster.theme.ComponentLibrary
+import org.wulingcluster.theme.OfficialTemplates
+import org.wulingcluster.theme.ThemeCanvasRenderer
+import org.wulingcluster.theme.ThemeManifest
+import org.wulingcluster.theme.ThemePackage
 import org.wulingcluster.theme.WidgetType
 
 private data class ComponentChoice(
     val label: String,
     val type: WidgetType?,
     val kind: ClusterComponent? = null,
+    val shelf: Shelf = Shelf.BASIC,
+    val shape: String? = null,
+    val local: ThemePackage? = null,
 ) {
-    val group = kind?.group?.label ?: "基础"
+    val id = "${shelf.name}.${local?.manifest?.id ?: kind?.name ?: shape ?: type?.name ?: "SPEED_GROUP"}"
+    val group = kind?.group?.label ?: shelf.title
     private val aliases = when (kind) {
         ClusterComponent.ALERTS -> "故障弹窗 告警 ADAS"
         ClusterComponent.DRIVER_ASSIST -> "智驾 ADAS 车道 前车 跟车"
@@ -43,62 +70,269 @@ private data class ComponentChoice(
         ClusterComponent.LANE_CHANGE -> "智驾 ADAS 换道 左变道 右变道"
         ClusterComponent.CAR -> "F510C F510S F410S 宝骏 云海 星光 自定义车模 车模换肤 车门 车灯 刹车 转向 远光 近光 雾灯"
         ClusterComponent.POWER_STATE -> "READY HV 经济+ 运动 模式"
-        ClusterComponent.ENERGY -> "能源 SOC"
+        ClusterComponent.ENERGY -> "能源 电池 能源卡片 SOC"
+        ClusterComponent.MUSIC -> "音乐卡片 歌词 封面"
+        ClusterComponent.TIRE_STATUS -> "胎压卡片 轮胎 胎温"
+        ClusterComponent.TRACK -> "歌曲名称 歌名 歌手"
         ClusterComponent.CRUISE -> "定速 ACC"
         ClusterComponent.INDICATOR -> "READY HV 灯光"
         ClusterComponent.POWER_RAIL -> "能量回收"
-        else -> if (type == WidgetType.BACKGROUND) "壁纸 背景 图片 视频 MP4 渐变 动态 裁剪 调色" else ""
+        else -> when {
+            shape == "state.image" -> "多状态图 状态图片 条件图片"
+            shape != null -> ""
+            type == WidgetType.BACKGROUND -> "壁纸 背景 图片 视频 MP4 渐变 动态 裁剪 调色"
+            else -> ""
+        }
     }
 
     fun matches(query: String) = query.isBlank() ||
-        "$group $label $aliases".contains(query.trim(), ignoreCase = true)
+        "$group $label $aliases $id ${shelf.title}".contains(query.trim(), ignoreCase = true)
+}
+
+private enum class Shelf(val title: String) {
+    ALL("全部"), BASIC("基础"), SHAPES("图形"), OFFICIAL("官方模板"), NATIVE("原生"), LOCAL("我的组件"),
 }
 
 @Composable
 internal fun ComponentChooser(
-    key: String, close: () -> Unit, onChoose: (WidgetType?, ClusterComponent?) -> Unit,
+    key: String,
+    close: () -> Unit,
+    studio: StudioState,
+    onChoose: (WidgetType?, ClusterComponent?) -> Unit,
+    onShape: (String) -> Unit,
+    onTemplate: (ClusterComponent) -> Unit,
+    onLocal: (ThemePackage) -> Unit,
+    onEditLibrary: (ThemePackage?) -> Unit,
 ) {
-    val choices = remember(key) {
+    val replace = key == "component"
+    val context = LocalContext.current.applicationContext
+    val library = remember(context) { ComponentLibrary(context.filesDir) }
+    val thumbnails = remember(studio) { ComponentThumbnails(context, studio.preview) }
+    val scope = rememberCoroutineScope()
+    val notice = rememberNotice()
+    var revision by remember { mutableIntStateOf(0) }
+    var pendingDelete by remember { mutableStateOf<ThemePackage?>(null) }
+    val locals by produceState<List<ThemePackage>?>(null, revision, replace) {
+        if (!replace) value = withContext(Dispatchers.IO) { library.list() }
+    }
+    val choices = remember(key, locals) {
         buildList {
             typeLabels.forEach { (type, label) -> add(ComponentChoice(label, type)) }
+            add(ComponentChoice("多状态图片", WidgetType.IMAGE, shape = "state.image"))
             if (key == "new") add(ComponentChoice("车速组预设", null))
+            shapeChoices.forEach { (id, label) ->
+                add(ComponentChoice(label, WidgetType.BACKGROUND, shelf = Shelf.SHAPES, shape = id))
+            }
+            if (!replace) {
+                for (item in OfficialTemplates.kinds) {
+                    add(ComponentChoice(item.label, WidgetType.INSTRUMENT, item, Shelf.OFFICIAL))
+                }
+                locals.orEmpty().forEach {
+                    add(ComponentChoice(it.manifest.name, null, shelf = Shelf.LOCAL, local = it))
+                }
+            }
             ClusterComponent.entries.forEach {
-                add(ComponentChoice(it.label, WidgetType.INSTRUMENT, it))
+                add(ComponentChoice(it.label, WidgetType.INSTRUMENT, it, Shelf.NATIVE))
             }
         }
     }
-    var group by remember(key) { mutableStateOf("全部") }
+    var shelf by remember(key) { mutableStateOf(if (!replace && studio.showMyComponents) Shelf.LOCAL else Shelf.ALL) }
+    LaunchedEffect(key) { studio.showMyComponents = false }
+    var group by remember(key) { mutableStateOf<ComponentGroup?>(null) }
     var query by remember(key) { mutableStateOf("") }
-    val visible = choices.filter { (group == "全部" || group == it.group) && it.matches(query) }
-    StudioDialog(if (key == "component") "更换绘制组件" else "新建节点 · 组件库", close) {
-        OutlinedTextField(
-            value = query, onValueChange = { query = it }, singleLine = true,
-            modifier = Modifier.fillMaxWidth(), placeholder = { Text("搜索组件，例如巡航、车模、导航") },
-            trailingIcon = { if (query.isNotEmpty()) CompactChip("清空") { query = "" } },
-        )
-        Bar {
-            for (label in listOf("全部", "基础") + ComponentGroup.entries.map { it.label }) {
-                CompactChip(label, selected = group == label) { group = label }
+    val visible = choices.filter {
+        (shelf == Shelf.ALL || shelf == it.shelf) &&
+            (group == null || group == it.kind?.group) && it.matches(query)
+    }
+    StudioDialog(if (replace) "更换绘制组件" else "新建节点 · 组件库", close) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedTextField(
+                value = query, onValueChange = { query = it }, singleLine = true,
+                modifier = Modifier.weight(1f), placeholder = { Text("搜索名称、分类或组件 ID") },
+                trailingIcon = { if (query.isNotEmpty()) CompactChip("清空") { query = "" } },
+            )
+            if (!replace) Action("＋ 新建组件", primary = true) {
+                close()
+                onEditLibrary(null)
+            }
+        }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (s in Shelf.entries) {
+                if (replace && (s == Shelf.OFFICIAL || s == Shelf.LOCAL)) continue
+                CompactChip(s.title, selected = s == shelf) {
+                    shelf = s
+                    group = null
+                }
+            }
+        }
+        if (shelf == Shelf.OFFICIAL || shelf == Shelf.NATIVE) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CompactChip("全部分类", selected = group == null) { group = null }
+                ComponentGroup.entries.filter { g -> choices.any { it.shelf == shelf && it.kind?.group == g } }
+                    .forEach { g -> CompactChip(g.label, selected = group == g) { group = g } }
             }
         }
         if (visible.isEmpty()) {
-            Text("当前分类没有匹配的组件", color = BizColors.TextSecondary)
+            val hint = when {
+                shelf == Shelf.LOCAL && locals == null -> "正在读取本地组件…"
+                shelf == Shelf.LOCAL && locals.isNullOrEmpty() ->
+                    "还没有保存的组件。可以新建组件，或在节点树选中内容后保存到我的组件。"
+                else -> "当前分类没有匹配的组件"
+            }
+            Text(hint, color = BizColors.TextSecondary)
         } else {
-            key(group, query) {
+            key(shelf, group, query) {
                 LazyVerticalGrid(
-                    columns = GridCells.Adaptive(232.dp), modifier = Modifier.heightIn(max = 368.dp),
+                    columns = GridCells.Adaptive(240.dp),
+                    modifier = Modifier.weight(1f, fill = false).heightIn(max = 428.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(visible) { option ->
-                        Action(option.label, modifier = Modifier.fillMaxWidth()) {
-                            close()
-                            onChoose(option.type, option.kind)
+                    items(visible, key = { it.id }) { item ->
+                        Column(Modifier.clip(RoundedCornerShape(12.dp)).background(BizColors.CardSub)) {
+                            ComponentCard(item, thumbnails) {
+                                close()
+                                when {
+                                    item.local != null -> onLocal(item.local)
+                                    item.shape != null -> onShape(item.shape)
+                                    item.shelf == Shelf.OFFICIAL -> onTemplate(requireNotNull(item.kind))
+                                    else -> onChoose(item.type, item.kind)
+                                }
+                            }
+                            item.local?.let { pkg ->
+                                Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Action("编辑", Modifier.weight(1f)) {
+                                        close()
+                                        onEditLibrary(pkg)
+                                    }
+                                    Action("删除", Modifier.weight(1f)) { pendingDelete = pkg }
+                                }
+                            }
                         }
                     }
                 }
             }
         }
+    }
+    pendingDelete?.let { pkg ->
+        Confirm("删除本地组件", "删除「${pkg.manifest.name}」及其素材。已添加到主题的副本会保留。",
+            { pendingDelete = null }) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching { library.delete(pkg.manifest.id) }.getOrDefault(false)
+                }
+                revision++
+                notice(if (ok) "已删除组件" else "删除失败，请检查组件是否存在")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ComponentCard(item: ComponentChoice, thumbnails: ComponentThumbnails, insert: () -> Unit) {
+    val dimensions = item.kind?.let { "${it.width} × ${it.height}" }
+        ?: item.local?.manifest?.let { "${it.width} × ${it.height}" }
+    Column(Modifier.fillMaxWidth().clickable(onClick = insert).padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (item.shelf != Shelf.BASIC) {
+            val thumb by produceState<Thumbnail?>(null, item.id, thumbnails) {
+                value = thumbnails.get(item)
+            }
+            Box(
+                Modifier.fillMaxWidth().height(74.dp).clip(RoundedCornerShape(8.dp))
+                    .background(if (thumbnails.dark) BizColors.Bg else Color(0xFFE6EEF4)),
+                contentAlignment = Alignment.Center,
+            ) {
+                val bitmap = thumb?.image
+                if (bitmap != null) {
+                    Image(bitmap.asImageBitmap(), null, Modifier.fillMaxSize().padding(4.dp),
+                        filterQuality = FilterQuality.Medium)
+                } else if (thumb != null) {
+                    Text(thumb?.hint.orEmpty(), fontSize = 13.sp,
+                        color = if (thumbnails.dark) BizColors.TextSecondary else BizColors.Rail)
+                }
+            }
+        }
+        Text(item.label, color = BizColors.TextPrimary, fontSize = 16.sp, maxLines = 1,
+            overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val note = when (item.shelf) {
+                Shelf.OFFICIAL -> "官方模板 · 可展开"
+                Shelf.LOCAL -> "点击添加副本"
+                Shelf.NATIVE -> "原生 · ${item.group}"
+                else -> item.shelf.title
+            }
+            Text(note, Modifier.weight(1f), color = BizColors.Accent, fontSize = 13.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (dimensions != null) Text(dimensions, color = BizColors.TextSecondary, fontSize = 13.sp)
+        }
+    }
+}
+
+private data class Thumbnail(val image: Bitmap?, val hint: String = "")
+
+/** Static samples only. Bound both raster size and parallel work on slow head units. */
+private class ComponentThumbnails(context: android.content.Context, private val sample: StandardVehicleState) {
+    val dark = sample.themeDark
+    private val icons = AssetClusterIconProvider(context.assets)
+    private val cache = android.util.LruCache<String, Thumbnail>(32)
+    private val gate = Mutex()
+
+    suspend fun get(item: ComponentChoice): Thumbnail = cache.get(item.id) ?: withContext(Dispatchers.Default) {
+        gate.withLock {
+            cache.get(item.id) ?: runCatching { render(item) }
+                .getOrElse { Thumbnail(null, "暂无预览") }.also { cache.put(item.id, it) }
+        }
+    }
+
+    private fun render(item: ComponentChoice): Thumbnail {
+        val kind = item.kind
+        val pkg = when {
+            item.local != null -> item.local
+            item.shelf == Shelf.OFFICIAL -> OfficialTemplates.create(requireNotNull(kind))
+            else -> {
+                val w = if (item.shape != null) createShape(item.shape, 1280, 480)
+                    else requireNotNull(kind).create("sample", 1280, 480)
+                ThemePackage(ThemeManifest("sample", item.label, width = w.width.coerceAtLeast(32),
+                    height = w.height.coerceAtLeast(32)), listOf(w.copy(x = 0, y = (32 - w.height).coerceAtLeast(0) / 2)))
+            }
+        }
+        val scenario = when (kind) {
+            ClusterComponent.ALERTS, ClusterComponent.ROAD_MESSAGES, ClusterComponent.TIRE_STATUS -> 2
+            ClusterComponent.CHARGING -> 3
+            ClusterComponent.TAKEOVER, ClusterComponent.REAR_WARNING,
+            ClusterComponent.LANE_DEPARTURE -> ComponentSamples.ASSIST_WARNING
+            else -> ComponentSamples.ASSIST
+        }
+        val state = if (item.local != null) sample else ComponentSamples.vehicle(
+            sample.copy(activeLamps = listOf("hv_ready", "brake_system", "low_beam", "turn_left")),
+            sample.modelId, sample.driveMode, scenario, sample.carBodyWord,
+        )
+        val m = pkg.manifest
+        val scale = minOf(360f / m.width, 120f / m.height)
+        val bitmap = Bitmap.createBitmap((m.width * scale).roundToInt().coerceAtLeast(1),
+            (m.height * scale).roundToInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        val renderer = ThemeCanvasRenderer()
+        val now = ComponentSamples.PREVIEW_TIME_MS
+        try {
+            renderer.setIconProvider(icons)
+            renderer.setL31MusicDataSource(ComponentSamples.music)
+            renderer.showAllIconsPreview = false
+            renderer.preview(android.graphics.Canvas(bitmap), pkg, state, sampleVideo = true,
+                elapsedMs = now, navSnapshot = if (pkg.usesNavigationWidgets) ComponentSamples.nav(now) else null)
+        } finally {
+            renderer.clearCache()
+        }
+        // A lamp or a conditional sub-tree can be fully transparent in this sample.
+        val row = IntArray(bitmap.width)
+        for (y in 0 until bitmap.height) {
+            bitmap.getPixels(row, 0, row.size, 0, y, row.size, 1)
+            if (row.any { it ushr 24 != 0 }) return Thumbnail(bitmap)
+        }
+        bitmap.recycle()
+        return Thumbnail(null, "当前模拟状态下无内容")
     }
 }
 
@@ -141,6 +375,19 @@ internal fun VehicleExamples(s: StudioState) {
         CompactChip(if (s.previewMusic) "有音乐" else "无音乐", selected = s.previewMusic) {
             s.previewMusic = !s.previewMusic
         }
+    }
+    if (s.doc.usesNavBay) {
+        Bar {
+            CompactChip("副舱跟随设置", selected = s.previewBay == null) { s.previewBay = null }
+            for (panel in listOf(L31SubPanelMode.MUSIC, L31SubPanelMode.TRIP, L31SubPanelMode.TPMS)) {
+                CompactChip("副舱 · " + panel.label, selected = s.previewBay == panel) {
+                    s.previewBay = panel
+                    if (panel == L31SubPanelMode.MUSIC) s.previewMusic = true
+                }
+            }
+        }
+        Text("副舱预览仍优先显示告警，缺少音乐时自动切换到可用页。",
+            color = BizColors.TextSecondary, fontSize = 14.sp)
     }
     if (s.scenario == ComponentSamples.ASSIST || s.scenario == ComponentSamples.ASSIST_WARNING) {
         val preview = s.assistPreview

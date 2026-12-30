@@ -115,6 +115,23 @@ class BakedBackdropTest {
             val renderer = ThemeCanvasRenderer()
             val live = LiveScene(packageA)
             val damage = DirtyRects(1280, 480)
+            fun verify(state: StandardVehicleState, stage: String) {
+                // render() composites one pass onto an existing target. Start the fresh
+                // reference on the same opaque black surface as the dashboard, including
+                // the uncovered pixels at all four corners of the rounded background.
+                src.drawColor(Color.BLACK)
+                ref.render(src, packageA, state, false, frozen = true)
+                ref.render(src, packageA, state, true, frozen = true)
+                assertEquals(stage, Color.BLACK, actual.getPixel(0, 0))
+                if (!expected.sameAs(actual)) {
+                    for (y in 0 until actual.height) for (x in 0 until actual.width) {
+                        val a = actual.getPixel(x, y)
+                        val b = expected.getPixel(x, y)
+                        if (a != b) fail("$stage differs at $x,$y: expected ${b.toUInt().toString(16)}, got ${a.toUInt().toString(16)}")
+                    }
+                    fail("$stage bitmap format mismatch")
+                }
+            }
             for (i in 0 until 24) {
                 val state =
                     StandardVehicleState(
@@ -131,9 +148,7 @@ class BakedBackdropTest {
                     assertEquals(1, damage.count)
                 }
                 renderer.composeLive(dst, live, state, damage, true) {}
-                ref.render(src, packageA, state, false, frozen = true)
-                ref.render(src, packageA, state, true, frozen = true)
-                assertTrue("unoptimized comparison at $i", expected.sameAs(actual))
+                verify(state, "unoptimized comparison at $i")
             }
             assertFalse(disk.backdrop(0, true).exists())
             assertFalse(disk.backdrop(0, false).exists())
@@ -147,9 +162,7 @@ class BakedBackdropTest {
                 cold.prepareLive(frame, stopped, damage, true)
                 cold.composeLive(dst, frame, stopped, damage, true) {}
                 cold.clearCache()
-                ref.render(src, packageA, stopped, false, frozen = true)
-                ref.render(src, packageA, stopped, true, frozen = true)
-                assertTrue("parked comparison $i", expected.sameAs(actual))
+                verify(stopped, "parked comparison $i")
                 val until = SystemClock.uptimeMillis() + 5000
                 while (!file.exists() && SystemClock.uptimeMillis() < until) Thread.sleep(25)
                 assertTrue(file.isFile)

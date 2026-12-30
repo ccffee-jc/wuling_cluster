@@ -83,6 +83,7 @@ data class ThemeWidget(
     val borderWidth: Float = 0f,
     /** 本地壁纸样式。缺省时完整保留旧版背景和图片适配行为。 */
     val wallpaper: Wallpaper? = null,
+    val effects: WidgetEffects? = null,
 ) {
     /** 解析一次复用：热路径不重复解析 JSON。 */
     val paramsValue: ThemeVisualParams by lazy(LazyThreadSafetyMode.NONE) { ThemeVisualParams(params) }
@@ -140,6 +141,7 @@ data class ThemeWidget(
             }
             if (dynamic.isNotBlank()) put("dynamic", dynamic)
             wallpaper?.let { put("wallpaper", it.toJson()) }
+            effects?.let { put("effects", it.toJson()) }
             if (borderWidth > 0f) {
                 put("borderColorDark", borderColorDark)
                 put("borderColorLight", borderColorLight)
@@ -206,6 +208,7 @@ data class ThemeWidget(
                 visual = o.optString("visual", ""),
                 params = rawParams(o.opt("params")),
                 dynamic = o.optString("dynamic", ""),
+                effects = if (o.has("effects")) parseWidgetEffects(o.getJSONObject("effects")) else null,
                 wallpaper = if (o.has("wallpaper")) Wallpaper.fromJson(o.getJSONObject("wallpaper")) else null,
                 borderColorDark = o.optString("borderColorDark", "#FFFFFF"),
                 borderColorLight = o.optString("borderColorLight", "#000000"),
@@ -246,7 +249,7 @@ data class ThemeManifest(
     val thirdPartyNotices: List<String> = emptyList(),
 ) {
     fun checkCompatibility(model: String, appVersionCode: Long) {
-        require(schemaVersion in 1..2 && minRuntime in 1..3) { "请升级仪表基座，当前不支持该主题格式" }
+        require(schemaVersion in 1..2 && minRuntime in 1..4) { "请升级仪表基座，当前不支持该主题格式" }
         require(minAppVersionCode in 1..appVersionCode) {
             val version = minAppVersionName.ifBlank { "内部版本 $minAppVersionCode" }
             "此主题需要仪表基座 $version 或更高版本"
@@ -356,19 +359,31 @@ data class ThemePackage(
     val manifest: ThemeManifest,
     val widgets: List<ThemeWidget>,
     val rootDirPath: String = "", // 空表示纯内存内置主题，否则为解压目录路径
+    // Editor-only group markers. The layout itself is always a complete, portable scene.
+    val componentRoots: Set<String> = emptySet(),
+    val componentDesign: Map<String, ComponentDesign> = emptyMap(),
 ) {
     val scene by lazy { Scene(this) }
     val components by lazy { widgets.mapNotNull { it.component }.toSet() }
     val usesNavigationWidgets by lazy {
         components.any { it.group == ComponentGroup.NAV } ||
             widgets.any { w -> w.binding.isNavBinding || VisibilityRule(w).key.isNavBinding ||
+                w.effects?.sources?.any { it.isNavBinding } == true ||
                 w.wallpaper?.rules?.any { it.whenKey.substringBefore('+') in listOf("navigation", "cruise") } == true }
     }
     internal val usesRuntimeBindings by lazy {
-        widgets.any { it.binding.isRuntimeBinding || VisibilityRule(it).key.isRuntimeBinding }
+        widgets.any { it.binding.isRuntimeBinding || VisibilityRule(it).key.isRuntimeBinding ||
+            it.effects?.sources?.any { key -> key.isRuntimeBinding } == true }
     }
-    val usesNavBay by lazy { ClusterComponent.NAV_BAY in components }
-    val usesOfficialWidgets by lazy { components.any { it.isOfficialWing || it.isOfficialRoad } }
+    val usesNavBay by lazy {
+        ClusterComponent.NAV_BAY in components || widgets.any {
+            it.condition.startsWith("media:bay.") ||
+                it.effects?.sources?.any { key -> key.startsWith("media:bay.") } == true
+        }
+    }
+    val usesOfficialWidgets by lazy {
+        usesNavBay || components.any { it.isOfficialWing || it.isOfficialRoad } || widgets.any { it.isWingLeaf }
+    }
     val usesRoadWidgets by lazy { components.any { it.usesRoad } }
     /** 包含驻车充电文字的自制组件，独立于高德桥接与官方顶栏能力。 */
     val usesRoadMessageWidgets by lazy {
@@ -379,7 +394,8 @@ data class ThemePackage(
     }
     val usesMusicWidgets by lazy {
         components.any { it.group == ComponentGroup.MEDIA } ||
-            widgets.any { it.binding.isMediaBinding || VisibilityRule(it).key.isMediaBinding }
+            widgets.any { it.binding.isMediaBinding || VisibilityRule(it).key.isMediaBinding ||
+                it.effects?.sources?.any { key -> key.isMediaBinding } == true }
     }
     /** 使用实时封面派生的氛围底图（播放期间需要持续动画重绘）。 */
     val usesMediaAmbient by lazy { widgets.any { it.dynamic == DYNAMIC_COVER_AMBIENT } }
@@ -391,7 +407,7 @@ data class ThemePackage(
     internal val fullscreenPreview by lazy {
         manifest.id == BuiltInPresets.F510S_ALL_ICONS_PREVIEW_ID ||
             (widgets.any { it.id == BuiltInPresets.F510S_PREVIEW_BODY_ID } &&
-                widgets.none { it.component != null || it.modeTint ||
+                widgets.none { it.component != null || it.modeTint || it.effects != null ||
                     it.binding in InstrumentSignals.names || '.' in it.binding || it.condition in InstrumentSignals.conditions ||
                     VisibilityRule(it).key.any { ch -> ch == '.' || ch == ':' } ||
                     VisibilityRule(it).key in InstrumentSignals.numeric

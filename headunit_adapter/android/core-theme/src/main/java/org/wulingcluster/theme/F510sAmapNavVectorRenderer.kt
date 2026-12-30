@@ -953,6 +953,7 @@ internal class F510sAmapNavVectorRenderer(showRoadMessages: Boolean = false) {
     private val visualFrame = ThemeVisualFrame()
     private val footer = if (showRoadMessages) NavFooterLayout.OFFICIAL else NavFooterLayout.STANDARD
     private val widgets = F510sNavWidgets(style, assets, footer)
+    private var officialFooter: F510sNavWidgets? = null
     private val motionController = NavRoadMotionController()
     private val laneLayout = NavLaneLayout()
     private val displayLight = NavDisplayLight()
@@ -995,24 +996,33 @@ internal class F510sAmapNavVectorRenderer(showRoadMessages: Boolean = false) {
         assets.clearCache()
         road.clearCache()
         widgets.clearCache()
+        officialFooter?.clearCache()
+        officialFooter = null
         style.clearCache()
     }
 
     /** 自定义组件和整屏导航共用色板、转向裁决及红绿灯方向匹配。 */
-    fun prepareWidgets(palette: L31AuroraWingPalette, driveMode: String): F510sNavWidgets {
+    fun prepareWidgets(
+        palette: L31AuroraWingPalette, driveMode: String, layout: NavFooterLayout = NavFooterLayout.STANDARD,
+    ): F510sNavWidgets {
         style.prepare(palette, driveMode)
-        return widgets
+        if (layout != NavFooterLayout.OFFICIAL || footer == layout) return widgets
+        return officialFooter ?: F510sNavWidgets(style, assets, layout).also { officialFooter = it }
     }
 
-    fun drawTurnPanel(canvas: Canvas, snap: ClusterNavSnapshot, nowElapsedMs: Long) {
+    fun drawTurnPanel(canvas: Canvas, snap: ClusterNavSnapshot, nowElapsedMs: Long, part: String = "") {
         if (snap.mode != NavMode.NAVIGATING || snap.guide == null) return
-        drawTurnHeader(canvas, snap, guidance(snap, nowElapsedMs), hasLight = false)
+        val resolved = guidance(snap, nowElapsedMs)
+        if (part == NavigationPart.NEXT_TURN) drawNextTurn(canvas, snap.guide, resolved.glyph)
+        else drawTurnHeader(canvas, snap, resolved, hasLight = part == NavigationPart.COMPACT_TURN)
     }
 
-    fun drawLightPanel(canvas: Canvas, snap: ClusterNavSnapshot, nowElapsedMs: Long) {
+    fun drawLightPanel(canvas: Canvas, snap: ClusterNavSnapshot, nowElapsedMs: Long, part: String = "") {
         if (snap.mode == NavMode.CRUISE) {
             val count = cruiseLights.resolve(snap.trafficLight, nowElapsedMs)
-            if (count > 0) widgets.drawCruiseSignals(canvas, cruiseLights, count, compact = true)
+            if (count > 0) widgets.drawCruiseSignals(canvas, cruiseLights, count,
+                compact = part != NavigationPart.CRUISE_LIGHTS && part != NavigationPart.CRUISE_LIGHTS_ONLY,
+                hasRoad = part != NavigationPart.CRUISE_LIGHTS_ONLY)
             return
         }
         val visual = if (snap.mode == NavMode.NAVIGATING) guidance(snap, nowElapsedMs) else null
@@ -1037,6 +1047,8 @@ internal class F510sAmapNavVectorRenderer(showRoadMessages: Boolean = false) {
         fullBleed: Boolean = false,
         visualKey: String = "",
         visualParams: ThemeVisualParams = ThemeVisualParams.EMPTY,
+        inlineRoadMessages: Boolean = true,
+        standbySurface: Boolean = false,
     ) {
         val saved = canvas.save()
         try {
@@ -1096,9 +1108,9 @@ internal class F510sAmapNavVectorRenderer(showRoadMessages: Boolean = false) {
                     messageBottom = notice.prepare(vehicleState, laneLayout.hasProtocolData, assist)
                 }
                 if (!roadOnly) drawModeLabel(canvas, logic.resolveModeChipText(snap))
-                if (mode == NavMode.STANDBY && !roadOnly) {
+                if (mode == NavMode.STANDBY && (!roadOnly || standbySurface)) {
                     displayLight.reset()
-                    drawStandby(canvas, snap)
+                    drawStandby(canvas, snap, showLabels = !standbySurface)
                 } else {
                     if (mode == NavMode.STANDBY) {
                         // 单独的智驾道路无需高德。没有引导时只按真实 D 挡车速滚动，不推断导航状态。
@@ -1110,7 +1122,7 @@ internal class F510sAmapNavVectorRenderer(showRoadMessages: Boolean = false) {
                         }
                     }
                     road.draw(canvas, logic.ROAD_TOP, mode != NavMode.NAVIGATING, visual, laneLayout, motion,
-                        snap.location, warningBottomY = messageBottom)
+                        snap.location, warningBottomY = messageBottom, params = visualParams)
                     if (laneLayout.hasProtocolData) roadWithLanes = road
                     if (!roadOnly) {
                         if (visual != null) {
@@ -1143,17 +1155,18 @@ internal class F510sAmapNavVectorRenderer(showRoadMessages: Boolean = false) {
             if (assist.hasRoadGraphics) {
                 assistRoad?.draw(canvas, palette.m5, assist, messageBottom, roadWithLanes, nowElapsedMs)
             }
-            notice?.draw(canvas, palette.m5)
+            // 分离提示层时仍调用 prepare，车道箭头、前车目标和车模继续给原车信息让位。
+            if (inlineRoadMessages) notice?.draw(canvas, palette.m5)
         } finally {
             canvas.restoreToCount(saved)
         }
     }
 
     /** 待机与巡航、导航共享同一车模姿态。高德连接就绪时隐藏连接提示。 */
-    private fun drawStandby(canvas: Canvas, snap: ClusterNavSnapshot) {
+    private fun drawStandby(canvas: Canvas, snap: ClusterNavSnapshot, showLabels: Boolean) {
         val p = style.p.m5
         val state = snap.diagnostics.connectionState
-        canvas.drawText("官方导航", logic.STAGE_CX, 139f, style.text(NavMaterial.BODY, p.sub, false, Paint.Align.CENTER))
+        if (showLabels) canvas.drawText("官方导航", logic.STAGE_CX, 139f, style.text(NavMaterial.BODY, p.sub, false, Paint.Align.CENTER))
         val saved = canvas.save()
         try {
             canvas.translate(logic.STAGE_CX, 260f)
@@ -1178,12 +1191,8 @@ internal class F510sAmapNavVectorRenderer(showRoadMessages: Boolean = false) {
         )
 
         // 隐藏常驻 READY；仅在非 READY 异常/连接态按需低权重提示，基线严格 <= 400
-        val hint = when (state) {
-            NavConnectionState.READY -> ""
-            NavConnectionState.BINDING, NavConnectionState.REGISTERING -> "正在连接高德导航"
-            NavConnectionState.BACKOFF -> snap.diagnostics.lastError.ifBlank { "导航连接恢复中" }
-            NavConnectionState.STOPPED -> "等待高德导航连接"
-        }
+        if (!showLabels) return
+        val hint = NavigationPart.connectionHint(snap)
         if (hint.isNotEmpty()) {
             val color = if (state == NavConnectionState.BACKOFF) p.amber else p.sub
             val hintPaint = style.text(NavMaterial.BODY, color, false, Paint.Align.CENTER)
@@ -1265,6 +1274,11 @@ internal class F510sAmapNavVectorRenderer(showRoadMessages: Boolean = false) {
             widgets.drawExitSign(canvas, guide, side, hasLight)
         }
 
+        drawNextTurn(canvas, guide, glyph)
+    }
+
+    private fun drawNextTurn(canvas: Canvas, guide: NavGuideData?, glyph: NavTurnGlyph?) {
+        val p = style.p.m5
         if (!isDirection(glyph)) return
         val next = logic.resolveNextTurnGlyph(guide) ?: return
         if (!isDirection(next)) return

@@ -855,18 +855,13 @@ class F510sNavVectorAssets(private val style: F510sNavVisualStyle) {
     private val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
     private val glassPaint = Paint(bodyPaint)
     private val bumperPaint = Paint(bodyPaint)
-    private val shadowPaint = Paint(bodyPaint).apply {
-        shader = RadialGradient(
-            0f, 0f, 1f, intArrayOf(0xBD000000.toInt(), 0x5B000000, 0),
-            floatArrayOf(0f, .45f, 1f), Shader.TileMode.CLAMP,
-        )
-    }
+    private val ground = CarGroundShadow()
     private class CarLayerBitmap(val layer: NavCarLayer, val bitmap: Bitmap)
 
     // 首层为原始底图，底部 12px 是阴影。切换尾门时两种底图的尺寸相同。
     private class CarArtwork(val layers: Array<CarLayerBitmap>) {
         val halfWidth = layers.first().bitmap.width * 0.5f
-        val bodyHeight = layers.first().bitmap.height - OEM_CAR_BOTTOM_SHADOW
+        val bodyHeight = layers.first().bitmap.height - OriginalCarParts.BOTTOM_MARGIN
         val beamReach = layers.maxOf { it.layer.beamReach }
     }
 
@@ -877,7 +872,7 @@ class F510sNavVectorAssets(private val style: F510sNavVisualStyle) {
     /** 待机、巡航、导航共用同一帧的车型和门灯状态。 */
     fun prepareEgoCar(state: StandardVehicleState?) {
         val model = state?.modelId
-        carWord = NavCarSignals.visibleWord(model, state?.carBodyWord ?: 0)
+        carWord = if (state?.vehicleFresh == false) 0 else NavCarSignals.visibleWord(model, state?.carBodyWord ?: 0)
         // F410S 暂无随项目分发的原厂车模。使用通用矢量示意，避免回退到静态 F510S。
         useGenericCar = model == "F410S"
         carArtwork = when (model) {
@@ -925,14 +920,7 @@ class F510sNavVectorAssets(private val style: F510sNavVisualStyle) {
 
     // 原 44×49 车模的椭圆半径为 31×6，阴影跟随车身缩放。
     private fun groundShadow(canvas: Canvas, width: Float, height: Float) {
-        val save = canvas.save()
-        try {
-            canvas.translate(0f, -2f * height / 49f)
-            canvas.scale(31f * width / 44f, 6f * height / 49f)
-            canvas.drawCircle(0f, 0f, 1f, shadowPaint)
-        } finally {
-            canvas.restoreToCount(save)
-        }
+        ground.draw(canvas, 0f, -2f * height / 49f, 31f * width / 44f, 6f * height / 49f)
     }
 
     /** 原厂追尾真车固定锚点绘制（别名，等价于 drawCar）。 */
@@ -1459,7 +1447,6 @@ class F510sNavVectorAssets(private val style: F510sNavVisualStyle) {
         }
 
         internal const val OEM_CAR_RESOURCE = "/org/wulingcluster/theme/f510s_oem_ego_car_rear.png"
-        private const val OEM_CAR_BOTTOM_SHADOW = 12f
 
         internal fun resolveSafetyKind(facilityType: Int): NavSafetyKind =
             org.wulingcluster.theme.resolveSafetyKind(facilityType)

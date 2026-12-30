@@ -40,8 +40,15 @@ class RuntimeSignalsTest {
         assertTrue(VisibilityRule(normal).matches(clear))
         assertFalse(VisibilityRule(warn).matches(clear))
 
+        // W1 bit 2 近光与 bit 6 左转向只计入原始灯字。bit 29 ABS 才进入故障位图。
+        val lights = clear.copy(lampWord1 = 0x44L)
+        assertEquals("W1=0x0 W2=0x0", RuntimeSignals.faultCodes(lights))
+        assertEquals(0f, RuntimeSignals.faultActive(lights), 0f)
+        assertTrue(VisibilityRule(normal).matches(lights))
+        assertFalse(VisibilityRule(warn).matches(lights))
         val fault = clear.copy(lampWord1 = 0x20000044L, lampWord2 = 0x4L)
-        assertEquals("W1=0x20000044 W2=0x4", RuntimeSignals.faultCodes(fault))
+        assertEquals("W1=0x20000044 W2=0x4", RuntimeSignals.lampWords(fault))
+        assertEquals("W1=0x20000000 W2=0x4", RuntimeSignals.faultCodes(fault))
         assertEquals(1f, RuntimeSignals.faultActive(fault), 0f)
         assertFalse(VisibilityRule(normal).matches(fault))
         assertTrue(VisibilityRule(warn).matches(fault))

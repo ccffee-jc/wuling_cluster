@@ -133,10 +133,21 @@ class IncrementalCanvasTest {
                 time++,
             )
             pair.step(initial, time++)
-            pair.step(initial.copy(activeLamps = listOf("turn_right")), time++)
-            time += 421
-            pair.step(initial.copy(activeLamps = listOf("turn_right")), time++)
-            pair.step(initial, time++)
+            // A large simultaneous telemetry update may legitimately exceed the eight-rect
+            // budget. Isolated turn edges must still remain local on every dashboard page.
+            val beforeTurn = pair.partial
+            for (indicator in listOf("turn_right", "turn_left")) {
+                val signal = initial.copy(activeLamps = listOf(indicator))
+                val beforeEdge = pair.partial
+                pair.step(signal, time++)
+                assertEquals("page $page, $indicator on", beforeEdge + 1, pair.partial)
+                time += 421
+                pair.step(signal, time++)
+                assertEquals("no local second blink", beforeEdge + 1, pair.partial)
+                pair.step(initial, time++)
+                assertEquals("page $page, $indicator off", beforeEdge + 2, pair.partial)
+            }
+            assertEquals(beforeTurn + 4, pair.partial)
         }
         assertTrue(pair.partial >= 25)
     }

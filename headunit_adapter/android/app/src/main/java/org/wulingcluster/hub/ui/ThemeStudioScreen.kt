@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlin.math.*
 import kotlinx.coroutines.*
@@ -46,11 +47,16 @@ fun ThemeStudioScreen(initial: ThemePackage, back: () -> Unit, applied: () -> Un
             }
         }
     }
+    StudioContent(s, back, applied)
+}
+
+@Composable
+internal fun StudioContent(s: StudioState, back: () -> Unit, applied: () -> Unit, done: (() -> Unit)? = null) {
     val scope = rememberCoroutineScope()
     val notify = rememberNotice()
     var focus by rememberSaveable { mutableStateOf(false) }
     val owner = LocalLifecycleOwner.current
-    DisposableEffect(owner) {
+    if (!s.editingComponent) DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP && s.dirty && !s.saving) {
                 runCatching { Hub.themeRepo.saveTheme(s.doc) }.onSuccess { s.dirty = false }
@@ -60,7 +66,7 @@ fun ThemeStudioScreen(initial: ThemePackage, back: () -> Unit, applied: () -> Un
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
     LaunchedEffect(s.doc, s.saving) {
-        if (s.dirty && !s.saving) {
+        if (!s.editingComponent && s.dirty && !s.saving) {
             delay(650)
             val snapshot = s.doc
             try {
@@ -72,6 +78,10 @@ fun ThemeStudioScreen(initial: ThemePackage, back: () -> Unit, applied: () -> Un
                 s.message = "自动保存失败 · ${e.message}"
             }
         }
+    }
+    s.session?.let { session ->
+        key(session) { ComponentWindow(s, session, applied) }
+        return
     }
     fun save(exit: Boolean = false, apply: Boolean = false) {
         if (s.saving) return
@@ -102,11 +112,16 @@ fun ThemeStudioScreen(initial: ThemePackage, back: () -> Unit, applied: () -> Un
             }
         }
     }
+    fun leave() {
+        if (s.saving) return
+        if (!s.editingComponent) save(exit = true)
+        else if (s.dirty) s.popup = "discardComponent" else back()
+    }
     BackHandler {
         when {
             s.drawer != "" -> s.drawer = ""
             focus -> focus = false
-            else -> save(exit = true)
+            else -> leave()
         }
     }
     // Stay inside the same inset-aware host, including OEM overlays not reported as insets.
@@ -130,8 +145,7 @@ fun ThemeStudioScreen(initial: ThemePackage, back: () -> Unit, applied: () -> Un
                     Action("第 $page 页", selected = s.page == page) { s.page = page }
                 }
             }
-            ThemeImage(s.doc, s.preview, Modifier.weight(1f).fillMaxWidth(), s.showSlot,
-                studioDemo = true, navPreview = s.navPreview, previewMusic = s.previewMusic)
+            StudioCanvas(s, Modifier.weight(1f).fillMaxWidth(), previewOnly = true)
         }
         return
     }
@@ -144,25 +158,35 @@ fun ThemeStudioScreen(initial: ThemePackage, back: () -> Unit, applied: () -> Un
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Action("‹ 主题库") { save(exit = true) }
+            Action(if (s.editingComponent) "‹ 取消" else "‹ 主题库") { leave() }
             Row(
                 Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Action("✎  " + s.doc.manifest.name + "   v" + s.doc.manifest.version, modifier = Modifier.weight(1f, fill = false)) {
-                    s.popup = "rename"
+                Action(if (s.editingComponent) "组件  ·  " + s.doc.manifest.name else "✎  " + s.doc.manifest.name + "   v" + s.doc.manifest.version, modifier = Modifier.weight(1f, fill = false)) {
+                    s.popup = if (s.editingComponent) "renameComponent" else "rename"
                 }
                 Text(
-                    if (s.saving) "保存中" else if (s.dirty) "编辑中" else "已保存",
+                    if (s.saving) "处理中" else if (s.editingComponent) "组件编辑" else if (s.dirty) "编辑中" else "已保存",
                     color = BizColors.TextSecondary,
                     fontSize = 14.sp,
                 )
             }
             Action("撤销", enabled = s.canUndo) { s.history(true) }
             Action("重做", enabled = s.canRedo) { s.history(false) }
-            Action("保存草稿") { save() }
-            Action("应用", primary = true) { s.popup = "apply" }
+            if (done != null) {
+                Action("画布尺寸") {
+                    s.multiple = false
+                    s.select(s.scopeRoot)
+                    s.drawer = "props"
+                    focus = false
+                }
+                Action("完成", primary = true, enabled = !s.saving) { done() }
+            } else {
+                Action("保存草稿") { save() }
+                Action("应用", primary = true) { s.popup = "apply" }
+            }
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             // IME resize must not dispose Inspector or its active number/text dialog.
@@ -184,7 +208,7 @@ fun ThemeStudioScreen(initial: ThemePackage, back: () -> Unit, applied: () -> Un
                         Action(if (s.dark) "夜间" else "日间", selected = true) { s.dark = !s.dark }
                         Action("第 ${s.page} 页") { s.popup = "page" }
                         Action("预览") { s.popup = "preview" }
-                        Action("性能检查") { s.popup = "performance" }
+                        if (!s.editingComponent) Action("性能检查") { s.popup = "performance" }
                     }
                     StudioCanvas(s, Modifier.weight(1f).fillMaxWidth())
                     Bar {
@@ -238,7 +262,12 @@ fun ThemeStudioScreen(initial: ThemePackage, back: () -> Unit, applied: () -> Un
         s.popup = ""
     }
     val pages = Hub.platform.profile.pages
+    ComponentDialogs(s)
     when (val key = s.popup) {
+        "discardComponent" -> Confirm("放弃这次编辑？", "返回后保留进入组件前的内容。", ::close, back)
+        "renameComponent" -> TextEntry("组件名称", s.doc.manifest.name, ::close) { name ->
+            if (name.isNotBlank()) s.edit(s.scopeRoot) { it.copy(label = name.trim()) }
+        }
         "rename" ->
             ThemeMetadataEditor(s.doc.manifest, ::close) {
                 s.change(s.doc.copy(manifest = it))
@@ -271,14 +300,7 @@ fun ThemeStudioScreen(initial: ThemePackage, back: () -> Unit, applied: () -> Un
         "page" -> Choices("预览分页", pages.map { "第 $it 页" }, ::close) { s.page = pages[it] }
         "new",
         "child",
-        "component" -> {
-            ComponentChooser(key, ::close) { type, kind ->
-                if (type == null) s.speedGroup()
-                else s.create(type, if (key == "child") s.current?.id.orEmpty() else "",
-                    replace = key == "component", kind = kind)
-                if (s.drawer != "") s.drawer = "props"
-            }
-        }
+        "component" -> StudioChooser(s, key, ::close, scope)
         "align" ->
             Choices("对齐与分布", AlignmentOp.entries.map { it.title }, ::close) {
                 s.command { s.doc.align(s.ids, AlignmentOp.entries[it]) }
@@ -290,10 +312,10 @@ fun ThemeStudioScreen(initial: ThemePackage, back: () -> Unit, applied: () -> Un
         "parent" -> {
             val groups =
                 s.scene.ordered.filter {
-                    it.type == WidgetType.GROUP && !it.locked && it.id !in s.ids
+                    it.type == WidgetType.GROUP && !it.locked && it.id !in s.ids && it.id != s.scopeRoot
                 }
-            Choices("移动到", listOf("场景根节点") + groups.map { it.label }, ::close) { i ->
-                s.command { s.doc.reparent(s.ids, groups.getOrNull(i - 1)?.id.orEmpty()) }
+            Choices("移动到", listOf(if (s.editingComponent) "组件根节点" else "场景根节点") + groups.map { it.label }, ::close) { i ->
+                s.command { s.doc.reparent(s.ids, groups.getOrNull(i - 1)?.id ?: s.scopeRoot) }
             }
         }
         "delete" ->
@@ -324,7 +346,7 @@ fun ThemeStudioScreen(initial: ThemePackage, back: () -> Unit, applied: () -> Un
                 ::assign,
                 ::assign,
             ) {
-                Hub.themeRepo.addAsset(initial.manifest.id, key == "font", it)
+                Hub.themeRepo.addAsset(s.doc.manifest.id, key == "font", it)
             }
         }
     }
@@ -388,7 +410,7 @@ private fun Simulation(s: StudioState, close: () -> Unit) {
 
 @Composable
 private fun Tree(s: StudioState, modifier: Modifier) {
-    var query by remember { mutableStateOf("") }
+    val query = s.treeQuery
     val rows = mutableListOf<Pair<ThemeWidget, Int>>()
     val names = Hub.platform.profile.lamps
     fun visit(parent: String, depth: Int) {
@@ -408,6 +430,12 @@ private fun Tree(s: StudioState, modifier: Modifier) {
     val listState = rememberLazyListState()
     var drop by remember { mutableStateOf("") }
     val currentRows by rememberUpdatedState(rows)
+    LaunchedEffect(s.reveal) {
+        if (s.reveal > 0) {
+            val idx = rows.indexOfFirst { it.first.id == s.ids.lastOrNull() }
+            if (idx >= 0) listState.scrollToItem(idx)
+        }
+    }
     LaunchedEffect(s.ids, s.lampsOnly, query) {
         val idx = rows.indexOfFirst { it.first.id == s.ids.lastOrNull() }
         if (idx >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.index == idx })
@@ -427,7 +455,7 @@ private fun Tree(s: StudioState, modifier: Modifier) {
         }
         OutlinedTextField(
             query,
-            { query = it },
+            { s.treeQuery = it },
             placeholder = { Text(if (s.lampsOnly) "搜索灯位" else "搜索节点") },
             trailingIcon = { Action("只看灯", selected = s.lampsOnly) { s.lampsOnly = !s.lampsOnly } },
             singleLine = true,
@@ -525,17 +553,18 @@ private fun Tree(s: StudioState, modifier: Modifier) {
                 s.multiple = !s.multiple
                 if (!s.multiple) s.ids = setOfNotNull(s.ids.lastOrNull())
             }
-            Action("成组", enabled = s.ids.isNotEmpty()) { s.group() }
-            Action("移动到", enabled = s.ids.isNotEmpty()) { s.popup = "parent" }
+            Action("合成为组件", enabled = s.ids.isNotEmpty() && s.scopeRoot !in s.ids) { s.popup = "combine" }
+            Action("成组", enabled = s.ids.isNotEmpty() && s.scopeRoot !in s.ids) { s.group() }
+            Action("移动到", enabled = s.ids.isNotEmpty() && s.scopeRoot !in s.ids) { s.popup = "parent" }
         }
     }
 }
 
 @Composable
-private fun StudioCanvas(s: StudioState, modifier: Modifier) {
+private fun StudioCanvas(s: StudioState, modifier: Modifier, previewOnly: Boolean = false) {
     val m = s.doc.manifest
     val assets = LocalContext.current.applicationContext.assets
-    val customPrefs = previewVisualPrefs(s.doc)
+    val customPrefs = previewVisualPrefs(s.doc, s.previewBay)
     val music = if (s.previewMusic) ComponentSamples.music else null
     val renderer = remember(assets, customPrefs, music) {
         ThemeCanvasRenderer().apply {
@@ -545,6 +574,7 @@ private fun StudioCanvas(s: StudioState, modifier: Modifier) {
         }
     }
     val demoNow = ComponentSamples.PREVIEW_TIME_MS
+    val clock = rememberEffectClock(s.doc)
     val demoNav = remember(s.doc.usesNavigationWidgets, s.navPreview) {
         if (s.doc.usesNavigationWidgets) ComponentSamples.nav(demoNow, s.navPreview) else null
     }
@@ -556,27 +586,27 @@ private fun StudioCanvas(s: StudioState, modifier: Modifier) {
     // same projection that painted the current frame.
     val editor by
         rememberUpdatedState(
-            remember(s.doc, state, s.ids, s.lampView, s.showAllSlotGuides, demoNav, music) {
+            remember(s.doc, state, s.ids, s.lampView, s.showAllSlotGuides, demoNav, music, customPrefs) {
                 EditorScene(
                     s.scene,
                     state,
-                    s.ids,
-                    s.lampView,
+                    if (previewOnly) emptySet() else s.ids,
+                    if (previewOnly) LampView.SIMULATED else s.lampView,
                     Hub.platform.profile.lamps.keys,
-                    showAllSlotGuides = s.showAllSlotGuides,
-                    nav = demoNav, music = music?.snapshotMusic(), now = demoNow,
+                    showAllSlotGuides = !previewOnly && s.showAllSlotGuides,
+                    nav = demoNav, music = music?.snapshotMusic(), now = demoNow, prefs = renderer.getL31VisualPrefs(),
                 )
             }
         )
     var size by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
     val fit = min((size.width - 34f) / m.width, (size.height - 34f) / m.height).coerceAtLeast(.01f)
     fun origin(scale: Float): Offset {
-        val p = Offset((size.width - scale * m.width) / 2, (size.height - scale * m.height) / 2) + s.pan
+        val p = Offset((size.width - scale * m.width) / 2, (size.height - scale * m.height) / 2) + if (previewOnly) Offset.Zero else s.pan
         // Share pixel-aligned coordinates between rendering and hit testing at 1:1.
         return if (abs(scale - 1f) < 1e-6f) Offset(round(p.x), round(p.y)) else p
     }
     LaunchedEffect(s.locateLamp, s.ids, size) {
-        if (size.width == 0 || size.height == 0) return@LaunchedEffect
+        if (previewOnly || size.width == 0 || size.height == 0) return@LaunchedEffect
         val selected = s.current ?: return@LaunchedEffect
         val w = s.scene.world.getValue(selected.id)
         if (!w.isLampNode) return@LaunchedEffect
@@ -608,14 +638,26 @@ private fun StudioCanvas(s: StudioState, modifier: Modifier) {
         Canvas(
             Modifier.fillMaxSize()
                 .onSizeChanged { size = it }
-                .pointerInput(fit) {
+                .pointerInput(fit, previewOnly) {
+                    if (previewOnly) return@pointerInput
                     detectTapGestures(
                         onTap = { touch ->
                             val p = point(touch)
                             val hit = editor.hits(p.x, p.y).firstOrNull()
-                            if (hit != null) s.select(hit.id)
+                            if (hit != null) s.select(s.canvasTarget(hit.id))
                             else if (!s.multiple && s.current?.type == WidgetType.VIDEO_SLOT) {
                                 s.ids = emptySet()
+                            }
+                        },
+                        onDoubleTap = { touch ->
+                            val p = point(touch)
+                            val hit = editor.hits(p.x, p.y).firstOrNull()
+                            if (hit != null) {
+                                val target = s.canvasTarget(hit.id)
+                                val root = (s.scene.ancestors(target).map { it.id } + target).lastOrNull {
+                                    it in s.doc.componentRoots && it != s.scopeRoot
+                                }
+                                if (root != null) s.openComponent(root) else s.select(target)
                             }
                         },
                         onLongPress = { touch ->
@@ -625,11 +667,12 @@ private fun StudioCanvas(s: StudioState, modifier: Modifier) {
                         },
                     )
                 }
-                .pointerInput(fit) {
+                .pointerInput(fit, previewOnly) {
+                    if (previewOnly) return@pointerInput
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val anchor = point(down.position)
-                        val n = s.current?.let { s.scene.world[it.id] }
+                        val n = s.current?.takeIf { it.id != s.scopeRoot }?.let { editor.displayBounds(it.id) }
                         val handle = 24.dp.toPx() / (fit * s.zoom)
                         val corner =
                             if (n == null || s.ids.size > 1 || n.locked || !editor.shown(n.id)) -1
@@ -654,7 +697,7 @@ private fun StudioCanvas(s: StudioState, modifier: Modifier) {
                                 anchor.x <= n.x + n.width &&
                                 anchor.y >= n.y &&
                                 anchor.y <= n.y + n.height
-                        val hit = editor.hits(anchor.x, anchor.y).firstOrNull()
+                        val hit = editor.hits(anchor.x, anchor.y).firstOrNull { it.id != s.scopeRoot }
                         var multi = false
                         var dragging = false
                         var moving = false
@@ -685,7 +728,7 @@ private fun StudioCanvas(s: StudioState, modifier: Modifier) {
                                         if (
                                             !inside && corner < 0 && hit != null && hit.id !in s.ids
                                         )
-                                            s.select(hit.id)
+                                            s.select(s.canvasTarget(hit.id))
                                         s.beginDrag()
                                     }
                                 }
@@ -713,7 +756,7 @@ private fun StudioCanvas(s: StudioState, modifier: Modifier) {
                     }
                 }
         ) {
-            val scale = fit * s.zoom
+            val scale = if (previewOnly) fit else fit * s.zoom
             val pos = origin(scale)
             val c = drawContext.canvas.nativeCanvas
             c.save()
@@ -721,8 +764,9 @@ private fun StudioCanvas(s: StudioState, modifier: Modifier) {
             c.scale(scale, scale)
             c.clipRect(0, 0, m.width, m.height)
             c.drawColor(android.graphics.Color.BLACK)
-            renderer.renderEditor(c, editor, s.showSlot, demoNav, demoNow)
+            renderer.renderEditor(c, editor, s.showSlot, demoNav, demoNow, clock.longValue)
             c.restore()
+            if (previewOnly) return@Canvas
             drawRect(
                 Color(0x665DA9B9),
                 pos,
@@ -742,12 +786,12 @@ private fun StudioCanvas(s: StudioState, modifier: Modifier) {
                 )
             }
             for (id in s.ids) {
-                val w = s.scene.world[id] ?: continue
+                val w = editor.displayBounds(id) ?: continue
                 val xy = pos + Offset(w.x * scale, w.y * scale)
                 val wh = Size(w.width * scale, w.height * scale)
                 val color = if (w.locked || !editor.shown(w.id)) BizColors.Warn else outline
                 drawRect(color, xy, wh, style = Stroke(2.dp.toPx()))
-                if (!w.locked && editor.shown(w.id))
+                if (id != s.scopeRoot && !w.locked && editor.shown(w.id))
                     for (i in 0..3) drawCircle(
                         color,
                         6.dp.toPx(),
@@ -755,7 +799,7 @@ private fun StudioCanvas(s: StudioState, modifier: Modifier) {
                     )
             }
         }
-        Text(
+        if (!previewOnly) Text(
             "${m.width} × ${m.height}   ·   ${(fit*s.zoom*100).roundToInt()}%" +
                 if (1f / fit in .25f..6f && abs(fit * s.zoom - 1f) >= 1e-6f) "   ·   点击 1:1" else "",
             color = BizColors.TextSecondary,
@@ -809,4 +853,23 @@ private fun ThemeMetadataEditor(m: ThemeManifest, close: () -> Unit, save: (Them
             }
         }
     }
+}
+
+// Only invalidate the canvas, not the inspector and node tree. Keep the simulated media
+// position frozen while clocks animate the user-authored effects.
+@Composable
+private fun rememberEffectClock(doc: ThemePackage): LongState {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val clock = remember { mutableLongStateOf(ComponentSamples.PREVIEW_TIME_MS) }
+    val timed = remember(doc) { doc.widgets.any { it.effects?.timed == true ||
+        it.effects?.motions?.any { m -> m.smoothingMs > 0 } == true } }
+    LaunchedEffect(lifecycle, timed) {
+        if (timed) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                clock.longValue = android.os.SystemClock.elapsedRealtime()
+                delay(66L)
+            }
+        }
+    }
+    return clock
 }

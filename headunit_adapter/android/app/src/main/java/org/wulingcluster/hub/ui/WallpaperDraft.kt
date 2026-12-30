@@ -12,7 +12,7 @@ internal fun ThemePackage.studioVariant(id: String): ThemePackage {
 }
 
 internal val ThemeWidget.supportsWallpaper: Boolean
-    get() = type == WidgetType.BACKGROUND || component == ClusterComponent.NAV_BACKDROP
+    get() = (type == WidgetType.BACKGROUND && effects == null && visual.isEmpty()) || component == ClusterComponent.NAV_BACKDROP
 
 internal val wallpaperConditions = buildMap {
     put("default", "默认壁纸")

@@ -3,6 +3,7 @@ package org.wulingcluster.hub.ui
 import androidx.compose.runtime.*
 import java.util.UUID
 import kotlin.math.*
+import org.wulingcluster.sdk.L31SubPanelMode
 import org.wulingcluster.sdk.StandardVehicleState
 import org.wulingcluster.theme.*
 
@@ -46,7 +47,70 @@ internal fun component(type: WidgetType, width: Int, height: Int): ThemeWidget {
     return draw.copy(x = (width - draw.width) / 2, y = (height - draw.height) / 2)
 }
 
-internal class StudioState(initial: ThemePackage) {
+internal class StudioState(initial: ThemePackage, val scopeRoot: String = "") {
+    var session by mutableStateOf<ComponentSession?>(null)
+    var resizeMode by mutableStateOf(ComponentResize.FIT)
+    var showMyComponents by mutableStateOf(false)
+    val editingComponent get() = scopeRoot.isNotEmpty()
+
+    fun openComponent(id: String) {
+        if (id == scopeRoot || saving) return
+        runCatching { session = ComponentSession(doc.componentScope(id), local = false) }
+            .onFailure { message = it.message.orEmpty() }
+    }
+
+    var treeQuery by mutableStateOf("")
+    var reveal by mutableIntStateOf(0)
+        private set
+
+    /** Show the actual children, even if their former component was folded or filtered. */
+    fun revealContents(id: String) {
+        if (id !in scene.nodes) return
+        treeQuery = ""
+        lampsOnly = false
+        multiple = false
+        select(id)
+        folds -= setOf(id) + scene.nodes.keys.filter { scene.isChild(it, id) && it !in doc.componentRoots }
+        reveal++
+    }
+
+    fun expand(id: String) {
+        change(doc.expandComponent(id), setOf(id))
+        if (id !in doc.componentRoots) revealContents(id)
+    }
+
+    fun combine(name: String) {
+        runCatching {
+            val next = doc.combineComponent(ids, UUID.randomUUID().toString(), name)
+            val newId = (next.componentRoots - doc.componentRoots).single()
+            change(next, setOf(newId))
+            multiple = false
+            folds += newId
+        }.onFailure { message = it.message.orEmpty() }
+    }
+
+    fun resize(id: String, width: Int? = null, height: Int? = null) {
+        val n = scene.nodes.getValue(id)
+        command {
+            val w = width ?: if (resizeMode == ComponentResize.FIT && height != null)
+                (height * n.width.toDouble() / n.height).roundToInt().coerceAtLeast(1) else n.width
+            doc.resizeComponent(id, w, height ?: n.height, resizeMode)
+        }
+    }
+
+    fun canvasTarget(id: String): String {
+        if (multiple) return id
+        return scene.ancestors(id).firstOrNull { it.id in doc.componentRoots && it.id in folds }?.id ?: id
+    }
+
+    fun inserted(result: ThemePackage, index: Int) {
+        val id = result.widgets[index].id
+        multiple = false
+        change(result, setOf(id))
+        if (id in scene.nodes) folds = (folds + id) - scene.ancestors(id).map { it.id }.toSet()
+        if (drawer.isNotEmpty()) drawer = "props"
+    }
+
     private data class Step(val pkg: ThemePackage, val ids: Set<String>)
 
     private val undo = mutableStateListOf<Step>()
@@ -57,7 +121,7 @@ internal class StudioState(initial: ThemePackage) {
     var ids by
         mutableStateOf(
             setOfNotNull(
-                initial.widgets.firstOrNull { !it.locked && it.component == ClusterComponent.NAV_LEFT_WING }?.id
+                scopeRoot.takeIf { it.isNotBlank() } ?: initial.widgets.firstOrNull { !it.locked && it.component == ClusterComponent.NAV_LEFT_WING }?.id
                     ?: initial.widgets.firstOrNull {
                         !it.locked && it.binding == "speed_kmh" && it.type == WidgetType.TEXT
                     }?.id
@@ -65,7 +129,7 @@ internal class StudioState(initial: ThemePackage) {
             )
         )
     var multiple by mutableStateOf(false)
-    var folds by mutableStateOf(emptySet<String>())
+    var folds by mutableStateOf(initial.componentRoots - scopeRoot)
     var showSlot by mutableStateOf(false)
     var showAllSlotGuides by mutableStateOf(false)
     var lampView by mutableStateOf(LampView.DIM)
@@ -87,6 +151,7 @@ internal class StudioState(initial: ThemePackage) {
     var vehicleModel by mutableStateOf(initial.manifest.modelId.takeIf { it in ComponentSamples.models } ?: "F510S")
     var navPreview by mutableStateOf(NavigationPreview.NAVIGATION)
     var previewMusic by mutableStateOf(true)
+    var previewBay by mutableStateOf<L31SubPanelMode?>(null)
     var driving by mutableStateOf("N")
     var scenario by mutableIntStateOf(0)
     var assistPreview by mutableStateOf(AssistPreview())
@@ -138,13 +203,22 @@ internal class StudioState(initial: ThemePackage) {
         folds -= scene.ancestors(id).map { it.id }.toSet()
     }
 
-    fun change(next: ThemePackage, selection: Set<String> = ids) {
-        if (next == doc || saving) return
-        runCatching { next.scene }
-            .onFailure {
-                message = it.message.orEmpty()
-                return
-            }
+    fun change(request: ThemePackage, selection: Set<String> = ids) {
+        if (request == doc || saving) return
+        val next = runCatching {
+            val clean = request.cleanComponentMetadata()
+            if (editingComponent) {
+                val root = clean.widgets.singleOrNull { it.parentId.isEmpty() }
+                require(root != null && root.id == scopeRoot && scopeRoot in clean.componentRoots &&
+                    root.x == 0 && root.y == 0 && root.anchor == 0) { "请保留组件根节点，使用子节点编辑内容" }
+                clean.copy(manifest = clean.manifest.copy(
+                    width = maxOf(32, root.width), height = maxOf(32, root.height), name = root.label,
+                )).also { it.scene }
+            } else clean.also { it.scene }
+        }.getOrElse {
+            message = it.message ?: "组件编辑失败"
+            return
+        }
         if (start == null) {
             if (undo.size >= 60) undo.removeAt(0)
             undo += Step(doc, ids)
@@ -193,11 +267,17 @@ internal class StudioState(initial: ThemePackage) {
 
     fun create(
         type: WidgetType, parent: String = "", replace: Boolean = false,
-        kind: ClusterComponent? = null,
+        kind: ClusterComponent? = null, supplied: ThemeWidget? = null,
     ) {
         val m = doc.manifest
-        val base = kind?.create(UUID.randomUUID().toString(), m.width, m.height)
-            ?: component(type, m.width, m.height)
+        val p = scene.nodes[parent]
+        val w = p?.width ?: m.width
+        val h = p?.height ?: m.height
+        val raw = supplied ?: kind?.create(UUID.randomUUID().toString(), w, h) ?: component(type, w, h)
+        val base = if (p == null) raw else raw.copy(
+            width = min(w, raw.width), height = min(h, raw.height),
+            x = maxOf(0, (w - raw.width) / 2), y = maxOf(0, (h - raw.height) / 2),
+        )
         val n = current
         if (replace && n != null) {
             edit {
@@ -220,31 +300,48 @@ internal class StudioState(initial: ThemePackage) {
                 )
             }
         } else {
-            val item = if (parent.isEmpty()) base else base.copy(parentId = parent, x = 0, y = 0)
+            val item = when (parent) {
+                "" -> base
+                scopeRoot -> base.copy(parentId = parent)
+                else -> base.copy(parentId = parent, x = 0, y = 0)
+            }
             change(doc.copy(widgets = doc.widgets + item), setOf(item.id))
             folds -= parent
         }
     }
 
     fun speedGroup() {
+        if (doc.widgets.size > 997) {
+            message = "添加车速组后节点数量将超过 1000"
+            return
+        }
         val m = doc.manifest
         val g =
             component(WidgetType.GROUP, m.width, m.height)
-                .copy(label = "车速组", height = 150, y = (m.height - 150) / 2)
+                .copy(label = "车速组", parentId = scopeRoot, height = 150, y = (m.height - 150) / 2)
+        // A blank dashboard is cleared to black in both modes. A car's small ground
+        // shadow is also a BACKGROUND, but is not a day backdrop for the speed text.
+        val hasBackdrop = scene.ordered.any { w ->
+            w.visible && w.opacity > 0 && w.condition != "night" &&
+                (w.type == WidgetType.BACKGROUND || w.type == WidgetType.IMAGE ||
+                    w.component == ClusterComponent.NAV_BACKDROP) &&
+                w.x <= 0 && w.y <= 0 && w.x + w.width >= m.width && w.y + w.height >= m.height
+        }
+        val text = component(WidgetType.TEXT, m.width, m.height)
         val n =
-            component(WidgetType.TEXT, m.width, m.height)
-                .copy(
-                    label = "车速数字",
-                    parentId = g.id,
-                    binding = "speed_kmh",
-                    format = "%s",
-                    x = 0,
-                    y = 0,
-                    height = 108,
-                    fontSize = 90f,
-                    topSafety = true,
-                    bold = true,
-                )
+            text.copy(
+                label = "车速数字",
+                colorLight = if (hasBackdrop) text.colorLight else text.colorDark,
+                parentId = g.id,
+                binding = "speed_kmh",
+                format = "%s",
+                x = 0,
+                y = 0,
+                height = 108,
+                fontSize = 90f,
+                topSafety = true,
+                bold = true,
+            )
         val unit =
             n.copy(
                 id = UUID.randomUUID().toString(),
@@ -255,7 +352,16 @@ internal class StudioState(initial: ThemePackage) {
                 height = 40,
                 fontSize = 22f,
             )
-        change(doc.copy(widgets = doc.widgets + listOf(g, n, unit)), setOf(g.id))
+        val preset = doc.copy(widgets = doc.widgets + listOf(g, n, unit))
+        val scale = minOf(1f, m.width / 200f, m.height / 150f)
+        if (scale < 1f) {
+            val w = (200 * scale).roundToInt().coerceAtLeast(1)
+            val h = (150 * scale).roundToInt().coerceAtLeast(1)
+            val smaller = preset.resizeComponent(g.id, w, h, ComponentResize.STRETCH)
+            change(smaller.copy(widgets = smaller.widgets.map {
+                if (it.id == g.id) it.copy(x = (m.width - w) / 2, y = (m.height - h) / 2) else it
+            }), setOf(g.id))
+        } else change(preset, setOf(g.id))
     }
 
     fun group() {
@@ -298,6 +404,22 @@ internal class StudioState(initial: ThemePackage) {
         if (roots.isEmpty()) return
         val m = source.manifest
         val first = roots.first()
+        if (roots.any { it.id == scopeRoot }) return
+        if (corner >= 0 && roots.size == 1 && first.id in source.componentRoots) {
+            val left = corner % 2 == 0
+            val top = corner < 2
+            val w = (first.width + if (left) -dx else dx).coerceIn(1, m.width)
+            val h = (first.height + if (top) -dy else dy).coerceIn(1, m.height)
+            command {
+                val resized = source.resizeComponent(first.id, w, h, resizeMode)
+                val root = resized.scene.nodes.getValue(first.id)
+                val placed = source.scene.place(root,
+                    first.x + if (left) first.width - root.width else 0,
+                    first.y + if (top) first.height - root.height else 0)
+                resized.copy(widgets = resized.widgets.map { if (it.id == first.id) placed else it })
+            }
+            return
+        }
         fun corr(position: Int, size: Int, extent: Int, horizontal: Boolean): Int {
             if (!snap) return 0
             val guides = mutableListOf(0, extent / 2, extent)

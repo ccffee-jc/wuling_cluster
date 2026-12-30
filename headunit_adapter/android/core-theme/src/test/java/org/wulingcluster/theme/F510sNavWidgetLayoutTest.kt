@@ -484,7 +484,7 @@ class F510sNavWidgetLayoutTest {
         assertFalse(out.directionTrusted)
         assertTrue(out.showDirection)
 
-        // 3. 巡航态遇多灯 [左转红, 直行绿]：选直行绿并强制 showDirection=true
+        // 3. 巡航多灯按方向分别显示。单灯区域不能以直行绿代表所有方向。
         val cruiseMulti = NavTrafficLightData(
             anchorElapsedMs = 1_000L,
             expiresAtElapsedMs = 6_000L,
@@ -493,12 +493,21 @@ class F510sNavWidgetLayoutTest {
                 NavTrafficLightItem(dir = 2, status = 2, greenLastSec = 10),
             ),
         )
-        assertTrue(Logic.resolveDisplayTrafficLight(cruiseMulti, null, NavMode.CRUISE, 2_000L, out))
-        assertEquals(NavSignalPhase.GREEN, out.phase)
-        assertEquals(9, out.remainingSec)
-        assertEquals(2, out.dir)
-        assertFalse(out.directionTrusted)
-        assertTrue(out.showDirection)
+        assertFalse(Logic.resolveDisplayTrafficLight(cruiseMulti, null, NavMode.CRUISE, 2_000L, out))
+        assertEquals(NavSignalPhase.NONE, out.phase)
+        val cruise = NavCruiseLights()
+        assertEquals(2, cruise.resolve(cruiseMulti, 2_000L))
+        assertEquals(1, cruise[0].dir)
+        assertEquals(NavSignalPhase.RED, cruise[0].phase)
+        assertEquals(19, cruise[0].remainingSec)
+        assertEquals(2, cruise[1].dir)
+        assertEquals(NavSignalPhase.GREEN, cruise[1].phase)
+        assertEquals(9, cruise[1].remainingSec)
+        for (i in 0..1) {
+            assertFalse(cruise[i].directionTrusted)
+            assertTrue(cruise[i].showDirection)
+        }
+        assertEquals(0, cruise.resolve(cruiseMulti, 6_000L))
 
         // 4. 不可信转向或掉头态遇多个异向活跃灯：返回 false 不误导放行
         assertFalse(Logic.resolveDisplayTrafficLight(multi, untrustedGuidance, NavMode.NAVIGATING, 2_000L, out))
@@ -516,6 +525,7 @@ class F510sNavWidgetLayoutTest {
         val straightGuidance = NavVisualGuidance(NavTurnGlyph.STRAIGHT, null, -1, 0f)
         assertFalse(Logic.resolveDisplayTrafficLight(sameDirConflict, straightGuidance, NavMode.NAVIGATING, 2_000L, out))
         assertFalse(Logic.resolveDisplayTrafficLight(sameDirConflict, null, NavMode.CRUISE, 2_000L, out))
+        assertEquals(0, cruise.resolve(sameDirConflict, 2_000L))
 
         // 6. STANDBY 态一律不放行展示；单灯未知 dir=0 时不强加方向箭头
         assertFalse(Logic.resolveDisplayTrafficLight(multi, rightGuidance, NavMode.STANDBY, 2_000L, out))
@@ -565,32 +575,40 @@ class F510sNavWidgetLayoutTest {
 
         val approachingInterval = NavCameraAlertData(
             active = true,
-            cameraType = 5,
+            cameraType = 7,
             distanceMeters = 1200,
             expiresAtElapsedMs = 10_000L,
         )
         assertEquals(NavCameraKind.INTERVAL, Logic.resolveCameraKind(approachingInterval))
         assertEquals("", Layout.formatIntervalProgressText(approachingInterval))
 
-        val bus = NavCameraAlertData(active = true, cameraType = 4)
+        // 同为细类 5，公交主类仍保留自己的图标，违章主类则显示接打电话。
+        val bus = NavCameraAlertData(active = true, cameraType = 4, breakRuleSubTypes = listOf(5))
+        assertEquals(NavCameraKind.BUS_LANE, Logic.resolveCameraKind(bus))
+        assertEquals(NavCameraKind.PHONE, Logic.resolveCameraKind(bus.copy(cameraType = 3)))
         assertEquals("公交抓拍", Layout.resolveCameraFullLabel(bus))
         assertEquals(Layout.resolveCameraFullLabel(bus), Layout.resolveCameraShortLabel(bus))
 
         val expectedKinds = listOf(
             0 to NavCameraKind.SPEED,
-            1 to NavCameraKind.RED_LIGHT,
-            2 to NavCameraKind.CAPTURE,
-            3 to NavCameraKind.EMERGENCY,
+            1 to NavCameraKind.GENERIC,
+            2 to NavCameraKind.RED_LIGHT,
+            3 to NavCameraKind.CAPTURE,
             4 to NavCameraKind.BUS_LANE,
-            5 to NavCameraKind.INTERVAL,
-            99 to NavCameraKind.GENERIC,
+            5 to NavCameraKind.EMERGENCY,
+            6 to NavCameraKind.BICYCLE_LANE,
+            7 to NavCameraKind.INTERVAL,
+            8 to NavCameraKind.INTERVAL,
+            9 to NavCameraKind.INTERVAL,
+            10 to NavCameraKind.SPEED,
+            11 to NavCameraKind.ETC,
+            99 to NavCameraKind.CAPTURE,
         )
         for ((type, kind) in expectedKinds) {
-            assertEquals(
-                "cameraType=$type",
-                kind,
-                Logic.resolveCameraKind(NavCameraAlertData(active = true, cameraType = type)),
-            )
+            val camera = NavCameraAlertData(active = true, cameraType = type)
+            assertEquals("cameraType=$type", kind, Logic.resolveCameraKind(camera))
+            assertEquals("cameraType=$type", type in 7..9, camera.isIntervalSpeedCamera())
+            assertEquals(Logic.resolveCameraLabel(type), Layout.resolveCameraFullLabel(camera))
         }
     }
 

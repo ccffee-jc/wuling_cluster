@@ -52,6 +52,8 @@
     "gear:N": "N 挡",
     "gear:P": "P 挡",
     "gear:R": "R 挡",
+    "media:bay.music": "智能副舱显示音乐",
+    "media:bay.trip": "智能副舱显示行程",
     "media:bridge": "音乐桥可用",
     "media:cover": "有封面",
     "media:lyrics": "有同步歌词",
@@ -436,6 +438,7 @@
     "vehicle.tire_temp_2",
     "vehicle.tire_kpa_3",
     "vehicle.tire_temp_3",
+    "vehicle.fuel_gauge_percent",
     "vehicle.vehicle_fresh",
     "vehicle.frame_flags",
     "vehicle.power_raw",
@@ -946,6 +949,11 @@
       "id": "vehicle.fault_active",
       "legacy": "fault_active",
       "title": "存在已识别故障告警灯"
+    },
+    {
+      "id": "vehicle.fuel_gauge_percent",
+      "legacy": "fuel_gauge_percent",
+      "title": "原车油表指示比例（%）"
     },
     {
       "id": "vehicle.vehicle_fresh",
