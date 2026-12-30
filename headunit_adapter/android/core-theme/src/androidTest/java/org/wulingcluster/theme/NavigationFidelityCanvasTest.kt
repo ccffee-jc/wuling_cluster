@@ -48,13 +48,14 @@ class NavigationFidelityCanvasTest {
             paint(raw.originalInstrument(), a)
             paint(flat, b)
         }
-        fun region(label: String, x: Int, y: Int, width: Int, height: Int) {
+        fun region(label: String, x: Int, y: Int, width: Int, height: Int, expectEmpty: Boolean = false) {
             val src = IntArray(width * height)
             val dst = IntArray(src.size)
             a.getPixels(src, 0, width, x, y, width, height)
             b.getPixels(dst, 0, width, x, y, width, height)
             val ink = src.count { Color.alpha(it) > 32 }
-            assertTrue("empty reference $label", ink > 15)
+            if (expectEmpty) assertTrue("unexpected content in $label", src.all { Color.alpha(it) == 0 })
+            else assertTrue("empty reference $label", ink > 15)
             val delta = src.indices.filter { src[it] != dst[it] }
             val detail = delta.take(6).joinToString { i ->
                 "(${x + i % width},${y + i / width}) ${src[i].toUInt().toString(16)}->${dst[i].toUInt().toString(16)}"
@@ -98,6 +99,7 @@ class NavigationFidelityCanvasTest {
                     items = traffic.items + NavTrafficLightItem(dir = 2, status = 2, greenLastSec = 15))), dark)
                 pair.region("cruise signals", 12, 44, 496, 56)
                 pair.render(ClusterNavSnapshot.EMPTY, dark)
+                pair.region("standby title area", 108, 18, 304, 24, expectEmpty = true)
                 pair.region("standby compass and car", 12, 44, 496, 232)
             }
         }

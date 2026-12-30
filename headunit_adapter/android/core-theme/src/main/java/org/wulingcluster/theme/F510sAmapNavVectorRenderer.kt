@@ -1143,7 +1143,7 @@ internal class F510sAmapNavVectorRenderer(showRoadMessages: Boolean = false) {
                 if (!roadOnly) drawModeLabel(canvas, logic.resolveModeChipText(snap))
                 if (mode == NavMode.STANDBY && (!roadOnly || standbySurface)) {
                     displayLight.reset()
-                    drawStandby(canvas, snap, showLabels = !standbySurface)
+                    drawStandby(canvas, snap, showConnectionHint = !standbySurface)
                 } else {
                     if (mode == NavMode.STANDBY) {
                         // 单独的智驾道路无需高德。没有引导时只按真实 D 挡车速滚动，不推断导航状态。
@@ -1208,10 +1208,8 @@ internal class F510sAmapNavVectorRenderer(showRoadMessages: Boolean = false) {
     }
 
     /** 待机与巡航、导航共享同一车模姿态。高德连接就绪时隐藏连接提示。 */
-    private fun drawStandby(canvas: Canvas, snap: ClusterNavSnapshot, showLabels: Boolean) {
+    private fun drawStandby(canvas: Canvas, snap: ClusterNavSnapshot, showConnectionHint: Boolean) {
         val p = style.p.m5
-        val state = snap.diagnostics.connectionState
-        if (showLabels) canvas.drawText("官方导航", logic.STAGE_CX, 139f, style.text(NavMaterial.BODY, p.sub, false, Paint.Align.CENTER))
         val saved = canvas.save()
         try {
             canvas.translate(logic.STAGE_CX, 260f)
@@ -1236,10 +1234,10 @@ internal class F510sAmapNavVectorRenderer(showRoadMessages: Boolean = false) {
         )
 
         // 隐藏常驻 READY；仅在非 READY 异常/连接态按需低权重提示，基线严格 <= 400
-        if (!showLabels) return
+        if (!showConnectionHint) return
         val hint = NavigationPart.connectionHint(snap)
         if (hint.isNotEmpty()) {
-            val color = if (state == NavConnectionState.BACKOFF) p.amber else p.sub
+            val color = if (snap.diagnostics.connectionState == NavConnectionState.BACKOFF) p.amber else p.sub
             val hintPaint = style.text(NavMaterial.BODY, color, false, Paint.Align.CENTER)
             canvas.drawText(style.fit(hint, 460f), logic.STAGE_CX, logic.FOOTER_BASELINE - 2f, hintPaint)
         }
