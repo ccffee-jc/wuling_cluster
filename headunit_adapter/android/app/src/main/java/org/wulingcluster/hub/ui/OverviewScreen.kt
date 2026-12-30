@@ -49,6 +49,7 @@ import kotlinx.coroutines.*
 import org.wulingcluster.hub.ClusterHubRuntime as Hub
 import org.wulingcluster.hub.R
 import org.wulingcluster.hub.store.StoreRepository
+import org.wulingcluster.hub.update.AppUpdates
 import org.wulingcluster.hub.AssetClusterIconProvider
 import org.wulingcluster.hub.NavPreview
 import org.wulingcluster.hub.music.online.OnlineMusicPhase
@@ -284,6 +285,15 @@ fun HubRootShell() {
         }
         if (waiting) CircularProgressIndicator(Modifier.align(Alignment.Center))
     }
+    if (!waiting && chooseLayout == null && route in listOf("home", "settings")) {
+        UpdateReminder()
+    }
+}
+
+@Composable
+private fun UpdateReminder() {
+    val state by AppUpdates.state.collectWhileStarted()
+    if (state.dialog && state.parked) AppUpdateDialog(state)
 }
 
 @Composable

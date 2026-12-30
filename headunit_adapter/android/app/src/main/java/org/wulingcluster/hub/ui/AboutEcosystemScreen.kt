@@ -150,6 +150,8 @@ fun AboutEcosystemScreen() {
                 .padding(horizontal = 24.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
+            AppUpdateCard()
+
             // 上半区：相关生态与交流群
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
