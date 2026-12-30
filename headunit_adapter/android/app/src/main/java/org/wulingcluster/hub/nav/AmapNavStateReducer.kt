@@ -1151,7 +1151,11 @@ class AmapNavStateReducer {
                 )
             else -> rawGuide
         }
-        val lanes = pickActive(lanesSlot, nowElapsedMs, { it.updatedAtElapsedMs }, { it.expiresAtElapsedMs })
+        // 车道可能先于巡航开始到达，也可能在双通道切换后重新选中。按最终模式过滤，保留原始候选。
+        val activeLanes = pickActive(lanesSlot, nowElapsedMs, { it.updatedAtElapsedMs }, { it.expiresAtElapsedMs })
+        val lanes = if (mode == NavMode.CRUISE && activeLanes != null && activeLanes.items.any { it.advised }) {
+            activeLanes.copy(items = activeLanes.items.map { if (it.advised) it.copy(advised = false) else it })
+        } else activeLanes
         val maneuver = pickActive(maneuverSlot, nowElapsedMs, { it.updatedAtElapsedMs }, { it.expiresAtElapsedMs })
             ?.takeIf { isNavigating && it.routeEpoch == routeEpoch }
         // 混合灯组有独立的失效时刻。去掉已失效的无秒项，同时重选主灯供只读单灯的组件使用。
