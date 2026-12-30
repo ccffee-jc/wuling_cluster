@@ -927,6 +927,8 @@ object AmapNavProtocolParser {
     ): ParsedNavEvent {
         val list = d.optJSONArray("trafficLightInfos") ?: d.optJSONArray("lights")
         if (list != null) {
+            // 空列表明确撤灯。非空列表全部解析失败时忽略坏包，不撤销当前的有效灯组。
+            if (list.length() == 0) return NavTrafficLightItem().update(source, protocolId)
             val items = parseTrafficLightItems(list)
             val primary = items.firstOrNull { it.dir == 2 } ?: items.firstOrNull()
                 ?: return ParsedNavEvent.UnhandledPacket(source, protocolId)
@@ -943,10 +945,12 @@ object AmapNavProtocolParser {
         source, protocolId, NavTrafficLightData(
             dir = dir, status = status, redCountDownSec = redCountDownSec,
             greenLastSec = greenLastSec, waitRound = waitRound, source = source, items = items,
+            greenWithoutCountdown = greenWithoutCountdown,
         ),
     )
 
-    private fun NavTrafficLightItem.hasSignal() = status == 3 || redCountDownSec > 0 || greenLastSec > 0
+    private fun NavTrafficLightItem.hasSignal() =
+        status == 3 || redCountDownSec > 0 || greenLastSec > 0 || isUntimedGreen()
 
     // 缺失与明确写入 0 含义不同。非法数值不得经 toInt 截断后成为灭灯或黄灯。
     private fun Double?.lightInt(): Int? =
@@ -962,11 +966,13 @@ object AmapNavProtocolParser {
             field("redLightCountDownSeconds", "redCountDownSec", "redLightCountDown"),
             field("greenLightLastSecond", "greenLastSec", "greenLightCountDown"),
             optIntFlex(this, "waitRound"),
+            from80189 = true,
         )
     }
 
     private fun checkedLightItem(
         dir: Int, status: Int?, red: Int?, green: Int?, waitRound: Int,
+        from80189: Boolean = false,
     ): NavTrafficLightItem? {
         if (status == null || status == INVALID_LIGHT_FIELD) return null
         // 已明确转红时，缺失或损坏的读秒不能使上一条绿灯继续显示。红灯不使用绿灯尾秒。
@@ -974,6 +980,11 @@ object AmapNavProtocolParser {
         if ((red ?: 0) < 0 || (green ?: 0) < 0) return null
         // 绿灯尾秒 1..3 是常量；只有主倒计时明确归零时，才按过渡黄灯显示。
         if (status == 4 && red == null && (green == null || green in 1..3)) return null
+        // 仅 80189 显式双零能标记为通行。只发一个零仍按旧协议撤灯，巡航状态由 reducer 判定。
+        if (from80189 && status == 4 && red == 0 && green == 0) {
+            if (canonicalLightDir(dir) == 0) return null
+            return normalizeTrafficLightItem(dir, status, red, green, waitRound).copy(greenWithoutCountdown = true)
+        }
         val item = normalizeTrafficLightItem(dir, status, red ?: 0, green ?: 0, waitRound)
         return item.takeIf { status in KNOWN_RAW_LIGHT_STATUSES || it.hasSignal() }
     }
@@ -988,10 +999,16 @@ object AmapNavProtocolParser {
         val rawCount = list.length().coerceAtMost(MAX_RAW_TRAFFIC_LIGHTS)
         val parsed = ArrayList<NavTrafficLightItem>(rawCount)
         var off: NavTrafficLightItem? = null
+        var blockedGreenDirs = 0
         for (i in 0 until rawCount) {
             val item = list.optJSONObject(i)?.lightItem() ?: continue
+            // 同向同时收到红、黄或撤灯时，不能等它们过期后重新亮起本帧的无秒绿灯。
+            if (item.status != 2 || !item.hasSignal()) blockedGreenDirs = blockedGreenDirs or (1 shl item.dir)
             if (item.hasSignal()) parsed.add(item)
             else if (off == null || item.dir == 2) off = item
+        }
+        if (blockedGreenDirs != 0) {
+            parsed.removeAll { it.isUntimedGreen() && (blockedGreenDirs and (1 shl it.dir)) != 0 }
         }
         if (parsed.isEmpty()) return listOfNotNull(off)
         parsed.sortWith(TRAFFIC_LIGHT_ITEM_COMPARATOR)

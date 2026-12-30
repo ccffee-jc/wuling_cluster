@@ -110,7 +110,14 @@ object Verify {
     private val warning = DriverAssistState(assist.word60 or (2L shl 22) or 8L, assist.word64 or (1L shl 28))
 
     private fun draw(pkg: ThemePackage, model: String) {
-        val base = normal.copy(modelId = model, themeDark = true, swVersion = "DEMO-" + model)
+        val eq100 = model == "EQ100"
+        val sample = normal.copy(modelId = model, themeDark = true, swVersion = "DEMO-" + model)
+        // EQ100 is EV only. Its raw power zero is 4100 and its secondary frame carries a part number.
+        val base = if (eq100) sample.copy(
+            powertrain = "EV", powertrainCode = 0, fuelBars = 0, fuelRangeKm = 0, evRangeKm = 318,
+            avgFuelRaw = null, avgElectricRaw = null, powerRaw = 4220, powerPct = 12,
+            soundWord = null, soundWordHigh = null, mcuVersionMajor = null, mcuVersionMinor = null,
+        ) else sample
         fun shot(
             name: String, state: StandardVehicleState, nav: ClusterNavSnapshot = route,
             mode: L31SubPanelMode = L31SubPanelMode.MUSIC, music: Boolean = true
@@ -164,13 +171,24 @@ object Verify {
         shot("ev", base.copy(
             themeDark = false, powertrain = "EV", powertrainCode = 0, avgFuelRaw = null, fuelBars = 0, fuelRangeKm = 0, evRangeKm = 318
         ), mode = L31SubPanelMode.TRIP)
-        val parked = base.copy(gear = "P", speedKmh = 0, powerKw = 0, powerRaw = 1020, powerPct = 0)
+        val parked = base.copy(gear = "P", speedKmh = 0, powerKw = 0, powerRaw = if (eq100) 4100 else 1020, powerPct = 0)
         shot("idle", parked, ClusterNavSnapshot.EMPTY, L31SubPanelMode.TPMS)
         shot("door", parked.copy(
             carBodyWord = NavCarSignals.LEFT_FRONT or NavCarSignals.LOW_BEAM,
             lampWord1 = (1L shl 2) or (1L shl 8) or (1L shl 20),
             activeLamps = listOf("low_beam", "door_open", "epb_work")
         ), ClusterNavSnapshot.EMPTY, L31SubPanelMode.TPMS)
+        if (eq100) {
+            val ambient = parked.copy(
+                carBodyWord = NavCarSignals.AMBIENT or NavCarSignals.LOW_BEAM,
+                lampWord1 = parked.lampWord1 or (1L shl 2), activeLamps = parked.activeLamps + "low_beam"
+            )
+            shot("ambient", ambient, ClusterNavSnapshot.EMPTY)
+            shot("tail", ambient.copy(
+                carBodyWord = ambient.carBodyWord or NavCarSignals.TAIL,
+                lampWord1 = ambient.lampWord1 or (1L shl 8), activeLamps = ambient.activeLamps + "door_open"
+            ), ClusterNavSnapshot.EMPTY)
+        }
         shot("reverse", parked.copy(gear = "R",
             carBodyWord = NavCarSignals.REVERSE or NavCarSignals.BRAKE or NavCarSignals.TURN_LEFT,
             lampWord1 = 1L or (1L shl 6), activeLamps = listOf("hv_ready", "turn_left")
@@ -201,7 +219,9 @@ object Verify {
             powertrain = "", soc = -1, fuelBars = -1, evRangeKm = 0, fuelRangeKm = 0, clockText = "",
             tireKpa = IntArray(4), tireTempC = IntArray(4)), ClusterNavSnapshot.EMPTY, music = false)
         profile(model).pages.forEach { page ->
-            shot("p$page", base.copy(curPage = page, pageStatusWord = page.toLong() shl 1))
+            // Theme pages 4 and 5 are logical slots. EQ100 has no corresponding raw page numbers.
+            val word = if (eq100) page.toLong().takeIf { page in 0..2 } else page.toLong() shl 1
+            shot("p$page", base.copy(curPage = page, pageStatusWord = word))
         }
     }
 
@@ -224,7 +244,7 @@ object Verify {
         check(back.manifest.name == manifest.name && back.manifest.variants == manifest.variants)
         check(back.widgets == original.widgets) { "Widget changes after reimport" }
         println("EXPORT+REIMPORT MATCH")
-        val requested = manifest.supportedModels.ifEmpty { listOf("F510C", "F510S", "F410S") }
+        val requested = manifest.supportedModels.ifEmpty { property("defaultModels").split(',') }
         val models = requested.filter { TargetRegistry.byId(it) != null }
         check(models.isNotEmpty()) { "No locally supported target in $requested" }
         for (model in listOf("MULTI_XG10") + models) {

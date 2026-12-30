@@ -68,6 +68,7 @@ class NavDisplayLight {
     var dir: Int = 0
     var showDirection: Boolean = false
     var directionTrusted: Boolean = false
+    val isUntimedGreen: Boolean get() = phase == NavSignalPhase.GREEN && remainingSec == 0
     internal val isUndirectedYellow: Boolean get() = dir == 0 && phase == NavSignalPhase.YELLOW
 
     fun reset() {
@@ -90,19 +91,19 @@ class NavCruiseLights {
 
     operator fun get(index: Int): NavDisplayLight = slots[index]
 
-    fun resolve(light: NavTrafficLightData?, nowElapsedMs: Long): Int {
-        if (light == null || light.isExpiredAt(nowElapsedMs)) return 0
+    fun resolve(light: NavTrafficLightData?, nowElapsedMs: Long, mode: NavMode = NavMode.CRUISE): Int {
+        if (mode == NavMode.STANDBY || light == null || light.isExpiredAt(nowElapsedMs)) return 0
         val logic = F510sAmapNavVectorLogic
         if (light.items.isEmpty()) {
             val out = slots[0]
-            if (!logic.resolveDisplayTrafficLight(light, null, NavMode.CRUISE, nowElapsedMs, out)) return 0
+            if (!logic.resolveDisplayTrafficLight(light, null, mode, nowElapsedMs, out)) return 0
             return if (out.dir in 1..4 || out.isUndirectedYellow) 1 else 0
         }
         var count = 0
         var conflict = false
         for (dir in directions) {
             val out = slots[count]
-            val result = logic.pickDirWithoutConflict(light, light.items, dir, nowElapsedMs, out)
+            val result = logic.pickDirWithoutConflict(light, light.items, dir, nowElapsedMs, out, mode)
             if (result < 0) conflict = true
             if (result <= 0) continue
             out.directionTrusted = false
@@ -113,7 +114,7 @@ class NavCruiseLights {
         // 高德过渡黄灯可能没有方向。只在没有其他有效或冲突方向时，单独展示无箭头的黄灯。
         val out = slots[0]
         out.reset()
-        val unknown = logic.pickDirWithoutConflict(light, light.items, 0, nowElapsedMs, out)
+        val unknown = logic.pickDirWithoutConflict(light, light.items, 0, nowElapsedMs, out, mode)
         return if (unknown > 0 && out.isUndirectedYellow) 1 else 0
     }
 }
@@ -666,7 +667,7 @@ object F510sAmapNavVectorLogic {
         if (items.isNotEmpty()) {
             // 1. 导航态可信方向：优先精准匹配 expectedDir，同向灯色冲突直接拒绝
             if (expectedDir in 1..4) {
-                val matched = pickDirWithoutConflict(light, items, expectedDir, nowElapsedMs, out)
+                val matched = pickDirWithoutConflict(light, items, expectedDir, nowElapsedMs, out, mode)
                 if (matched < 0) return false
                 if (matched > 0) {
                     out.directionTrusted = true
@@ -680,7 +681,7 @@ object F510sAmapNavVectorLogic {
             for (i in 0 until items.size) {
                 val item = items[i]
                 if (item.dir !in 1..4) continue
-                val phase = resolveItemPhase(light, item, nowElapsedMs)
+                val phase = resolveItemPhase(light, item, nowElapsedMs, mode)
                 if (phase == NavSignalPhase.NONE) continue
                 if (uniqueDir == 0) {
                     uniqueDir = item.dir
@@ -690,7 +691,7 @@ object F510sAmapNavVectorLogic {
                 }
             }
             if (uniqueDir == 0) return false
-            val single = pickDirWithoutConflict(light, items, uniqueDir, nowElapsedMs, out)
+            val single = pickDirWithoutConflict(light, items, uniqueDir, nowElapsedMs, out, mode)
             if (single <= 0) return false
             out.directionTrusted = false
             out.showDirection = true
@@ -698,10 +699,11 @@ object F510sAmapNavVectorLogic {
         }
 
         // 单灯兼容路径（items 为空）
-        val phase = resolveTrafficLightPhase(light, nowElapsedMs)
+        val untimed = mode == NavMode.CRUISE && light.dir in 1..4 && light.isUntimedGreenActive(nowElapsedMs)
+        val phase = if (untimed) NavSignalPhase.GREEN else resolveTrafficLightPhase(light, nowElapsedMs)
         if (phase == NavSignalPhase.NONE) return false
-        val sec = if (phase == NavSignalPhase.YELLOW) 0 else resolveTrafficLightDisplaySec(light, phase, nowElapsedMs)
-        if (phase != NavSignalPhase.YELLOW && sec <= 0) return false
+        val sec = resolveTrafficLightDisplaySec(light, phase, nowElapsedMs)
+        if (!untimed && phase != NavSignalPhase.YELLOW && sec <= 0) return false
 
         out.phase = phase
         out.remainingSec = sec
@@ -732,6 +734,7 @@ object F510sAmapNavVectorLogic {
         targetDir: Int,
         nowElapsedMs: Long,
         out: NavDisplayLight,
+        mode: NavMode,
     ): Int {
         var foundPhase = NavSignalPhase.NONE
         var chosenSec = 0
@@ -739,7 +742,7 @@ object F510sAmapNavVectorLogic {
         for (i in 0 until items.size) {
             val item = items[i]
             if (item.dir != targetDir) continue
-            val phase = resolveItemPhase(light, item, nowElapsedMs)
+            val phase = resolveItemPhase(light, item, nowElapsedMs, mode)
             if (phase == NavSignalPhase.NONE) continue
             val sec = if (phase == NavSignalPhase.YELLOW) 0 else light.itemRemainingSec(item, nowElapsedMs)
             if (foundPhase == NavSignalPhase.NONE) {
@@ -749,6 +752,9 @@ object F510sAmapNavVectorLogic {
             } else if (foundPhase != phase) {
                 out.reset()
                 return -1
+            } else if (phase == NavSignalPhase.GREEN && chosenSec == 0) {
+                // 同向同色优先保留真实读秒。
+                chosenSec = sec
             }
         }
         if (foundPhase == NavSignalPhase.NONE) return 0
@@ -774,7 +780,11 @@ object F510sAmapNavVectorLogic {
         light: NavTrafficLightData,
         item: NavTrafficLightItem,
         nowElapsedMs: Long,
+        mode: NavMode,
     ): NavSignalPhase {
+        if (mode == NavMode.CRUISE && item.dir in 1..4 && light.isUntimedGreenActive(nowElapsedMs, item)) {
+            return NavSignalPhase.GREEN
+        }
         if (item.status == 0) return NavSignalPhase.NONE
         if (item.status == 3) return NavSignalPhase.YELLOW
         val sec = light.itemRemainingSec(item, nowElapsedMs)
@@ -1107,7 +1117,7 @@ internal class F510sAmapNavVectorRenderer(showRoadMessages: Boolean = false) {
                 // 环境光由共享壳体全屏烘焙。这里仅绘制前景，不在裁剪边界叠加光场。
                 val mode = logic.effectiveMode(snap)
                 val visual = if (mode == NavMode.NAVIGATING) guidance(snap, nowElapsedMs) else null
-                if (visual != null) laneLayout.update(snap.lanes, nowElapsedMs) else laneLayout.reset()
+                laneLayout.updateFrom(snap, nowElapsedMs)
                 val motion = motionController.update(
                     snap, mode, visual, nowElapsedMs, vehicleState,
                     navRoadAdvance, navRoadFrozenPhase, navRoadResetToken,

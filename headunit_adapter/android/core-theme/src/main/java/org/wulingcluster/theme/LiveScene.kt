@@ -186,7 +186,8 @@ class LiveScene(val theme: ThemePackage) {
         private set
     internal var allowNavRoadOfflineFallback = false
         private set
-    internal var dateText = ""
+    private var dateVisible = false
+    var dateText = ""
         private set
     private var nextDateCheck = 0L
     private var lastMotionTime = 0L
@@ -241,6 +242,7 @@ class LiveScene(val theme: ThemePackage) {
         timedMediaVisible = false
         bayVisible = false
         officialTopVisible = false
+        dateVisible = false
         assistRoadVisible = false
         navigationRoadVisible = false
         navRoadVisible = false
@@ -272,7 +274,8 @@ class LiveScene(val theme: ThemePackage) {
                     if (component == ClusterComponent.ASSIST_ROAD) assistRoadVisible = true
                     else navigationRoadVisible = true
                 }
-                if (component == ClusterComponent.NAV_TOP_BAR) officialTopVisible = true
+                if (component.isSafetyTopBar) officialTopVisible = true
+                if (component == ClusterComponent.DATE) dateVisible = true
                 if (component == ClusterComponent.NAV_BAY) bayVisible = true
                 else if (component.group == ComponentGroup.MEDIA && component != ClusterComponent.COVER)
                     timedMediaVisible = true
@@ -310,6 +313,7 @@ class LiveScene(val theme: ThemePackage) {
         ambientDue: Boolean = false,
         musicIntervalMs: Long = 200L,
         prefs: L31VisualPrefs = visualPrefs,
+        overlayNeedsDate: Boolean = false,
     ): Boolean {
         allowNavRoadSimSpeed = allowSimSpeed
         allowNavRoadOfflineFallback = allowOfflineFallback
@@ -463,6 +467,7 @@ class LiveScene(val theme: ThemePackage) {
         // 同级故障互换时文案也会改变，手动翻到音乐或行程后同样要更新标题旁的提醒。
         val reminderChanged = bayVisible && old != null && old !== s &&
             L31AuroraWingLogic.panelAlerts(old) != L31AuroraWingLogic.panelAlerts(s)
+        val inspectionChanged = visualPrefs.inspectAll45Lamps != prefs.inspectAll45Lamps
         if (paletteChanged) dirty.or(index.dial)
         visualPrefs = prefs
         nextMediaCheck = when {
@@ -480,9 +485,20 @@ class LiveScene(val theme: ThemePackage) {
             if ((phase xor (frameTime / w.blinkMs)) and 1L != 0L) dirty.set(i)
             nextBlink = min(nextBlink, (phase + 1) * w.blinkMs)
         }
+        // 外部叠加的顶栏也需要跨日刷新，即使布局本身没有仪表节点。
+        val oldDate = dateText
+        if (overlayNeedsDate || officialTopVisible || dateVisible) {
+            if (repaintAll || now >= nextDateCheck) {
+                dateText = instrumentDate()
+                nextDateCheck = now + 1000L
+            }
+            nextBlink = min(nextBlink, nextDateCheck)
+        }
+        val dateChanged = oldDate != dateText
+        if (overlayNeedsDate && dateChanged) changed = true
         if (instruments.isNotEmpty()) {
             updateInstruments(s, now, nav, oldMedia, advanceRoad, navDue, musicChanged, progressDue,
-                paletteChanged, oldBayMode != bayMode || reminderChanged)
+                paletteChanged, oldBayMode != bayMode || reminderChanged, dateChanged, inspectionChanged)
         }
         frameTime = now
         last = s
@@ -495,7 +511,7 @@ class LiveScene(val theme: ThemePackage) {
         s: StandardVehicleState, now: Long, nav: ClusterNavSnapshot,
         oldMedia: L31MusicRenderState?, advance: Boolean, navDue: Boolean,
         musicChanged: Boolean, progressDue: Boolean,
-        paletteChanged: Boolean, bayChanged: Boolean,
+        paletteChanged: Boolean, bayChanged: Boolean, dateChanged: Boolean, inspectionChanged: Boolean,
     ) {
         val oldNav = navSnapshot
         navSnapshot = nav
@@ -504,13 +520,6 @@ class LiveScene(val theme: ThemePackage) {
             if (half == null) return
             if (now / half != frameTime / half) dirty.set(index)
             nextBlink = min(nextBlink, now + half - now % half)
-        }
-        val checkDate = (repaintAll || now >= nextDateCheck) &&
-            (ClusterComponent.DATE in theme.components || officialTopVisible)
-        val oldDate = dateText
-        if (checkDate) {
-            dateText = instrumentDate()
-            nextDateCheck = now + 1000L
         }
         // All projected road leaves share the same vehicle sample and blink phase.
         val assist = NavDriverAssist.forVehicle(s)
@@ -529,10 +538,8 @@ class LiveScene(val theme: ThemePackage) {
                     ((musicChanged && musicWidgetChanged(type, oldMedia, media)) ||
                         (progressDue && type != ClusterComponent.COVER))) dirty.set(i)
             }
-            if (type == ClusterComponent.DATE || type == ClusterComponent.NAV_TOP_BAR) {
-                if (oldDate != dateText) dirty.set(i)
-                nextBlink = min(nextBlink, nextDateCheck)
-            }
+            if (dateChanged && (type == ClusterComponent.DATE || type.isSafetyTopBar)) dirty.set(i)
+            if (inspectionChanged && type.isSafetyTopBar) dirty.set(i)
             when (type) {
                 ClusterComponent.CRUISE, ClusterComponent.NAV_LEFT_WING, ClusterComponent.TAKEOVER -> {
                     val cruise = type != ClusterComponent.TAKEOVER &&

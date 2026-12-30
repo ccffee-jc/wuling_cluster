@@ -345,6 +345,7 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
         fixedDateText: String? = null,
         lampsOnly: Boolean = false,
         detachedLabels: Boolean = false,
+        detachedClock: Boolean = detachedLabels,
     ): SafetyRenderResult {
         val topBarMode = L31AuroraWingLogic.resolveTopBarMode(state, prefs)
         val missingIcons = ArrayList<String>(4)
@@ -369,7 +370,7 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
                     if (drawOpaqueBackground) {
                         canvas.drawBitmap(bundle.background, 0f, 0f, scratch.bmpPaint)
                     }
-                    if (!detachedLabels) drawTopClock(canvas, state.clockText.ifBlank { "--:--" }, 24f, 28f, t.ink)
+                    if (!detachedClock) drawTopClock(canvas, state.clockText.ifBlank { "--:--" }, 24f, 28f, t.ink)
                     drawGearStripLocked(canvas, state, bundle)
                     if (!detachedLabels) drawTopMode(canvas, state.driveModeDisplay.label, 770f, 30f, t.ink)
                     if (topBarMode != L31TopBarMode.INSPECT_45) {

@@ -28,6 +28,7 @@ import java.io.File
 import java.io.InputStream
 import kotlinx.coroutines.*
 import org.wulingcluster.hub.ClusterHubRuntime as Hub
+import org.wulingcluster.hub.themeVehicleModels
 import org.wulingcluster.theme.*
 
 @Composable
@@ -221,9 +222,10 @@ internal fun <T> AssetPicker(
     StudioDialog(title, { if (!loading) close() }) {
         if (carZip) {
             Text("选一个内置车模生成可编辑副本，或导入等尺寸图片 ZIP（含 body.png）。会替换本组件的素材，可撤销。")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Action("星光 S · F510S", enabled = !loading) { read { carSkinTemplate("F510S") } }
-                Action("星光 · F510C", enabled = !loading) { read { carSkinTemplate("F510C") } }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((id, name) in themeVehicleModels) {
+                    Action("$name · $id", enabled = !loading) { read { carSkinTemplate(id) } }
+                }
             }
         }
         Text("本机导入目录  ·  ${dirs.first().absolutePath}", color = BizColors.TextSecondary)

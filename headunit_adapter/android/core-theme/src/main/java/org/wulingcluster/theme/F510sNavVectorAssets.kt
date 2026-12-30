@@ -7,7 +7,7 @@ import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.RadialGradient
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -856,12 +856,16 @@ class F510sNavVectorAssets(private val style: F510sNavVisualStyle) {
     private val glassPaint = Paint(bodyPaint)
     private val bumperPaint = Paint(bodyPaint)
     private val ground = CarGroundShadow()
-    private class CarLayerBitmap(val layer: NavCarLayer, val bitmap: Bitmap)
+    private class CarLayerBitmap(model: String, val layer: NavCarLayer, val bitmap: Bitmap) {
+        val height = layer.drawHeight(model, bitmap.height)
+        val source = if (height < bitmap.height) Rect(0, 0, bitmap.width, height) else null
+    }
 
-    // 首层为原始底图，底部 12px 是阴影。切换尾门时两种底图的尺寸相同。
-    private class CarArtwork(val layers: Array<CarLayerBitmap>) {
-        val halfWidth = layers.first().bitmap.width * 0.5f
-        val bodyHeight = layers.first().bitmap.height - OriginalCarParts.BOTTOM_MARGIN
+    // 门和光束可以先于车身绘制。只有车身贴图决定锚点和缩放。
+    private class CarArtwork(model: String, val layers: Array<CarLayerBitmap>) {
+        private val body = layers.first { it.layer.isBase }.bitmap
+        val centerX = NavCarLayout.centerX(model, body.width)
+        val bodyHeight = NavCarLayout.bodyHeight(model, body.height)
         val beamReach = layers.maxOf { it.layer.beamReach }
     }
 
@@ -873,13 +877,14 @@ class F510sNavVectorAssets(private val style: F510sNavVisualStyle) {
     fun prepareEgoCar(state: StandardVehicleState?) {
         val model = state?.modelId
         carWord = if (state?.vehicleFresh == false) 0 else NavCarSignals.visibleWord(model, state?.carBodyWord ?: 0)
-        // F410S 暂无随项目分发的原厂车模。使用通用矢量示意，避免回退到静态 F510S。
-        useGenericCar = model == "F410S"
         carArtwork = when (model) {
             "F510C" -> f510cArtwork
             "F510S" -> f510sArtwork
+            "F410S" -> f410sArtwork
+            "EQ100" -> if (state.themeDark) eq100DarkArtwork else eq100Artwork
             else -> null
         }
+        useGenericCar = carArtwork == null && (model == "F410S" || model == "EQ100")
     }
 
     private val carBitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
@@ -958,17 +963,17 @@ class F510sNavVectorAssets(private val style: F510sNavVisualStyle) {
                     val layer = item.layer
                     if (!layer.visible(word)) continue
                     val bitmap = item.bitmap
-                    val left = layer.x - artwork.halfWidth
+                    val left = layer.x - artwork.centerX
                     carDstRect.set(
                         left * scale, layer.topFromNose(scale, beamScale) - height,
-                        (left + bitmap.width) * scale, (layer.y + bitmap.height) * scale - height,
+                        (left + bitmap.width) * scale, (layer.y + item.height) * scale - height,
                     )
-                    canvas.drawBitmap(bitmap, null, carDstRect, carBitmapPaint)
+                    canvas.drawBitmap(bitmap, item.source, carDstRect, carBitmapPaint)
                 }
                 return
             }
 
-            // 通用矢量与缺图兜底共用车身材质。仅 F410S 叠加实时信号。
+            // 云朵、云海资源缺失时仍用通用矢量显示当前门灯，避免错用其他车型。
             prepareCar()
             canvas.scale(width / 96f, height / 96f)
             canvas.translate(-48f, -96f)
@@ -1010,7 +1015,7 @@ class F510sNavVectorAssets(private val style: F510sNavVisualStyle) {
         }
     }
 
-    /** F410S 通用矢量示意，非原厂图层。按 96×96 车身坐标绘制，门灯只取当帧有效位。 */
+    /** 通用矢量示意。按 96×96 车身坐标绘制，门灯只取当帧有效位。 */
     private class GenericParts {
         val door = Path().apply {
             moveTo(17f, 0f)
@@ -1352,14 +1357,14 @@ class F510sNavVectorAssets(private val style: F510sNavVisualStyle) {
         }
     }
 
-    /** 巡航多方向灯共用同一画法。黄灯没有可靠读秒，只在格子中央画圆灯。 */
+    /** 巡航多方向灯共用同一画法。黄灯及明确的无秒绿灯只在格子中央画方向灯，不绘制 0 秒。 */
     fun drawCruiseSignal(
         canvas: Canvas, light: NavDisplayLight, cx: Float, cy: Float, layout: CruiseSignalLayout,
         roundLabel: String? = null,
     ) {
         if (light.dir !in 1..4 && !light.isUndirectedYellow) return
         val color = CruiseSignalColor.forPhase(light.phase) ?: return
-        if (light.phase == NavSignalPhase.YELLOW) {
+        if (light.phase == NavSignalPhase.YELLOW || light.isUntimedGreen) {
             drawSignalLamp(canvas, light.dir, cx, cy, layout, color)
             return
         }
@@ -1469,27 +1474,36 @@ class F510sNavVectorAssets(private val style: F510sNavVisualStyle) {
         // 各车型按需解码一次，缩略图和实时绘制共享只读位图。缺图时整组回退，避免只画半辆车。
         private val staticArtwork by lazy {
             decodeOemCarBitmap(OEM_CAR_RESOURCE)?.let {
-                // This fallback remains usable if the model's layout or any part is missing.
+                // The static fallback must not require any external layout to load.
                 val layer = NavCarLayer(ThemeWidget("fallback", "车身底图", WidgetType.IMAGE,
-                    0, 0, it.width, it.height))
-                CarArtwork(arrayOf(CarLayerBitmap(layer, it)))
+                    0, 0, it.width, it.height, params = """{"carBase":true}"""))
+                CarArtwork("F510S", arrayOf(CarLayerBitmap("F510S", layer, it)))
             }
         }
-        private val f510cArtwork by lazy { loadCarArtwork("F510C") }
-        private val f510sArtwork by lazy { loadCarArtwork("F510S") }
+        private val f510cArtwork by lazy { loadCarArtwork("F510C") { NavCarLayout.f510c } }
+        private val f510sArtwork by lazy { loadCarArtwork("F510S") { NavCarLayout.f510s } }
+        private val f410sArtwork by lazy { loadCarArtwork("F410S") { NavCarLayout.f410s } }
+        private val eq100Artwork by lazy { loadCarArtwork("EQ100") { NavCarLayout.eq100 } }
+        private val eq100DarkArtwork by lazy {
+            loadCarArtwork("EQ100", eq100Artwork) { NavCarLayout.eq100Dark }
+        }
 
-        private fun loadCarArtwork(model: String): CarArtwork? {
-            val layers = runCatching { OriginalCarParts.layout(model) }.getOrNull() ?: return null
+        private fun loadCarArtwork(
+            model: String, shared: CarArtwork? = null, layout: () -> Array<NavCarLayer>,
+        ): CarArtwork? {
+            val layers = runCatching(layout).getOrNull() ?: return null
             val items = Array(layers.size) { i ->
                 val layer = layers[i]
+                val cached = shared?.layers?.getOrNull(i)
+                if (cached != null && cached.layer === layer) return@Array cached
                 val path = layer.resource(model)
                 val bitmap = if (path == OEM_CAR_RESOURCE) staticArtwork?.layers?.first()?.bitmap
                     else decodeOemCarBitmap(path)
                 if (bitmap == null || layer.node.width != bitmap.width || layer.node.height != bitmap.height)
                     return null
-                CarLayerBitmap(layer, bitmap)
+                CarLayerBitmap(model, layer, bitmap)
             }
-            return CarArtwork(items)
+            return CarArtwork(model, items)
         }
 
         private fun decodeOemCarBitmap(resource: String): Bitmap? = try {

@@ -226,12 +226,18 @@ class ThemeCanvasRenderer {
                 )
             }
             ActiveRenderKind.LEGACY -> {
-                F510sSafetyOverlayRenderer.drawSafetyOverlay(
+                // 与主题内置顶栏共用绘制器和色板。底图已由主题或视频提供。
+                val prefs = l31VisualPrefs
+                components.officialWing.drawTopBar(
                     canvas = canvas,
                     state = state,
+                    prefs = if (showAllIconsPreview == prefs.inspectAll45Lamps) prefs
+                        else prefs.copy(inspectAll45Lamps = showAllIconsPreview),
                     iconProvider = iconProvider,
                     elapsedMs = elapsedMs,
-                    showAllIconsPreview = showAllIconsPreview,
+                    drawOpaqueBackground = false,
+                    fixedDateText = fixedDateText,
+                    lampsOnly = lampsOnly,
                 )
             }
         }
@@ -244,9 +250,10 @@ class ThemeCanvasRenderer {
         elapsedMs: Long,
         useThemeLayout: Boolean = true,
     ) {
-        val useL31 = useThemeLayout && lastRenderKind == ActiveRenderKind.L31
-        l31Renderer.drawLocalLampPreview(
-            canvas, state, iconProvider, elapsedMs, useL31, useL31 && lastNavVectorMode,
+        val wing = if (useThemeLayout && lastRenderKind == ActiveRenderKind.LEGACY)
+            components.officialWing else l31Renderer
+        wing.drawLocalLampPreview(
+            canvas, state, iconProvider, elapsedMs, useThemeLayout, useThemeLayout && lastNavVectorMode,
         )
     }
 
@@ -1230,8 +1237,9 @@ class ThemeCanvasRenderer {
             p.color = if (w.modeTint || w.binding == "powertrain_mode" || w.binding == "gear") {
                 accent(w, state, colorActive = colorActive)
             } else {
-                parseColorSafe(w.paintColor(state.themeDark, l31VisualPrefs, colorActive),
-                    if (state.themeDark) Color.WHITE else 0xFF080D11.toInt())
+                SpecialTemplates.topLabelColor(w, state, l31VisualPrefs)
+                    ?: parseColorSafe(w.paintColor(state.themeDark, l31VisualPrefs, colorActive),
+                        if (state.themeDark) Color.WHITE else 0xFF080D11.toInt())
             }
             p.typeface = resolveTypeface(theme, w.fontPath, w.bold)
             p.letterSpacing = if (w.visual == SpecialTemplates.SAFETY_CLOCK) .04f else 0f

@@ -16,6 +16,8 @@ import androidx.compose.ui.unit.sp
 import org.wulingcluster.protocol.ClusterLinkSnapshot
 import org.wulingcluster.sdk.StandardVehicleState
 import org.wulingcluster.theme.F510sSafetyOverlayRenderer as Lamps
+import org.wulingcluster.theme.InstrumentSignals
+import org.wulingcluster.theme.NavCarSignals
 
 /** 与顶栏共用颜色判定，深色卡片上的文字采用同色系的亮色。 */
 internal fun lampTint(key: String, vehicle: StandardVehicleState): Color =
@@ -140,7 +142,8 @@ internal fun DriverAssistPanel(vehicle: StandardVehicleState, link: ClusterLinkS
             Text("泊车雷达仅显示仪表提示，分区距离信号尚未确认。", color = BizColors.TextSecondary, fontSize = 13.sp)
             if (a != null) {
                 val sound = vehicle.soundWord?.let { "     0x50  %08X".format(it) }.orEmpty()
-                Text("0x60  %08X     0x64  %08X".format(a.word60, a.word64) + sound,
+                val labels = if (vehicle.modelId == "EQ100") "标准字 A  %08X     B  %08X" else "0x60  %08X     0x64  %08X"
+                Text(labels.format(a.word60, a.word64) + sound,
                     fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = BizColors.TextSecondary)
             }
         }
@@ -149,9 +152,10 @@ internal fun DriverAssistPanel(vehicle: StandardVehicleState, link: ClusterLinkS
     BizCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("车模门灯信号", color = BizColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            val body = if (fresh) NavCarSignals.visibleWord(vehicle.modelId, vehicle.carBodyWord) else 0
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                bodyBits.forEach { (bit, name) ->
-                    val on = a != null && vehicle.carBodyWord and (1 shl bit) != 0
+                InstrumentSignals.bodyBitsFor(vehicle.modelId).forEach { (bit, name) ->
+                    val on = body and (1 shl bit) != 0
                     IndicatorPill(name, when {
                         !on -> null
                         bit <= 5 || bit == 13 -> Color(0xFFFF908A)

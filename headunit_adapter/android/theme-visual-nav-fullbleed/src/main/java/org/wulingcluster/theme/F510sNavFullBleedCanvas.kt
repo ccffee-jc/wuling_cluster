@@ -121,19 +121,28 @@ class F510sNavFullBleedCanvas(
             drawCity(canvas, skin, motion.phase)
             drawRoad(canvas, skin, lanes, motion)
             drawEgo(canvas, skin)
+            // 仅内置全屏地图叠加官方灯栏时，导航卡和胶囊置于两排灯与车道箭头之间。
+            // 保留地图、车模、车道箭头与底部行程条的原始坐标。
+            val inset = params.bool("reserveSafetyBar", false)
+            if (inset) {
+                canvas.save()
+                canvas.translate(0f, 96f)
+                canvas.scale(.9f, .9f, W / 2f, 0f)
+            }
             if (mode == NavMode.NAVIGATING && visual != null) {
                 val hasLight = showTrafficLight && F510sAmapNavVectorLogic.resolveDisplayTrafficLight(
                     snap.trafficLight, visual, mode, nowMs, displayLight,
                 )
                 drawNavigationHud(canvas, skin, snap, visual)
                 drawFloatingPills(canvas, skin, snap, hasLight, nowMs)
-                if (showFooter) drawFooterBar(canvas, skin, snap)
             } else if (mode == NavMode.CRUISE) {
                 val count = if (showTrafficLight) cruiseLights.resolve(snap.trafficLight, nowMs) else 0
                 if (showCruiseHud) drawCruiseHud(canvas, skin, snap, count > 0)
                 if (count > 0) drawCruiseLights(canvas, count)
                 drawFloatingPills(canvas, skin, snap, hasLight = false, nowMs = nowMs)
             }
+            if (inset) canvas.restore()
+            if (mode == NavMode.NAVIGATING && visual != null && showFooter) drawFooterBar(canvas, skin, snap)
         } finally {
             canvas.restoreToCount(saved)
         }
@@ -632,7 +641,7 @@ class F510sNavFullBleedCanvas(
     }
 
     private fun lightText(light: NavDisplayLight): String = when (light.phase) {
-        NavSignalPhase.RED, NavSignalPhase.GREEN -> "${light.remainingSec}s"
+        NavSignalPhase.RED, NavSignalPhase.GREEN -> if (light.isUntimedGreen) "绿灯" else "${light.remainingSec}s"
         NavSignalPhase.YELLOW -> "黄灯"
         NavSignalPhase.NONE -> ""
     }

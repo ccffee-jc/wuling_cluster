@@ -133,6 +133,11 @@ object Xg10Protocol {
         indicator("adas_collision", 0, 0, true), // 实际按 adasCollisionState in 1..6 判亮
     )
 
+    private val commonLamps = F510S_LAMP_TABLE + HV_LAMP
+    // EQ100 只有标准字二的 0..6 和 8..11 位。原车无发动机、机油、水温、GPF、变速箱和 HDC 灯位。
+    private val eq100Lamps = commonLamps.filter { it.word != 2 || it.bit in 0..6 || it.bit in 8..11 }
+    fun lampsFor(model: String): List<LampBit> = if (model == "EQ100") eq100Lamps else commonLamps
+
     fun packFrame(msgType: Int, seq: Int, payload: ByteArray = ByteArray(0), flags: Int = 0): ByteArray {
         val out = ByteArray(HDR_SIZE + payload.size)
         writeHeader(ByteBuffer.wrap(out), msgType, seq, payload.size, flags)

@@ -67,6 +67,7 @@ class AmapNavBridgeClient(
     private val onSnapshotChanged: (ClusterNavSnapshot) -> Unit,
     private val onLog: (level: String, message: String) -> Unit = { _, _ -> },
     initialProtocolVersion: AmapProtocolVersion = AmapProtocolVersion.AUTO,
+    private val onDeadlineRenewed: (ClusterNavSnapshot) -> Unit = {},
 ) : ClusterNavDataSource {
 
     private val appContext = context.applicationContext
@@ -152,8 +153,16 @@ class AmapNavBridgeClient(
             ) { snapshot, changed ->
                 synchronized(connLock) {
                     if (started && reducerHandler === red) {
+                        val previous = cachedSnapshot
                         cachedSnapshot = snapshot
-                        if (changed) onSnapshotChanged(snapshot)
+                        if (changed) {
+                            onSnapshotChanged(snapshot)
+                        } else if (previous.trafficLight?.anchorElapsedMs != snapshot.trafficLight?.anchorElapsedMs ||
+                            previous.lanes?.expiresAtElapsedMs != snapshot.lanes?.expiresAtElapsedMs
+                        ) {
+                            // 同色心跳只续期。车况页也需要新时间戳，不额外唤醒仪表合成线程。
+                            onDeadlineRenewed(snapshot)
+                        }
                     }
                 }
             }

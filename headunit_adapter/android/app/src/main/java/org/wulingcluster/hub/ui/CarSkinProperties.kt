@@ -37,7 +37,7 @@ internal fun CarSkinProperties(s: StudioState, node: ThemeWidget) {
         }
     }
     if (!skin.custom) {
-        Text("自动匹配星光或星光 S。切回自定义可继续使用已选图片。", color = BizColors.TextSecondary, fontSize = 14.sp)
+        Text("按车型档案匹配星光、星光 S、宝骏云海或云朵。切回自定义可继续使用已选图片。", color = BizColors.TextSecondary, fontSize = 14.sp)
         return
     }
     if (skin.needsBody) {

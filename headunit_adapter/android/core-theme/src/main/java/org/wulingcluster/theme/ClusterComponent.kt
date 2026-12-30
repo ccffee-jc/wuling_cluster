@@ -58,6 +58,8 @@ enum class ClusterComponent(
     NAV_ODO(ComponentGroup.INFO, "官方总里程与小计", 520, 32),
     NAV_TOP_BAR(ComponentGroup.SAFETY, "官方三态安全顶栏", 1280, 104);
 
+    /** 两个已发布的主题键共用官方顶栏的绘制与刷新规则。 */
+    val isSafetyTopBar get() = this == SAFETY_BAR || this == NAV_TOP_BAR
     val isMeter get() = this == NEEDLE || this == TRAIL || this == SEGMENTS
     val usesRoad get() = this == NAVIGATION || this == NAV_LANES || this == MAP_FULLBLEED || this == ASSIST_ROAD
     internal val isOfficialRoad get() = when (this) {
@@ -66,7 +68,7 @@ enum class ClusterComponent(
         else -> false
     }
     internal val isOfficialWing get() = when (this) {
-        NAV_BACKDROP, NAV_LEFT_WING, NAV_RIGHT_WING, NAV_BAY, NAV_ODO, NAV_TOP_BAR -> true
+        NAV_BACKDROP, NAV_LEFT_WING, NAV_RIGHT_WING, NAV_BAY, NAV_ODO, NAV_TOP_BAR, SAFETY_BAR -> true
         else -> false
     }
 
@@ -97,7 +99,7 @@ enum class ClusterComponent(
             else -> (canvasWidth - w) / 2
         }
         val y = when {
-            this == SAFETY_BAR || this == NAV_TOP_BAR -> 0
+            isSafetyTopBar -> 0
             native && (this == NAV_LEFT_WING || this == NAV_RIGHT_WING || this == NAVIGATION) -> 104
             native && this == NAV_ODO -> 418
             native && this == NAV_BAY -> 230
@@ -121,8 +123,8 @@ enum class ClusterComponent(
 
 internal val ThemeWidget.isSafetyLamp: Boolean
     get() = type == WidgetType.LAMP || component == ClusterComponent.INDICATOR ||
-        component == ClusterComponent.SAFETY_BAR || component == ClusterComponent.CRUISE ||
-        component == ClusterComponent.ALERTS || component == NAV_TOP_BAR || component == TAKEOVER ||
+        component?.isSafetyTopBar == true || component == ClusterComponent.CRUISE ||
+        component == ClusterComponent.ALERTS || component == TAKEOVER ||
         component == REAR_WARNING || component == LANE_DEPARTURE || component == LANE_CHANGE ||
         component == ROAD_MESSAGES
 
@@ -161,18 +163,19 @@ internal fun ClusterComponent.changed(a: StandardVehicleState, b: StandardVehicl
         REAR_WARNING -> NavAssistDisplay.resolve(a).rearCollision != NavAssistDisplay.resolve(b).rearCollision
         NAV_LEFT_WING -> a.speedKmh != b.speedKmh || POWER_RAIL.changed(a, b) ||
             CRUISE.changed(a, b) || TAKEOVER.changed(a, b)
-        NAV_TOP_BAR -> SAFETY_BAR.changed(a, b) || a.driveModeDisplay != b.driveModeDisplay
+        NAV_TOP_BAR, SAFETY_BAR -> INDICATOR.changed(a, b) || a.driveModeDisplay != b.driveModeDisplay
         NAV_BAY -> TRIP.changed(a, b) || TIRE_STATUS.changed(a, b) || ALERTS.changed(a, b)
         NAV_ODO -> TRIP.changed(a, b)
         NAV_RIGHT_WING -> ENERGY.changed(a, b)
         CAR, MAP_FULLBLEED ->
+            (a.modelId == "EQ100" && a.themeDark != b.themeDark) ||
             NavCarSignals.visibleWord(a.modelId, a.carBodyWord) != NavCarSignals.visibleWord(b.modelId, b.carBodyWord) ||
                 (usesRoad && (a.speedKmh != b.speedKmh || a.gear != b.gear || a.gearValid != b.gearValid))
         CRUISE -> a.driverAssist != b.driverAssist
         ALERTS -> a.faultPopupId != b.faultPopupId || a.adasPopupId != b.adasPopupId ||
             L31AuroraWingLogic.panelAlerts(a) != L31AuroraWingLogic.panelAlerts(b)
         DRIVER_ASSIST -> a.driverAssist != b.driverAssist || a.adasPopupId != b.adasPopupId
-        INDICATOR, SAFETY_BAR -> a.lampStripChanged(b) || a.autoHighBeamMode != b.autoHighBeamMode ||
+        INDICATOR -> a.lampStripChanged(b) || a.autoHighBeamMode != b.autoHighBeamMode ||
             a.gear != b.gear || a.gearValid != b.gearValid || a.clockText != b.clockText ||
             a.brakeYellowActive != b.brakeYellowActive || a.unknownLampState != b.unknownLampState
         TIRE_STATUS -> a.tireDataChanged(b) || a.hasLamp("tire_pressure") != b.hasLamp("tire_pressure")

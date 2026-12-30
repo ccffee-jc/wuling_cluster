@@ -79,7 +79,7 @@ data class WallpaperRule(
             // D/R 在信号灯前短停时保留行驶壁纸，避免起停频繁重启解码。
             "driving" -> s.speedKmh > 0 || (s.gearValid && (s.gear == "D" || s.gear == "R"))
             "charging" -> s.gearValid && s.gear == "P" && s.speedKmh == 0 &&
-                (s.faultPopupId == 62 || s.driverAssist?.chargingPage == 3 ||
+                (s.faultPopupId == NavRoadMessages.chargingId(s.modelId) || s.driverAssist?.chargingPage == 3 ||
                     (s.driverAssist?.chargingPage != 4 && s.hasLamp("charging_status")))
             "eco" -> s.driveModeDisplay == DriveModeDisplay.ECO
             "eco_plus" -> s.driveModeDisplay == DriveModeDisplay.ECO_PLUS

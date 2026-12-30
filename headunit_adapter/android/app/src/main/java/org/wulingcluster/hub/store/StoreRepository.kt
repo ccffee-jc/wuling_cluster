@@ -23,6 +23,7 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import org.wulingcluster.hub.ClusterHubRuntime as Hub
+import org.wulingcluster.hub.themeVehicleModels
 import org.wulingcluster.theme.ThemeManifest
 import org.wulingcluster.theme.ThemePackage
 
@@ -40,7 +41,8 @@ class StoreRepository private constructor(context: Context) {
     private val prefs = context.getSharedPreferences("theme_store", Context.MODE_PRIVATE)
     private val identity = StoreIdentity(context.noBackupFilesDir)
     private val downloadDir = File(context.cacheDir, "store-downloads")
-    private val current = MutableStateFlow(prefs.getString("source", "").orEmpty())
+    // 用户清除时保存的是空字符串，只有从未设置过才使用默认源。
+    private val current = MutableStateFlow(prefs.getString("source", "https://theme.ccffee.fun").orEmpty())
     val source: StateFlow<String> = current.asStateFlow()
 
     private val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
@@ -49,7 +51,7 @@ class StoreRepository private constructor(context: Context) {
     val model: String get() {
         val link = Hub.link.value
         val id = if (link.vehicleFresh) link.deviceInfo.modelId else Hub.targetSelection.value
-        return id.takeIf { it == "F510S" || it == "F510C" || it == "F410S" }.orEmpty()
+        return id.takeIf { it in themeVehicleModels }.orEmpty()
     }
 
     private val sources = ConcurrentHashMap<String, StoreInfo>()

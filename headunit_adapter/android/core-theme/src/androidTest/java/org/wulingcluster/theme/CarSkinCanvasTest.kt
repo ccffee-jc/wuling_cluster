@@ -24,16 +24,18 @@ class CarSkinCanvasTest {
     }
 
     @Test
-    fun bothTemplatesDecodeToAlignedEditablePngs() {
+    fun vehicleTemplatesDecodeToAlignedPngsWithModelSpecificLights() {
         val repo = ThemeRepository(InstrumentationRegistry.getInstrumentation().targetContext)
         val id = repo.cloneTheme(BuiltInPresets.f510sOemClean(), "内置车模副本").manifest.id
         try {
-            for (model in listOf("F510S", "F510C")) {
+            val commonLights = InstrumentSignals.body.filterNot { it.door }.map { it.key }.toSet()
+            for (model in listOf("F510S", "F510C", "F410S", "EQ100")) {
                 val skin = repo.addCarSkin(id, carSkinTemplate(model))
                 assertTrue("body" in skin.images)
                 assertTrue("front_left_open" in skin.images)
                 assertTrue("brake+tail" in skin.images)
-                assertTrue(skin.images.keys.containsAll(CarSkin.lightNames.keys))
+                val expected = if (model == "EQ100") commonLights + "ambient" else commonLights
+                assertEquals(model, expected, skin.images.keys.intersect(CarSkin.lightNames.keys))
             }
         } finally {
             repo.deleteTheme(id)

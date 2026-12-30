@@ -1,6 +1,7 @@
 package org.wulingcluster.hub
 
 import android.content.Context
+import android.os.Build
 import android.os.Environment
 import android.os.storage.StorageManager
 import android.provider.Settings
@@ -10,6 +11,11 @@ import org.wulingcluster.theme.TargetProfile
 
 // Debug-only package can run beside a normal installation on a simulator bench.
 internal fun Context.clusterPort(port: Int) = if (packageName.endsWith(".studiotest")) port + 10000 else port
+
+/** 主题预览、车模素材与商店共用的车型。协议候选档案不作为发布目标。 */
+internal val themeVehicleModels = mapOf(
+    "F510S" to "星光 S", "F510C" to "星光", "F410S" to "宝骏云海", "EQ100" to "宝骏云朵",
+)
 
 interface PlatformAdapter {
     val profile: TargetProfile
@@ -77,6 +83,7 @@ class AndroidHeadUnit(private val context: Context) : PlatformAdapter {
             listener = listener,
             elapsedMs = android.os.SystemClock::elapsedRealtime,
             targetSelection = { targetSelection },
+            headUnitModelHint = TargetRegistry.headUnitHint(Build.MODEL, Build.DEVICE, Build.PRODUCT),
             pageCycleStore = object : PageCycleStore {
                 override fun read(key: String) = prefs.getString(key, null)
                 override fun write(key: String, value: String) {

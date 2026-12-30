@@ -65,12 +65,21 @@ p.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf8")
 
 - `Visibility.condition` 为空表示不按状态筛选。可用 `night`、`day`、`gear:D`、`drive:E`（经济）、`drive:e`（经济+）、`state:charging`、`on:turn_left`、`body:front_left` 等。数值阈值写成 `lt:battery.soc:20` 或 `gt:vehicle.speed:80`，只支持数值源。多个条件通过嵌套父组求交集。车身数据无效时开关两种条件都可能不成立。
 - `Visibility.page` 缺省或 -1 表示不按页筛选。支持 0、1、2、4、5，跳过 3。选择主题分页时让不同页的卡片复用同一区域，安全信息始终在页外。有效单页条件也可能占用翻页键。使用智能副舱独立翻页时检查所有生效的父组和 `PAGE_CARD`。副舱实际顺序、隐藏项、媒体可用性和告警会影响显示。
-- 自动识别档案 `MULTI_XG10` 共用主布局。若要随实际车型区分局部显示，优先用 `model:F510C`、`model:F510S` 和 `model:F410S` 条件，或让内置车模匹配。`manifest.variants` 按显示档案 ID 选择完整的 `variants/*.json`，每份含 `width`、`height` 和 `nodes`。不要依赖车型数据实时切换整个变体。
-- 车门有 `front_left`、`front_right`、`rear_left`、`rear_right`、`tail`，分别支持 `open` 和 `close`。灯光有 `low_beam`、`high_beam`、`turn_left`、`turn_right`、`position`、`rear_fog`、`brake`、`reverse`。车模示宽灯键 `position` 与灯带键 `side_marker` 不同。
+- 自动识别档案 `MULTI_XG10` 共用主布局。若要随实际车型区分局部显示，优先用 `model:F510C`、`model:F510S`、`model:F410S` 和 `model:EQ100` 条件，或让内置车模匹配。`manifest.variants` 按显示档案 ID 选择完整的 `variants/*.json`，每份含 `width`、`height` 和 `nodes`。不要依赖车型数据实时切换整个变体。
+- 车门有 `front_left`、`front_right`、`rear_left`、`rear_right`、`tail`，分别支持 `open` 和 `close`。灯光有 `low_beam`、`high_beam`、`turn_left`、`turn_right`、`position`、`rear_fog`、`brake`、`reverse`。车模示宽灯键 `position` 与灯带键 `side_marker` 不同。云朵额外支持 `ambient` 贯穿灯，打开尾门时隐藏。
 - 自定义 `CAR` 用 `params` 对象，例 `{"source":"custom","body":"assets/car.png","doors":{"front_left":{"open":"assets/fl.png"}},"lights":{"brake":"assets/stop.png"}}`。选配 `combinations` 的键如 `brake+tail`。同一车模全部位图要共用画布尺寸及基准点，透明区域留空。使用内置车模时可省略 `params`。
 
 ## 文件和容量
 
-`manifest.json` 中保留 `schemaVersion=2` 和独立 ID。普通主题使用 `minRuntime=2`，有 [壁纸规则](wallpaper.md) 的主题需要 `minRuntime=3`。图片放 `assets/` 下，支持 PNG、WebP、JPG、JPEG。`IMAGE` 至少提供 `assetDark` 或 `assetLight`，`imageFit` 用 `fit`、`crop` 或 `stretch`。动态封面用 `media.cover` 并留静态回退图，背景氛围用 `media.cover_ambient`，会增加动态绘制。字体用 `fonts/*.ttf` 或 `fonts/*.otf`，确认字形、来源和使用授权。只需要系统字体时省略 `fontPath`。
+`manifest.json` 中保留 `schemaVersion=2` 和独立 ID。普通主题使用 `minRuntime=2`，有[壁纸规则](wallpaper.md)的主题至少需要 `minRuntime=3`、`minAppVersionCode=10002`、`minAppVersionName=1.0.2`。
+
+以下内容需要 `minRuntime=4`、`minAppVersionCode=10004`、`minAppVersionName=1.0.4` 或更高版本。
+
+- 指定 `modelId=EQ100`、声明 `EQ100` 变体、使用 `model:EQ100` 或 `state:eq100_ambient` 条件，或在独立车模中加入 `ambient` 灯图层或组合。通用主题仅在 `supportedModels` 列出云朵不会因此提高下限。
+- 使用 `vehicle.fuel_gauge_percent`、[能量流或油耗新字段](signals.md#能量流和巡航)，包括 `requiredSignals`、绑定和可见条件。发动机状态条件 `state:flow_engine_on` 和 `state:flow_engine_off` 也有相同要求。
+
+工具按主布局及所有变体检查。打包会在 ZIP 内提升清单下限，保留更高的版本号。检查已有 ZIP 时声明过低会报错，需先解包再重新打包。
+
+图片放 `assets/` 下，支持 PNG、WebP、JPG、JPEG。`IMAGE` 至少提供 `assetDark` 或 `assetLight`，`imageFit` 用 `fit`、`crop` 或 `stretch`。动态封面用 `media.cover` 并留静态回退图，背景氛围用 `media.cover_ambient`，会增加动态绘制。字体用 `fonts/*.ttf` 或 `fonts/*.otf`，确认字形、来源和使用授权。只需要系统字体时省略 `fontPath`。
 
 `pack` 读取主布局和变体引用，重建 `resources.json`，不收集旧预览、未引用素材或编辑器状态。需要封面时显式传 `--preview`。每份 JSON 最多 4 MiB，单个二进制文件最多 16 MiB，图片最多 8,388,608 像素。整个 ZIP 解压后最多 96 MiB 和 1024 项，工具还为 App 再导出预留空间。使用相对路径和正斜杠。优先小素材，避免不必要的全屏透明图层。

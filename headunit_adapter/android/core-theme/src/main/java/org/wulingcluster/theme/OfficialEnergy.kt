@@ -74,4 +74,5 @@ internal fun originalWingStyle(w: ThemeWidget, base: ThemeWidget?): ThemeWidget?
 
 internal val ThemeWidget.isWingLeaf: Boolean
     get() = visual.startsWith(OfficialDial.PREFIX) || visual.startsWith(OfficialEnergy.PREFIX) ||
-        visual.startsWith(OfficialOdometer.PREFIX)
+        visual.startsWith(OfficialOdometer.PREFIX) || visual == SpecialTemplates.TOP_CLOCK ||
+        visual == SpecialTemplates.TOP_MODE

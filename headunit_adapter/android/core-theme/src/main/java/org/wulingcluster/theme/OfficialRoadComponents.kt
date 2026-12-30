@@ -15,7 +15,6 @@ internal class OfficialRoadComponents {
     private val symbols by lazy { NavAssistRoadCanvas() }
     private val takeover by lazy { NavTakeoverCanvas() }
     private val messages by lazy { NavRoadMessageCanvas() }
-    private val messageLanes = NavLaneLayout()
 
     fun clear() {
         navigation?.clearCache()
@@ -40,9 +39,7 @@ internal class OfficialRoadComponents {
                 val carOnly = kind == ClusterComponent.ASSIST_ROAD
                 if (!panorama && widget.visual == RoadTemplates.MESSAGES) {
                     // 独立提示沿用同一时刻车道有效性，即使道路本体未重绘也能独立刷新。
-                    if (!carOnly && nav.mode == NavMode.NAVIGATING) messageLanes.update(nav.lanes, elapsedMs)
-                    else messageLanes.reset()
-                    drawMessages(canvas, widget, state, messageLanes.hasProtocolData, palette)
+                    drawMessages(canvas, widget, state, !carOnly && nav.activeLanes(elapsedMs) != null, palette)
                     return
                 }
                 // 独立车况道路使用单独的时钟，避免与同一主题中的导航路线互相重置虚线相位。

@@ -18,7 +18,7 @@ internal object OriginalCarParts {
     fun layout(model: String) = when (model) {
         "F510S" -> NavCarLayout.f510s
         "F510C" -> NavCarLayout.f510c
-        "F410S" -> throw IllegalArgumentException("云海使用原生矢量车模，可保留原生节点或先设置自定义车身图片")
+        "F410S", "EQ100" -> throw IllegalArgumentException("云海和云朵可保留内置车模，或先在自定义车模中套用内置素材再转换")
         else -> throw IllegalArgumentException("请先选择星光或星光 S 车模")
     }
 

@@ -2,6 +2,7 @@
 
 按车型细分存放各车型仪表配套配置、资源与发布产物：
 
+- [`eq100_yunduo/`](eq100_yunduo/)：宝骏云朵（EQ100 LV2，已实车验证）
 - `f410s_yunhai/`：宝骏云海（F410S）
 - `f510c_starlight/`：五菱星光（F510C）
 - `f510s_starlight_s/`：五菱星光 S（F510S）

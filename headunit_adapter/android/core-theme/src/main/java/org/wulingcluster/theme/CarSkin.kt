@@ -61,6 +61,7 @@ class CarSkin private constructor(val custom: Boolean, val images: Map<String, S
             // Only the neutral body can be shown when signals are unavailable.
             if (word == null) return if (mask == 0) normal else null
             if (mask != 0 && (word and mask != 0) != active) return null
+            if (mask == NavCarSignals.AMBIENT && word and NavCarSignals.TAIL != 0) return null
             for (i in alternatives.indices) {
                 val rule = alternatives[i]
                 if (word and rule.doors == rule.doors) return rule.path
@@ -92,6 +93,7 @@ class CarSkin private constructor(val custom: Boolean, val images: Map<String, S
                 addLayer(part.key + "_open", part.mask)
             } else addLayer(part.key, part.mask)
         }
+        addLayer(InstrumentSignals.ambient.key, InstrumentSignals.ambient.mask)
     }
 
     internal val layerCount get() = layers.size
@@ -120,23 +122,24 @@ class CarSkin private constructor(val custom: Boolean, val images: Map<String, S
         private val doors = InstrumentSignals.body.filter { it.door }
         private val doorMasks = doors.associate { it.key to it.mask }
         val doorNames = doors.associate { it.key to it.title }
-        val lightNames = InstrumentSignals.body.filterNot { it.door }.associate { it.key to it.title }
+        private val commonLights = InstrumentSignals.body.filterNot { it.door }.associate { it.key to it.title }
+        val lightNames = commonLights + (InstrumentSignals.ambient.key to InstrumentSignals.ambient.title)
         val baseNames = buildMap {
             put(BODY, "车身底图")
             for ((key, name) in doorNames) {
                 put(key + "_close", name + "关闭")
                 put(key + "_open", name + "打开")
             }
-            putAll(lightNames)
+            putAll(commonLights)
         }
 
-        fun label(key: String): String = baseNames[key] ?: key.split('+').mapIndexed { i, part ->
-            if (i == 0) baseNames.getValue(part) else doorNames.getValue(part) + "打开"
+        fun label(key: String): String = baseNames[key] ?: lightNames[key] ?: key.split('+').mapIndexed { i, part ->
+            if (i == 0) lightNames[part] ?: baseNames.getValue(part) else doorNames.getValue(part) + "打开"
         }.joinToString(" + ")
 
         /** A combination may specify any nonempty subset of the five open doors. */
         internal fun canonicalKey(key: String): String {
-            if (key in baseNames) return key
+            if (key in baseNames || key in lightNames) return key
             val parts = key.split('+')
             val open = parts.drop(1)
             require((parts.first() == BODY || parts.first() in lightNames) &&

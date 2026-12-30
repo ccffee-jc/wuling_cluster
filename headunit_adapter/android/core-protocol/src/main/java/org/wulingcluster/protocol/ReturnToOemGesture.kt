@@ -1,8 +1,8 @@
 package org.wulingcluster.protocol
 
 /**
- * 只补三页 F510C 的双向切换。普通分页仍由 InstrumentPageTracker 负责。
- * 0→1→2→0→1→2（或反向）已包含三页回绕，不能等普通分页学习满两圈再开始计数。
+ * 补齐原生五个不同页手势无法覆盖的 F510C 三页和 EQ100 两页、三页。
+ * 从第一个有效页开始计数，不等待普通分页学习满两圈。
  * 与 VehicleFreshness 一样，由适配器锁保护。
  */
 internal class ReturnToOemGesture {
@@ -36,17 +36,21 @@ internal class ReturnToOemGesture {
     ): Boolean {
         val state = sample.state
         val page = state.curPage
+        val eq100 = state.modelId == "EQ100"
         // 原车界面或启动阶段看到的扩展页也有效，不能在短暂超时、换档案或切主题后遗忘。
-        if (savedExtendedCycle || page in 3..15) extended = true
+        if (!eq100 && (savedExtendedCycle || page in 3..15)) extended = true
         val eligible = if (fromOem) {
             fullSession == null && !state.allowDisp && state.dispMode == 0
         } else {
             fullSession != null && fullSession != firedSession && state.animDone && state.allowDisp && state.dispMode == 2
         }
-        if (extended || !eligible || page !in 0..2 ||
-            state.modelId != "F510C" || info.modelId != state.modelId ||
-            (state.powertrainCode != 0 && state.powertrainCode != 1)
-        ) {
+        // 云朵的页制来自本帧 0x36，不能套用其他车型的扩展页缓存。
+        val supported = if (eq100) {
+            state.powertrainCode == 0 && state.pageStatusWord != null && (!state.eq100TwoPages || page != 1)
+        } else {
+            state.modelId == "F510C" && !extended && (state.powertrainCode == 0 || state.powertrainCode == 1)
+        }
+        if (!supported || !eligible || page !in 0..2 || info.modelId != state.modelId) {
             resetSequence()
             return false
         }
@@ -55,7 +59,7 @@ internal class ReturnToOemGesture {
         previous = sample
         if (old == null || old.generation != sample.generation || fullSession != session ||
             device != info || old.state.swVersion != state.swVersion ||
-            old.state.powertrainCode != state.powertrainCode
+            old.state.powertrainCode != state.powertrainCode || old.state.eq100TwoPages != state.eq100TwoPages
         ) {
             device = info
             session = fullSession
@@ -63,7 +67,8 @@ internal class ReturnToOemGesture {
             return false
         }
         if (old.state.curPage == page) return false
-        val step = TargetRegistry.pageDirection(old.state.curPage, page, threePages = true)
+        val step = if (eq100) Eq100Decoder.direction(old.state.curPage, page, state.eq100TwoPages)
+            else TargetRegistry.pageDirection(old.state.curPage, page, threePages = true)
         if (step == null || !confirmedModel(info, state.swVersion) ||
             firedAtMs?.let { sample.receivedAtMs - it < COOLDOWN_MS } == true
         ) {
@@ -87,13 +92,13 @@ internal class ReturnToOemGesture {
         return true
     }
 
-    /** 单靠用户选择 F510C 不足以启用手势，声明和软件号冲突时也禁用。 */
+    /** 单靠用户选择档案不足以启用手势，声明和软件号冲突时也禁用。 */
     private fun confirmedModel(info: AdapterDeviceInfo, software: String): Boolean {
         val model = TargetRegistry.detectBySw(software)
-        if (model != null && model != InstrumentTarget.F510C) return false
-        if (info.detectedBy != DEVICE_INFO_SOURCE) return model == InstrumentTarget.F510C
+        if (model != null && model.id != info.modelId) return false
+        if (info.detectedBy != DEVICE_INFO_SOURCE) return model?.id == info.modelId
         val declared = TargetRegistry.detectBySw(info.swVersion)
-        return declared == null || declared == InstrumentTarget.F510C
+        return declared == null || declared.id == info.modelId
     }
 
     private companion object {

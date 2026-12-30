@@ -49,11 +49,13 @@ import kotlinx.coroutines.*
 import org.wulingcluster.hub.ClusterHubRuntime as Hub
 import org.wulingcluster.hub.R
 import org.wulingcluster.hub.store.StoreRepository
+import org.wulingcluster.hub.update.AppUpdates
 import org.wulingcluster.hub.AssetClusterIconProvider
 import org.wulingcluster.hub.NavPreview
 import org.wulingcluster.hub.music.online.OnlineMusicPhase
 import org.wulingcluster.protocol.ClusterLinkSnapshot
 import org.wulingcluster.protocol.ClusterOutputMode
+import org.wulingcluster.protocol.TargetRegistry
 import org.wulingcluster.protocol.Xg10Protocol
 import java.util.Locale
 import org.wulingcluster.sdk.L31ColorTone
@@ -283,6 +285,15 @@ fun HubRootShell() {
         }
         if (waiting) CircularProgressIndicator(Modifier.align(Alignment.Center))
     }
+    if (!waiting && chooseLayout == null && route in listOf("home", "settings")) {
+        UpdateReminder()
+    }
+}
+
+@Composable
+private fun UpdateReminder() {
+    val state by AppUpdates.state.collectWhileStarted()
+    if (state.dialog && state.parked) AppUpdateDialog(state)
 }
 
 @Composable
@@ -465,6 +476,7 @@ private fun OverviewScreen(
 ) {
     val active by Hub.activeTheme.collectWhileStarted()
     val link by Hub.link.collectWhileStarted(::sameOverviewLink)
+    val selection by Hub.targetSelection.collectWhileStarted()
     val mode by Hub.outputMode.collectWhileStarted()
     val waitingExternalVideo = if (mode == ClusterOutputMode.FULL_THEME) false else {
         val layers by Hub.videoLayers.collectWhileStarted { a, b ->
@@ -520,7 +532,9 @@ private fun OverviewScreen(
         }
     Column(Modifier.fillMaxSize()) {
         MainNavigation("home", navigate) {
-            Text(link.deviceInfo.displayName, color = BizColors.TextSecondary, maxLines = 1)
+            val model = if (link.vehicleFresh) link.deviceInfo.displayName
+                else TargetRegistry.byId(selection)?.let { "已选 ${it.displayName}" } ?: "等待识别仪表"
+            Text(model, color = BizColors.TextSecondary, maxLines = 1)
             CompactChip("官方导航 · 矢量仪表", selected = isNavVector) {
                 scope.launch {
                     val err = withContext(Dispatchers.IO) {
@@ -1004,7 +1018,8 @@ private fun formatTrafficLightSummary(
         for (i in 0 until light.items.size) {
             val item = light.items[i]
             val sec = light.itemRemainingSec(item, nowElapsedMs)
-            if (item.status != 3 && sec <= 0) continue
+            val untimed = item.dir in 1..4 && light.isUntimedGreenActive(nowElapsedMs, item)
+            if (item.status != 3 && !untimed && sec <= 0) continue
             val dirPrefix = when (item.dir) {
                 1 -> "左"
                 2 -> "直"
@@ -1012,12 +1027,17 @@ private fun formatTrafficLightSummary(
                 4 -> "掉"
                 else -> ""
             }
-            val body = if (item.status == 3) "黄" else "${sec}s"
+            val body = when {
+                item.status == 3 -> "黄"
+                untimed -> "绿灯（无读秒）"
+                else -> "${sec}s"
+            }
             parts.add("$dirPrefix$body")
         }
         return if (parts.isEmpty()) "-" else parts.joinToString("/")
     }
     if (light.status == 3) return "黄"
+    if (light.dir in 1..4 && light.isUntimedGreenActive(nowElapsedMs)) return "绿灯（无读秒）"
     val sec = light.effectiveLightRemainingSec(nowElapsedMs)
     return if (sec > 0) "${sec}s" else "-"
 }
@@ -1433,7 +1453,7 @@ private fun SettingsHub(showSource: Boolean, openStore: () -> Unit, top: Int, on
                     }
                     Toggle("车速和告警显示在普通视频上方", aboveNormal, Hub::setWidgetsAboveVideo)
                     Text("顶层视频可覆盖车速、告警和 45 灯顶栏。", color = BizColors.TextSecondary)
-                    Toggle("传统/V2 主题叠加 45 灯安全顶栏（新内置主题自带顶栏）", safetyOverlay) {
+                    Toggle("传统/V2 主题叠加官方状态灯栏（45 灯，已有顶栏时不重复显示）", safetyOverlay) {
                         Hub.setSafetyOverlay(it)
                     }
                     Text("额外顶部留白 · $top dp", color = BizColors.TextPrimary)

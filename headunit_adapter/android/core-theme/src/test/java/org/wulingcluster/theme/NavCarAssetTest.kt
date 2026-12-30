@@ -44,6 +44,47 @@ class NavCarAssetTest {
         assertEquals("高位刹车灯", old.label)
     }
 
+    @Test fun cloudModelsKeepUnderlaysBeamVariantsAndTheBodyAnchor() {
+        val ocean = NavCarLayout.f410s
+        assertEquals(32, ocean.size)
+        assertEquals(listOf("NomCarLowBeam", "NomCarHighBeam", "NomCar"), ocean.take(3).map { it.name })
+        assertEquals(74f, NavCarLayout.bodyHeight("F410S", ocean.first { it.isBase }.node.height), 0f)
+        assertEquals(103, ocean.maxOf { it.beamReach })
+        for ((word, suffix) in listOf(0x100 to "FCRC", 0x120 to "FCRO", 0x101 to "FORC", 0x121 to "FORO")) {
+            val signal = ocean.single { it.visible(word) && it.name.startsWith("NomCarTurnLeft") }
+            assertEquals("NomCarTurnLeft_$suffix", signal.name)
+        }
+
+        val day = NavCarLayout.eq100
+        val night = NavCarLayout.eq100Dark
+        assertEquals(18, day.size)
+        assertEquals(4, day.indexOfFirst { it.isBase })
+        assertEquals(40f, NavCarLayout.centerX("EQ100", day[4].node.width), 0f)
+        assertEquals(75f, NavCarLayout.bodyHeight("EQ100", day[4].node.height), 0f)
+        assertEquals(86, day[4].drawHeight("EQ100", day[4].node.height))
+        assertTrue(day.dropLast(2).indices.all { day[it] === night[it] })
+        assertEquals(listOf("NomCarHighBeam2", "NomCarLowBeam2"), day.takeLast(2).map { it.name })
+        assertEquals(listOf("NomCarHighBeam1", "NomCarLowBeam1"), night.takeLast(2).map { it.name })
+        for (layers in listOf(day, night)) {
+            val ambient = layers.single { it.name == "NomCarAmbient" }
+            assertTrue(ambient.visible(NavCarSignals.AMBIENT))
+            assertFalse(ambient.visible(NavCarSignals.AMBIENT or NavCarSignals.TAIL))
+            assertFalse(ambient.visible(NavCarSignals.visibleWord("F410S", NavCarSignals.AMBIENT)))
+            assertEquals("NomCarDoorTail", layers.single { it.isBase && it.visible(NavCarSignals.TAIL) }.name)
+        }
+
+        for ((model, layers) in listOf("F410S" to ocean, "EQ100" to day, "EQ100" to night)) {
+            for (layer in layers) {
+                val bytes = requireNotNull(javaClass.getResourceAsStream(layer.resource(model)))
+                java.io.DataInputStream(bytes).use {
+                    it.readFully(ByteArray(16))
+                    assertEquals(layer.node.width, it.readInt())
+                    assertEquals(layer.node.height, it.readInt())
+                }
+            }
+        }
+    }
+
     @Test fun brokenAssetCannotSilentlyCreateAPartialCar() {
         val nodes = NavCarLayout.f510s.map { it.node }
         val base = nodes.first()

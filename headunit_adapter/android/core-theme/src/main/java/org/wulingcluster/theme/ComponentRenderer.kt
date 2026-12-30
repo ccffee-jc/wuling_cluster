@@ -12,6 +12,8 @@ import org.wulingcluster.sdk.StandardVehicleState
 internal class ComponentRenderer {
     private var safety: InstrumentSafety? = null
     private var extras: InstrumentExtras? = null
+    private val extraRenderer get() = extras ?: InstrumentExtras().also { extras = it }
+    val officialWing: L31AuroraWingRenderer get() = extraRenderer.officialWing
     private var previewTime = 0L
     private var previewNav = ClusterNavSnapshot.EMPTY
     private var previewMedia: L31MusicRenderState? = null
@@ -45,14 +47,14 @@ internal class ComponentRenderer {
             if (!canvas.clipRect(0, 0, w.width, w.height)) return
             val time = live?.frameTime ?: previewTime
             val music = if (live != null) live.media else previewMedia
-            val date = if (kind == ClusterComponent.DATE || kind == ClusterComponent.NAV_TOP_BAR)
+            val date = if (kind == ClusterComponent.DATE || kind.isSafetyTopBar)
                 live?.dateText ?: previewDate ?: instrumentDate() else ""
             if (!kind.isOfficialRoad && !kind.isOfficialWing &&
                 (kind.group == ComponentGroup.SAFETY || kind.group == ComponentGroup.VEHICLE)) {
                 val renderer = safety ?: InstrumentSafety().also { safety = it }
                 renderer.draw(canvas, kind, w, state, time, icons)
             } else {
-                val renderer = extras ?: InstrumentExtras().also { extras = it }
+                val renderer = extraRenderer
                 renderer.draw(canvas, kind, w, state, time,
                     live?.navSnapshot ?: previewNav,
                     music, accent, date,

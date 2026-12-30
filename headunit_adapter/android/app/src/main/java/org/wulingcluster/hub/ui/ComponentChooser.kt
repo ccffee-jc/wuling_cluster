@@ -56,7 +56,7 @@ private data class ComponentChoice(
         ClusterComponent.NAV_RIGHT_WING -> "官方导航 右侧 油量 燃油 电量 SOC 纯电 综合续航"
         ClusterComponent.NAV_ODO -> "官方导航 ODO TRIP 里程表 小计里程"
         ClusterComponent.NAV_BAY -> "官方导航 翻页 分页 副屏 歌词 胎压 音乐 行程"
-        ClusterComponent.NAV_TOP_BAR -> "官方导航 原车 45灯 灯带 指示灯 状态栏"
+        ClusterComponent.SAFETY_BAR, ClusterComponent.NAV_TOP_BAR -> "官方导航 原车 45灯 灯带 指示灯 状态灯栏 状态栏"
         ClusterComponent.NAVIGATION -> "高德 中央 路线 导航全景 车模 智驾 车道"
         ClusterComponent.NAV_LIGHT -> "高德 巡航 多方向 红绿灯 倒计时 红灯 绿灯 黄灯"
         ClusterComponent.NAV_EVENTS -> "电子眼 区间测速 违法抓拍 违章 安全设施"
@@ -70,7 +70,7 @@ private data class ComponentChoice(
         ClusterComponent.REAR_WARNING -> "智驾 ADAS 后车 后方碰撞 告警"
         ClusterComponent.LANE_DEPARTURE -> "智驾 ADAS 偏离预警"
         ClusterComponent.LANE_CHANGE -> "智驾 ADAS 换道 左变道 右变道"
-        ClusterComponent.CAR -> "F510C F510S F410S 宝骏 云海 星光 自定义车模 车模换肤 车门 车灯 刹车 转向 远光 近光 雾灯"
+        ClusterComponent.CAR -> "F510C F510S F410S EQ100 宝骏 云海 云朵 星光 自定义车模 车模换肤 车门 车灯 刹车 转向 远光 近光 雾灯"
         ClusterComponent.POWER_STATE -> "READY HV 经济+ 运动 模式"
         ClusterComponent.ENERGY -> "能源 电池 能源卡片 SOC"
         ClusterComponent.MUSIC -> "音乐卡片 歌词 封面"
@@ -370,8 +370,8 @@ internal fun VehicleExamples(s: StudioState) {
             }
         }
     }
-    if (s.vehicleModel == "F410S") {
-        Text("宝骏云海使用通用矢量车模示意，支持 5 个门位和 8 个灯位联动。")
+    if (s.vehicleModel == "EQ100") {
+        Text("宝骏云朵 · 纯电。这里使用模拟车况，实际门灯和告警显示需实车核对。")
     }
     Bar {
         for ((mode, label) in mapOf("N" to "标准", "E" to "经济", "e" to "经济+", "S" to "运动", "P" to "个性化")) {

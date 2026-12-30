@@ -93,19 +93,31 @@ fun ThemePackage.assets() = widgets.flatMap { w ->
         .filter { it.kind == "video" }.map { it.asset }
 }.filter { it.isNotBlank() }.distinct()
 
+private val runtime4VehicleSignals = setOf(
+    "vehicle.fuel_gauge_percent", "vehicle.energy_flow_code", "vehicle.energy_flow_engine_active",
+    "vehicle.energy_flow_engine", "vehicle.last_50km_fuel_l_per_100km", "vehicle.cumulative_fuel_l_per_100km",
+    "vehicle.instant_fuel_l_per_100km",
+)
+
 /** Feature floors match the repository validator. Check even non-current layouts
  * so switching vehicles cannot silently drop part of an installed theme. */
 internal fun ThemePackage.portableManifest(): ThemeManifest {
     require(manifest.minRuntime in 1..4) { "不支持主题运行时 ${manifest.minRuntime}" }
-    fun requiresV4(wire: String) = wire == "vehicle.fuel_gauge_percent" || wire.isAlertBinding
-    var runtime = maxOf(if (manifest.requiredSignals.any(::requiresV4)) 4 else 2, manifest.minRuntime)
+    fun requiresV4(wire: String) = wire in runtime4VehicleSignals || wire.isAlertBinding
+    // A multi-model store listing can include EQ100 even if the layout uses no new features.
+    val needsRuntime4 = manifest.modelId == "EQ100" || "EQ100" in manifest.variants ||
+        manifest.requiredSignals.any(::requiresV4)
+    var runtime = maxOf(if (needsRuntime4) 4 else 2, manifest.minRuntime)
     var advanced = false
     fun inspectLayout(layout: ThemePackage) {
         for (widget in layout.widgets) {
             if (widget.effects != null || widget.colorRole != null || widget.visual.startsWith("native.") ||
                 requiresV4(Signals.wire(widget.binding)) || widget.condition == "state:tire_warning" ||
+                widget.condition == "state:flow_engine_on" || widget.condition == "state:flow_engine_off" ||
+                widget.condition == "model:EQ100" || widget.condition == "state:eq100_ambient" ||
+                widget.carSkin?.images?.keys?.any { it.substringBefore('+') == InstrumentSignals.ambient.key } == true ||
                 widget.condition.startsWith("media:bay.") ||
-                requiresV4(widget.condition.substringAfter(':').substringBefore(':')) ||
+                requiresV4(Signals.wire(widget.condition.substringAfter(':').substringBefore(':'))) ||
                 (widget.params.isNotBlank() && widget.component in listOf(
                     ClusterComponent.NAVIGATION, ClusterComponent.NAV_LANES, ClusterComponent.ASSIST_ROAD)) ||
                 (widget.dynamic == DYNAMIC_COVER && widget.assetDark.isBlank() && widget.assetLight.isBlank()))

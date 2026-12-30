@@ -25,6 +25,8 @@ import org.wulingcluster.theme.L31AuroraWingPalette.Companion.withAlpha
 internal class InstrumentExtras {
     private var road: OfficialRoadComponents? = null
     private var wings: OfficialWingComponents? = null
+    private val wingRenderer get() = wings ?: OfficialWingComponents().also { wings = it }
+    val officialWing: L31AuroraWingRenderer get() = wingRenderer.wing
     private var lastTopBarError: String? = null
     private var navRenderer: F510sAmapNavVectorRenderer? = null
     private var albumRenderer: L31AuroraWingRenderer? = null
@@ -97,8 +99,7 @@ internal class InstrumentExtras {
             return
         }
         if (kind.isOfficialWing) {
-            val renderer = wings ?: OfficialWingComponents().also { wings = it }
-            val result = renderer.draw(canvas, kind, widget, state, elapsedMs, prefs, music, dateText, icons,
+            val result = wingRenderer.draw(canvas, kind, widget, state, elapsedMs, prefs, music, dateText, icons,
                 lampsOnly = lampsOnly,
                 decorationsOnly = kind == ClusterComponent.NAV_BACKDROP &&
                     widget.wallpaper?.resolve(state, state.themeDark, nav.mode == NavMode.NAVIGATING) != null)

@@ -45,6 +45,7 @@
 | --- | --- | --- | --- | --- | --- |
 | 五菱星光 S | `F510S` | `V1.05` | `V1.16`（含 L1 显存截屏；另提供 `V1.15`） | [vehicles/f510s_starlight_s/prebuilt/](vehicles/f510s_starlight_s/prebuilt/) | 已实车验证 |
 | 五菱星光 | `F510C` | `V2.05` | `ic_V2.26` | [vehicles/f510c_starlight/prebuilt/](vehicles/f510c_starlight/prebuilt/) | 已实车验证 |
+| 宝骏云朵 | `EQ100 LV2` | `v1.11`（包内 `5.10.09`） | `5.10.10` | [vehicles/eq100_yunduo/prebuilt/](vehicles/eq100_yunduo/prebuilt/) | [已实车验证](vehicles/eq100_yunduo/) |
 | 宝骏云海 | `F410S` | `V1.09` | `V1.10`（含 L1 显存截屏） | [vehicles/f410s_yunhai/prebuilt/](vehicles/f410s_yunhai/prebuilt/) | 已实车验证 |
 
 ---
@@ -58,6 +59,7 @@
 3. **核对并获取固件包**：根据车型下载或取出对应的预编译升级包：
    - 星光 S（`F510S`）：`vehicles/f510s_starlight_s/prebuilt/F510S_vid10010_v116.zip`
    - 星光（`F510C`）：`vehicles/f510c_starlight/prebuilt/F510C_vid10010_ic_V2.26.zip`
+   - 宝骏云朵（`EQ100 LV2`，件号 `Q10000600HA0140006`），详见 [适用范围](vehicles/eq100_yunduo/)。固件位于 `vehicles/eq100_yunduo/prebuilt/EQ100_vid10010_ic_5.10.10.zip`。
    - 宝骏云海（`F410S`）：`vehicles/f410s_yunhai/prebuilt/F410S_vid10010_v110.zip`
 
 ### 2. 刷入仪表固件
@@ -85,6 +87,14 @@ adb install -r WulingClusterHub.apk
 > 19:FE:34:5B:08:5B:9C:3C:94:5C:72:00:91:EA:6C:63:C1:85:D6:33:D8:C6:9F:43:F7:5D:5A:BF:1C:E4:D2:17
 > ```
 
+### 4. 在车机上更新基座
+
+首次使用需先安装支持在线更新的正式签名版。打开「设置 → 关于 → 软件更新」可查看版本、手动检查更新、阅读更新日志和选择下载线路。自动模式优先访问 [Gitee 发行版](https://gitee.com/cc_ff_ee/wuling_cluster_update/releases)，必要时回退至 GitHub。默认在应用前台每天自动检查一次，可随时关闭。
+
+仪表连接正常、车辆静止且挂入 P 挡后，应用才会弹出更新提醒并允许开始下载和安装。下载完成后会核对 SHA-256、包名、版本和签名。首次安装可能需要按系统提示开启安装权限，返回应用后再点击安装。更新仅涉及基座 APK，仪表固件仍需按照车型单独处理。
+
+维护者使用原有 `Release Signed APK` 工作流发布。GitHub 正式版发布成功后，`sync-gitee` 使用仓库 Actions Secret `GITEE_TOKEN` 同步同一份 APK、中文更新日志和校验信息。匿名下载校验通过后才将 Gitee 预发布转为正式版。同步失败时可单独重跑该作业，构建演练不会同步。
+
 ---
 
 ## 目录结构
@@ -92,6 +102,7 @@ adb install -r WulingClusterHub.apk
 ```text
 wuling_cluster/
 ├── vehicles/                      # 车型仪表固件源码、预编译刷机包与回归测试
+│   ├── eq100_yunduo/              # 宝骏云朵（EQ100 LV2）5.10.10 预编译包与校验说明
 │   ├── f410s_yunhai/              # 宝骏云海（F410S）V1.10 固件构建工程、预编译包与 Unicorn 仿真
 │   ├── f510c_starlight/           # 五菱星光（F510C）ic_V2.26 预编译包
 │   └── f510s_starlight_s/         # 五菱星光 S（F510S）V1.16 固件构建工程与 Unicorn 仿真

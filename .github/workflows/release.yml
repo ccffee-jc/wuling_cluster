@@ -22,6 +22,11 @@ permissions:
 jobs:
   build-and-release:
     runs-on: ubuntu-latest
+    outputs:
+      sync_gitee: ${{ steps.meta.outputs.sync_gitee }}
+      release_tag: ${{ steps.meta.outputs.release_tag }}
+      version_code: ${{ steps.meta.outputs.version_code }}
+      apk_sha256: ${{ steps.assets.outputs.apk_sha256 }}
     env:
       ANDROID_NDK_VERSION: '26.1.10909125'
       ANDROID_CMAKE_VERSION: '3.22.1'
@@ -33,22 +38,28 @@ jobs:
       - name: Resolve version metadata
         id: meta
         shell: bash
+        env:
+          RAW_TAG: ${{ inputs.tag }}
+          PUBLISH_RELEASE: ${{ inputs.publish_release }}
         run: |
           set -euo pipefail
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+          if [[ "${GITHUB_EVENT_NAME}" == push && "${GITHUB_REF}" == refs/tags/v* ]]; then
             RELEASE_TAG="${GITHUB_REF#refs/tags/}"
             SHOULD_PUBLISH="true"
           else
-            RAW_TAG="${{ inputs.tag }}"
             if [[ -n "$RAW_TAG" ]]; then
               RELEASE_TAG="$RAW_TAG"
-              SHOULD_PUBLISH="${{ inputs.publish_release }}"
+              SHOULD_PUBLISH="$PUBLISH_RELEASE"
             else
               RELEASE_TAG="v0.0.0-ci-${GITHUB_RUN_NUMBER}"
               SHOULD_PUBLISH="false"
             fi
           fi
 
+          if [[ ! "$RELEASE_TAG" =~ ^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,100}$ ]]; then
+            echo "::error::版本标签含不支持的字符或过长。"
+            exit 1
+          fi
           VERSION_NAME="${RELEASE_TAG#v}"
           if [[ "$VERSION_NAME" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
             MAJOR="${BASH_REMATCH[1]}"
@@ -57,6 +68,11 @@ jobs:
             VERSION_CODE=$((10#$MAJOR * 10000 + 10#$MINOR * 100 + 10#$PATCH))
           else
             VERSION_CODE="${GITHUB_RUN_NUMBER}"
+          fi
+          STABLE_TAG='^v(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]?)\.(0|[1-9][0-9]?)$'
+          if [[ "$SHOULD_PUBLISH" == true && "$RELEASE_TAG" =~ $STABLE_TAG ]] &&
+             (( VERSION_CODE > 0 && VERSION_CODE <= 2100000000 )); then
+            echo "sync_gitee=true" >> "$GITHUB_OUTPUT"
           fi
           if (( VERSION_CODE < 1 )); then
             VERSION_CODE=1
@@ -155,6 +171,7 @@ jobs:
           cp vehicles/f510s_starlight_s/prebuilt/F510S_vid10010_v116.zip "$OUT_DIR/"
           cp vehicles/f510c_starlight/prebuilt/F510C_vid10010_ic_V2.26.zip "$OUT_DIR/"
           cp vehicles/f410s_yunhai/prebuilt/F410S_vid10010_v110.zip "$OUT_DIR/"
+          cp vehicles/eq100_yunduo/prebuilt/EQ100_vid10010_ic_5.10.10.zip "$OUT_DIR/"
 
           (
             cd "$OUT_DIR"
@@ -162,6 +179,7 @@ jobs:
             sha256sum -c SHA256SUMS.txt
           )
           cat "$OUT_DIR/SHA256SUMS.txt"
+          echo "apk_sha256=$(sha256sum "$OUT_DIR/$APK_NAME" | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
 
           cat > "$RUNNER_TEMP/release-notes.md" << EOF
           ## Wuling Cluster ${{ steps.meta.outputs.release_tag }}
@@ -171,7 +189,8 @@ jobs:
           - \`F510S_vid10010_v116.zip\`：五菱星光 S（F510S）仪表固件升级包（底包要求：原厂 \`V1.05\`）
           - \`F510C_vid10010_ic_V2.26.zip\` 适用于五菱星光（F510C），要求原厂底包 \`V2.05\`。
           - \`F410S_vid10010_v110.zip\` 适用于宝骏云海（F410S / HV10410S），要求原厂底包 \`V1.09\`，不适用于 F411S。
-          - \`SHA256SUMS.txt\` 包含 APK 和三款仪表固件的 SHA-256 校验值。
+          - \`EQ100_vid10010_ic_5.10.10.zip\` 适用于宝骏云朵 EQ100 LV2，件号 \`Q10000600HA0140006\`，原厂归档 \`v1.11\`（包内 \`5.10.09\`）。已实车验证。
+          - \`SHA256SUMS.txt\` 包含 APK 和四款仪表固件的 SHA-256 校验值。
 
           [查看本次自动构建与签名记录](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})
 
@@ -203,6 +222,19 @@ jobs:
           path: ${{ runner.temp }}/release-assets/*
           retention-days: 14
 
+      - name: Summarize commits for the release
+        if: steps.meta.outputs.should_publish == 'true'
+        continue-on-error: true
+        timeout-minutes: 1
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
+        run: |
+          if ! timeout --kill-after=2s 30s python3 .github/scripts/release_notes.py "$RUNNER_TEMP/release-notes.md"; then
+            echo "::warning::更新日志生成失败或超时，继续使用原发布说明。"
+          fi
+
       - name: Publish GitHub Release
         if: steps.meta.outputs.should_publish == 'true'
         uses: softprops/action-gh-release@v2
@@ -214,3 +246,42 @@ jobs:
           fail_on_unmatched_files: true
           files: |
             ${{ runner.temp }}/release-assets/*
+
+  # Re-run this job alone if the domestic mirror is unavailable. No signing secrets here.
+  sync-gitee:
+    needs: build-and-release
+    if: >-
+      needs.build-and-release.outputs.sync_gitee == 'true' &&
+      github.repository == 'ccffee-jc/wuling_cluster' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    concurrency:
+      group: gitee-release-${{ needs.build-and-release.outputs.release_tag }}
+      cancel-in-progress: false
+    env:
+      RELEASE_TAG: ${{ needs.build-and-release.outputs.release_tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Read the published GitHub release and signed APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --json tagName,body,isDraft,isPrerelease > "$RUNNER_TEMP/github-release.json"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern "WulingClusterHub-$RELEASE_TAG.apk" --dir "$RUNNER_TEMP"
+
+      - name: Publish only the checked APK and changelog to Gitee
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          APK_SHA256: ${{ needs.build-and-release.outputs.apk_sha256 }}
+          VERSION_CODE: ${{ needs.build-and-release.outputs.version_code }}
+        run: python3 .github/scripts/gitee_release.py

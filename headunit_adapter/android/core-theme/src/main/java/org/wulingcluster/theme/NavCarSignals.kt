@@ -1,16 +1,15 @@
 package org.wulingcluster.theme
 
-import org.wulingcluster.sdk.DriverAssistState
 import org.wulingcluster.sdk.StandardVehicleState
 
 /** 失联时三个字段都被清空。有效的全零帧与缺失信号必须区分。 */
 internal fun StandardVehicleState.validBodyWord(): Int? {
-    if (!DriverAssistState.supports(modelId)) return null
+    if (!NavCarSignals.supports(modelId)) return null
     if (carBodyWord == 0 && driverAssist == null && powertrainCode == null) return null
     return NavCarSignals.visibleWord(modelId, carBodyWord)
 }
 
-/** 10011 的 pkt10[0x10..0x11]。灯位是当前相位，不能从挡位、告警灯或本地时钟推算。 */
+/** 使用解码后的统一车身字。灯位是当前相位，不能从挡位、告警灯或本地时钟推算。 */
 object NavCarSignals {
     internal const val LEFT_FRONT = 0x0001
     internal const val RIGHT_FRONT = 0x0002
@@ -24,14 +23,21 @@ object NavCarSignals {
     internal const val POSITION = 0x0400
     internal const val REAR_FOG = 0x1000
     internal const val BRAKE = 0x2000
+    // EQ100 解码器把独立氛围灯信号映射到车模字，其他车型不解释该位。
+    internal const val AMBIENT = 0x4000
     internal const val REVERSE = 0x8000
     const val MASK = LEFT_FRONT or RIGHT_FRONT or LEFT_REAR or RIGHT_REAR or TAIL or
         LOW_BEAM or HIGH_BEAM or TURN_LEFT or TURN_RIGHT or POSITION or REAR_FOG or BRAKE or REVERSE
 
-    fun visibleWord(modelId: String?, raw: Int): Int = when (modelId) {
-        "F510C", "F510S", "F410S" -> raw and MASK
+    private fun mask(modelId: String?): Int = when (modelId) {
+        "F510C", "F510S", "F410S" -> MASK
+        "EQ100" -> MASK or AMBIENT
         else -> 0
     }
+
+    fun supports(modelId: String?): Boolean = mask(modelId) != 0
+
+    fun visibleWord(modelId: String?, raw: Int): Int = raw and mask(modelId)
 }
 
 /**
@@ -60,6 +66,12 @@ internal class NavCarLayer(val node: ThemeWidget) {
                 fx == WidgetEffects(states = listOf(StateStyle(rule.conditions, hidden = !fx.hideDefault)),
                     hideDefault = fx.hideDefault)) { "车模图层只支持一条显隐规则：$name" }
             for (condition in rule.conditions) {
+                if (condition == "state:eq100_ambient") {
+                    require(rule.conditions.size == 1 && fx.hideDefault)
+                    bits = NavCarSignals.AMBIENT or NavCarSignals.TAIL
+                    active = NavCarSignals.AMBIENT
+                    continue
+                }
                 val op = condition.substringBefore(':')
                 require(op == "body" || op == "body_off") { "车模条件无效：$condition" }
                 val bit = requireNotNull(InstrumentSignals.body.firstOrNull {
@@ -82,6 +94,11 @@ internal class NavCarLayer(val node: ThemeWidget) {
 
     fun topFromNose(scale: Float, beamScale: Float) = y * if (beamReach > 0) beamScale else scale
 
+    // 云朵底图含 18 px 倒影，保留接地点以下 11 px，避免溢出道路和独立组件。
+    fun drawHeight(model: String, height: Int): Int =
+        if (model == "EQ100" && isBase) minOf(height, 75 + 11)
+        else height
+
     fun visible(word: Int): Boolean = word and mask == expected
 
     fun resource(modelId: String): String {
@@ -96,8 +113,31 @@ internal class NavCarLayer(val node: ThemeWidget) {
 }
 
 internal object NavCarLayout {
+    // 原厂 NomCar 里有非对称透明留白和底部倒影，中心线、轮胎接地点按有效车身确定。
+    fun centerX(model: String, imageWidth: Int): Float = when (model) {
+        "EQ100" -> 40f
+        else -> imageWidth * 0.5f
+    }
+
+    fun bodyHeight(model: String, imageHeight: Int): Float = when (model) {
+        "EQ100" -> 75f
+        "F410S" -> 74f
+        else -> imageHeight - OriginalCarParts.BOTTOM_MARGIN
+    }
+
     val f510c by lazy { load("F510C") }
     val f510s by lazy { load("F510S") }
+    val f410s by lazy { load("F410S") }
+    val eq100Dark by lazy { load("EQ100") }
+    // 云朵只有前照灯有日夜两份素材，其他部件保持同一实例供位图缓存复用。
+    val eq100 by lazy {
+        eq100Dark.map { layer ->
+            val day = layer.node.assetLight
+            if (day.isBlank()) layer else NavCarLayer(layer.node.copy(
+                id = day.substringAfterLast('/').removeSuffix(".png"), assetDark = day, assetLight = "",
+            )).also { it.resource("EQ100") }
+        }.toTypedArray()
+    }
 
     val validId = Regex("[a-zA-Z0-9_]{1,128}")
 
@@ -117,16 +157,20 @@ internal object NavCarLayout {
         val parts = nodes.map { n ->
             require(n.type == WidgetType.IMAGE && validId.matches(n.id) && n.id != "shadow" && n.label.isNotBlank() &&
                 n.parentId.isEmpty() && n.anchor == 0 && n.visible && n.opacity == 100 && !n.topSafety &&
-                n.pageFilter == -1 && n.condition.isEmpty() && n.assetLight.isEmpty() && n.binding.isEmpty() &&
+                n.pageFilter == -1 && n.condition.isEmpty() && (model == "EQ100" || n.assetLight.isEmpty()) && n.binding.isEmpty() &&
                 n.component == null && n.dynamic.isEmpty() && n.wallpaper == null && n.lampKey.isEmpty() &&
                 n.imageFit == "stretch" && n.borderWidth == 0f && n.blinkMs == 0 &&
                 n.width in 1..4096 && n.height in 1..4096 && n.x in -4096..4096 && n.y in -4096..4096
             ) { "车模图层无效：$model · ${n.id}" }
-            NavCarLayer(n).also { it.resource(model) }
+            NavCarLayer(n).also {
+                it.resource(model)
+                require(NavCarSignals.visibleWord(model, it.mask) == it.mask) { "车模信号不支持：$model · ${n.id}" }
+            }
         }
-        val first = parts.first()
-        require(first.isBase && first.x == 0 && first.y == 0 && first.visible(0) &&
-            first.node.height > OriginalCarParts.BOTTOM_MARGIN) { "车模首层须为默认车身：$model" }
+        // 云海光束、云朵侧门均先于车身绘制。锚点只取默认车身。
+        val body = parts.firstOrNull { it.isBase }
+        require(body != null && body.x == 0 && body.y == 0 && body.visible(0) &&
+            body.node.height > OriginalCarParts.BOTTOM_MARGIN) { "车模缺少默认车身：$model" }
         return parts.toTypedArray()
     }
 }

@@ -1,4 +1,4 @@
 interface:
   display_name: "五菱仪表主题制作"
-  short_description: "查询五菱与宝骏云海仪表信号，从空白制作、联动、预览和打包三车型主题"
+  short_description: "制作、联动、预览和打包五菱星光、星光 S、宝骏云海与云朵的仪表主题"
   default_prompt: "用 $wuling-theme 从零节点的空白画布制作五菱仪表主题，按我的需求自由选择组件，保留常显车速和安全告警，验证后给我可导入的主题包。"

@@ -7,7 +7,7 @@ import org.wulingcluster.sdk.StandardVehicleState
 
 /** 在节点的局部坐标内直接绘制官方分区。所有节点共用一套表盘、封面与色板缓存。 */
 internal class OfficialWingComponents {
-    private val wing = L31AuroraWingRenderer.forComponents()
+    val wing = L31AuroraWingRenderer.forComponents()
     val lyricsScrolling: Boolean get() = wing.navLyricsScrolling
 
     fun clear() = wing.clearCache()
@@ -34,7 +34,7 @@ internal class OfficialWingComponents {
                 SpecialTemplates.BAY_PROGRESS -> SpecialTemplates.progressBounds
                 else -> L31Regions.bay
             }
-            ClusterComponent.NAV_TOP_BAR -> L31Regions.topBar
+            ClusterComponent.SAFETY_BAR, ClusterComponent.NAV_TOP_BAR -> L31Regions.topBar
             ClusterComponent.NAV_BACKDROP -> backdrop
             else -> return null
         }
@@ -44,17 +44,21 @@ internal class OfficialWingComponents {
         val scale = minOf(widget.width.toFloat() / width, widget.height.toFloat() / height)
         val save = canvas.save()
         try {
-            canvas.translate((widget.width - width * scale) * .5f, (widget.height - height * scale) * .5f)
+            // 保留旧安全顶栏在自定义高度内的顶部锚点。
+            val y = if (kind == ClusterComponent.SAFETY_BAR) 0f else (widget.height - height * scale) * .5f
+            canvas.translate((widget.width - width * scale) * .5f, y)
             canvas.scale(scale, scale)
             canvas.translate(-area.left.toFloat(), -area.top.toFloat())
             if (!canvas.clipRect(area.left, area.top, area.right, area.bottom)) return null
             when (kind) {
                 ClusterComponent.NAV_BACKDROP -> wing.drawComponentBackdrop(canvas, state, prefs, elapsedMs, decorationsOnly)
-                ClusterComponent.NAV_TOP_BAR -> return wing.drawTopBar(
+                ClusterComponent.SAFETY_BAR, ClusterComponent.NAV_TOP_BAR -> return wing.drawTopBar(
                     canvas, state, prefs, icons, elapsedMs,
                     drawOpaqueBackground = false, fixedDateText = dateText.takeIf { it.isNotBlank() },
                     lampsOnly = lampsOnly,
                     detachedLabels = widget.visual == SpecialTemplates.TOP_LAMPS,
+                    detachedClock = widget.visual == SpecialTemplates.TOP_LAMPS ||
+                        widget.visual == SpecialTemplates.SAFETY_LAMPS,
                 )
                 else -> if (kind == ClusterComponent.NAV_BAY && widget.visual == SpecialTemplates.BAY_ALERTS) {
                     wing.drawComponentBayAlerts(canvas, state, prefs, elapsedMs, music)

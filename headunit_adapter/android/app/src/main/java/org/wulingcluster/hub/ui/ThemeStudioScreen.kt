@@ -355,7 +355,7 @@ internal fun StudioContent(s: StudioState, back: () -> Unit, applied: () -> Unit
 @Composable
 private fun Simulation(s: StudioState, close: () -> Unit) {
     val lamps = Hub.platform.profile.lamps.entries.filterNot {
-        it.key == "hv" || it.key == "hdc" && s.vehicleModel != "F510S"
+        it.key == "hv" || !ComponentSamples.supportsLamp(s.vehicleModel, it.key)
     }
     StudioDialog("模拟车况 · 仅供预览", close) {
         LazyColumn(Modifier.heightIn(max = 580.dp)) {
@@ -376,7 +376,9 @@ private fun Simulation(s: StudioState, close: () -> Unit) {
                     listOf("P", "R", "N", "D").forEach { gear ->
                         Action(gear, selected = (if (s.scenario == 3) "P" else s.demoGear) == gear, enabled = s.scenario != 3) { s.demoGear = gear }
                     }
-                    Action(if (s.electric) "纯电" else "插混") { s.electric = !s.electric }
+                    Action(if (s.electric) "纯电" else "插混", enabled = s.vehicleModel != "EQ100") {
+                        s.electric = !s.electric
+                    }
                     Action("模拟视频", selected = s.showSlot) { s.showSlot = !s.showSlot }
                 }
                 val previewSpeed = if (s.scenario == 3) 0 else s.speed
@@ -394,7 +396,7 @@ private fun Simulation(s: StudioState, close: () -> Unit) {
                     Action("查看效果", primary = true, click = close)
                 }
             }
-            items(InstrumentSignals.bodyBits) { (bit, name) ->
+            items(InstrumentSignals.bodyBitsFor(s.vehicleModel)) { (bit, name) ->
                 val mask = 1 shl bit
                 Toggle("车模 · $name", s.bodyWord and mask != 0) {
                     s.bodyWord = if (it) s.bodyWord or mask else s.bodyWord and mask.inv()

@@ -148,31 +148,63 @@ data class StandardVehicleState(
     val brakeYellowActive: Boolean = false, // !brakeRedActive && ((lampWord1 and (1L shl 30)) != 0L)
     val gearValid: Boolean = true,       // 仅当 pkt10[+0x3C] 为 'P'/'R'/'N'/'D' 时为 true，非法字节 gear="?" 且 gearValid=false
     val unknownLampState: Boolean = false, // adasCollisionState == 7 等未定义灯态时置 true
-    val carBodyWord: Int = 0, // 原厂车模门灯状态，pkt10[0x10..0x11] 小端无符号值，与告警灯字独立
+    val carBodyWord: Int = 0, // 归一化的原厂车模门灯状态。星光 0x10..11，云朵 0x2C..2E，与告警灯字独立
     val driverAssist: DriverAssistState? = null, // 无有效帧、旧版数据或不支持的车型时为空
     val powertrainCode: Int? = null, // pkt10[1]，仅 1 有混动模式图标
     val soundWord: Long? = null, // pkt10[0x50..0x53] 的声音请求，不代表实际发声或障碍距离
     val vehicleFresh: Boolean? = null, // null 表示旧快照或模拟数据，false 表示已失联
     val frameSequence: Long? = null, // 帧头累计变化计数，按 u32 回绕
     val frameFlags: Int? = null, // 帧头标志
-    val powerRaw: Int? = null, // pkt10[0x20] 原始功率字，保留最高位
-    val avgFuelRaw: Int? = null, // pkt10[0x2C]，未确认单位与无效码
+    val powerRaw: Int? = null, // 原始功率字，星光 0x20，云朵 0x10
+    val avgFuelRaw: Int? = null, // pkt10[0x2C]，近 50 km 平均油耗，保留原始无效码
     val avgElectricRaw: Int? = null, // pkt10[0x2E]，未确认单位与无效码
-    val pageStatusWord: Long? = null, // pkt10[0x40..0x43]，仅诊断，不替代帧头页号
+    val pageStatusWord: Long? = null, // 星光 0x40..43 仅诊断。云朵 0x36 低三位才是真实页码
     val soundWordHigh: Long? = null, // pkt10[0x54..0x57]，未验证各位含义
-    val instrumentMonth: Int? = null, // pkt11[0x06]，未提供年份
+    val instrumentMonth: Int? = null, // 星光 pkt11[0x06]，云朵日期和时间来自 pkt10[0x25..2B]
     val instrumentDay: Int? = null, // pkt11[0x07]
     val instrumentSecond: Int? = null, // pkt11[0x0A]
     val mcuVersionMinor: Int? = null, // pkt11[0x0C]
     val mcuVersionMajor: Int? = null, // pkt11[0x0D]
     val tirePageUnavailable: Boolean = false, // F510S/C pkt10[0x4E] bit 2，整页不显示数值
+    val energyFlowRaw: Int? = null, // pkt10[0x3D]，仅原厂 PHEV 能量流页
+    val cumulativeAvgFuelRaw: Int? = null, // 仅 F510C pkt10[0x32]
+    // 仅允许明确标注单位的独立读数。已核实的 XG10 车况帧没有已知瞬时油耗来源。
+    val reportedInstantFuelLPer100Km: Double? = null,
 ) {
-    val rollingSwitch: Boolean? get() = pageStatusWord?.let { it and 0x20L != 0L }
-    val pageStatusNumber: Int? get() = pageStatusWord?.let { ((it ushr 1) and 0x0FL).toInt() }
+    val hasHybridData: Boolean
+        get() = vehicleFresh != false && powertrain == "PHEV" && powertrainCode == 1 &&
+            (modelId == "F510C" || modelId == "F510S" || modelId == "F410S")
+
+    val energyFlowCode: Int?
+        get() = energyFlowRaw?.takeIf { hasHybridData && it in 0..13 }
+
+    /** 与原厂 EngyFlwEngine_Work / NotWork 图一致，不能用于判断发动机转速或是否喷油。 */
+    val energyFlowEngineActive: Boolean?
+        get() = when (energyFlowCode) {
+            null -> null
+            0, 3, 11, 12 -> false
+            else -> true
+        }
+
+    private fun fuelAverage(raw: Int?): Double? =
+        raw?.takeIf { hasHybridData && it in 0..0xFFFE }?.div(10.0)
+
+    val last50KmFuelLPer100Km: Double? get() = fuelAverage(avgFuelRaw)
+    val cumulativeFuelLPer100Km: Double?
+        get() = if (modelId == "F510C") fuelAverage(cumulativeAvgFuelRaw) else null
+    val instantFuelLPer100Km: Double?
+        get() = reportedInstantFuelLPer100Km?.takeIf { hasHybridData && it >= 0.0 && it.toFloat().isFinite() }
+
+    val rollingSwitch: Boolean? get() = pageStatusWord?.let {
+        if (modelId == "EQ100") (it ushr 3) and 7L == 1L else it and 0x20L != 0L
+    }
+    val pageStatusNumber: Int? get() = pageStatusWord?.let {
+        if (modelId == "EQ100") (it and 7L).toInt() else ((it ushr 1) and 0x0FL).toInt()
+    }
 
     fun hasLamp(key: String): Boolean = activeLamps.contains(key)
 
-    val usesOemTireAlerts: Boolean get() = F510Tpms.supports(modelId)
+    val usesOemTireAlerts: Boolean get() = F510Tpms.supports(modelId) || modelId == "EQ100"
 
     private fun tireReadingAvailable(index: Int): Boolean =
         vehicleFresh != false && !tirePageUnavailable && index in 0..3 &&
@@ -274,6 +306,12 @@ data class StandardVehicleState(
         put("frameSequence", frameSequence ?: JSONObject.NULL)
         put("frameFlags", frameFlags ?: JSONObject.NULL)
         put("powerRaw", powerRaw ?: JSONObject.NULL)
+        put("energyFlowCode", energyFlowCode ?: JSONObject.NULL)
+        put("energyFlowEngineActive", energyFlowEngineActive ?: JSONObject.NULL)
+        put("last50KmFuelLPer100Km", last50KmFuelLPer100Km ?: JSONObject.NULL)
+        put("cumulativeAvgFuelRaw", cumulativeAvgFuelRaw ?: JSONObject.NULL)
+        put("cumulativeFuelLPer100Km", cumulativeFuelLPer100Km ?: JSONObject.NULL)
+        put("instantFuelLPer100Km", instantFuelLPer100Km ?: JSONObject.NULL)
         put("avgFuelRaw", avgFuelRaw ?: JSONObject.NULL)
         put("avgElectricRaw", avgElectricRaw ?: JSONObject.NULL)
         put("pageStatusWord", pageStatusWord ?: JSONObject.NULL)
@@ -353,12 +391,17 @@ data class StandardVehicleState(
                 gearValid = o.optBoolean("gearValid", true),
                 unknownLampState = o.optBoolean("unknownLampState", false),
                 carBodyWord = o.optInt("carBodyWord", 0).takeIf { it in 0..0xFFFF } ?: 0,
-                powertrainCode = o.optInt("powertrainCode", -1).takeIf { it in 0..255 },
+                powertrainCode = unsigned("powertrainCode", 255L)?.toInt(),
                 soundWord = o.optLong("soundWord", -1L).takeIf { it in 0..0xFFFF_FFFFL },
                 vehicleFresh = o.opt("vehicleFresh") as? Boolean,
                 frameSequence = unsigned("frameSequence", 0xFFFF_FFFFL),
                 frameFlags = unsigned("frameFlags", 255L)?.toInt(),
                 powerRaw = unsigned("powerRaw", 65535L)?.toInt(),
+                // 从有效工况重建发动机指示，忽略互相矛盾的派生字段。
+                energyFlowRaw = unsigned("energyFlowCode", 13L)?.toInt(),
+                cumulativeAvgFuelRaw = unsigned("cumulativeAvgFuelRaw", 65535L)?.toInt(),
+                reportedInstantFuelLPer100Km = (o.opt("instantFuelLPer100Km") as? Number)?.toDouble()
+                    ?.takeIf { it >= 0.0 && it.toFloat().isFinite() },
                 avgFuelRaw = unsigned("avgFuelRaw", 65535L)?.toInt(),
                 avgElectricRaw = unsigned("avgElectricRaw", 65535L)?.toInt(),
                 pageStatusWord = unsigned("pageStatusWord", 0xFFFF_FFFFL),

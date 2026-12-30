@@ -12,18 +12,21 @@ object NavRoadMessages {
         else -> false
     }
 
+    internal fun chargingId(modelId: String) = if (modelId == "EQ100") 48 else 62
+
     fun chargingFallbackId(state: StandardVehicleState): Int {
         if (state.faultPopupId > 0 || !state.gearValid || state.gear != "P" || state.speedKmh != 0 ||
             !DriverAssistState.supports(state.modelId)
         ) return 0
-        // 0x45 是下电页面。上电时可以为 0，此时仍有独立的充电灯和插枪灯。
+        // 上电时下电页编号可为 0，充电灯和插枪灯仍然有效。
+        val charging = chargingId(state.modelId)
         return when (state.driverAssist?.chargingPage) {
-            4 -> 63
-            3 -> 62
-            2 -> 61
+            4 -> charging + 1
+            3 -> charging
+            2 -> charging - 1
             else -> when {
-                state.hasLamp("charging_status") -> 62
-                state.hasLamp("charging_line") -> 61
+                state.hasLamp("charging_status") -> charging
+                state.hasLamp("charging_line") -> charging - 1
                 else -> 0
             }
         }
@@ -62,12 +65,13 @@ internal class RoadMessageState {
         model = state.modelId
         vehicleId = id
         assistId = state.adasPopupId
+        val charging = NavRoadMessages.chargingId(model)
         val text = when (id) {
             0 -> null
             state.faultPopupId -> state.faultPopupText
-            61 -> "充电线已连接"
-            62 -> "正在充电中"
-            63 -> "充电已完成"
+            charging - 1 -> "充电线已连接"
+            charging -> "正在充电中"
+            charging + 1 -> "充电已完成"
             else -> null
         }
         vehicle = if (id == 0) "" else text ?: "未收录的车辆提示 #$id"
@@ -76,8 +80,9 @@ internal class RoadMessageState {
         // 颜色只强调原文里明确的停车、危险和接管指令，未知编号不套用其他车型的语义。
         vehicleTone = when {
             text == null -> RoadMessageTone.VEHICLE
-            id in 61..63 -> RoadMessageTone.CHARGE
-            id == 1 || id == 5 || id == 44 || id == 86 || (id == 11 && model == "F510S") ->
+            id in (charging - 1)..(charging + 1) -> RoadMessageTone.CHARGE
+            id == 1 || id == 44 || (id == 5 && model != "EQ100") ||
+                ((id == 11 || id == 86) && model == "F510S") ->
                 RoadMessageTone.URGENT
             else -> RoadMessageTone.VEHICLE
         }
