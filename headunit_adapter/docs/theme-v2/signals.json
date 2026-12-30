@@ -52,7 +52,10 @@
     "gear:N": "N 挡",
     "gear:P": "P 挡",
     "gear:R": "R 挡",
+    "media:bay.faults": "智能副舱显示关键故障详情",
     "media:bay.music": "智能副舱显示音乐",
+    "media:bay.reminder": "智能副舱显示未解除的告警提醒",
+    "media:bay.tires": "智能副舱显示胎压或胎压告警",
     "media:bay.trip": "智能副舱显示行程",
     "media:bridge": "音乐桥可用",
     "media:cover": "有封面",
@@ -262,6 +265,7 @@
     "state:tire_flag_1": "右前轮原车告警位有效",
     "state:tire_flag_2": "左后轮原车告警位有效",
     "state:tire_flag_3": "右后轮原车告警位有效",
+    "state:tire_warning": "胎压总灯或任一轮胎异常",
     "state:traffic_green": "仪表信号灯 · 绿",
     "state:traffic_red": "仪表信号灯 · 红",
     "state:traffic_yellow": "仪表信号灯 · 黄",
@@ -362,6 +366,7 @@
     "state:tire_flag_1": "右前轮原车告警位有效",
     "state:tire_flag_2": "左后轮原车告警位有效",
     "state:tire_flag_3": "右后轮原车告警位有效",
+    "state:tire_warning": "胎压总灯或任一轮胎异常",
     "state:traffic_green": "仪表信号灯 · 绿",
     "state:traffic_red": "仪表信号灯 · 红",
     "state:traffic_yellow": "仪表信号灯 · 黄",
@@ -720,6 +725,10 @@
     "system.hour",
     "system.minute",
     "system.second",
+    "alert.active",
+    "alert.level",
+    "alert.count",
+    "alert.takeover",
     "lamp.hv",
     "lamp.hv_ready",
     "lamp.side_marker",
@@ -3299,6 +3308,101 @@
       "id": "system.timezone",
       "legacy": "system.timezone",
       "title": "系统时区"
+    },
+    {
+      "id": "alert.active",
+      "legacy": "alert.active",
+      "title": "当前有关键故障或胎压告警"
+    },
+    {
+      "id": "alert.level",
+      "legacy": "alert.level",
+      "title": "告警等级（0 正常、1 胎压、2 关键故障）"
+    },
+    {
+      "id": "alert.type",
+      "legacy": "alert.type",
+      "title": "最高告警类型（none / tire / critical）"
+    },
+    {
+      "id": "alert.title",
+      "legacy": "alert.title",
+      "title": "当前告警标题"
+    },
+    {
+      "id": "alert.message",
+      "legacy": "alert.message",
+      "title": "全部告警内容"
+    },
+    {
+      "id": "alert.summary",
+      "legacy": "alert.summary",
+      "title": "副舱告警简述"
+    },
+    {
+      "id": "alert.count",
+      "legacy": "alert.count",
+      "title": "告警项数（胎压合计一项）"
+    },
+    {
+      "id": "alert.takeover",
+      "legacy": "alert.takeover",
+      "title": "告警正在抢占副舱"
+    },
+    {
+      "id": "bay.currentPage",
+      "legacy": "bay.currentPage",
+      "title": "副舱实际页面（music / trip / tires / faults）"
+    },
+    {
+      "id": "alert.item.0",
+      "legacy": "alert.item.0",
+      "title": "告警明细第 1 项"
+    },
+    {
+      "id": "alert.item.1",
+      "legacy": "alert.item.1",
+      "title": "告警明细第 2 项"
+    },
+    {
+      "id": "alert.item.2",
+      "legacy": "alert.item.2",
+      "title": "告警明细第 3 项"
+    },
+    {
+      "id": "alert.item.3",
+      "legacy": "alert.item.3",
+      "title": "告警明细第 4 项"
+    },
+    {
+      "id": "alert.item.4",
+      "legacy": "alert.item.4",
+      "title": "告警明细第 5 项"
+    },
+    {
+      "id": "alert.item.5",
+      "legacy": "alert.item.5",
+      "title": "告警明细第 6 项"
+    },
+    {
+      "id": "alert.item.6",
+      "legacy": "alert.item.6",
+      "title": "告警明细第 7 项"
+    },
+    {
+      "id": "alert.item.7",
+      "legacy": "alert.item.7",
+      "title": "告警明细第 8 项"
+    },
+    {
+      "id": "alert.item.8",
+      "legacy": "alert.item.8",
+      "title": "告警明细第 9 项"
+    },
+    {
+      "id": "alert.item.9",
+      "legacy": "alert.item.9",
+      "title": "告警明细第 10 项"
     },
     {
       "id": "vehicle.tire_kpa_0",

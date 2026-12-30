@@ -77,11 +77,14 @@ internal class ShapeRenderer {
         return parsed
     }
 
-    fun draw(canvas: Canvas, w: ThemeWidget, dst: RectF, dark: Boolean, accent: Int, numeric: Float?) {
+    fun draw(canvas: Canvas, w: ThemeWidget, dst: RectF, dark: Boolean, accent: Int, numeric: Float?,
+             fillColor: String = if (dark) w.colorDark else w.colorLight) {
         val shape = w.effects?.shape ?: return
         val save = canvas.save()
         try {
             if (!canvas.clipRect(dst)) return
+            paint.strokeCap = if (shape.kind == EffectShape.PATH && w.paramsValue.bool("flatCaps", false))
+                Paint.Cap.BUTT else Paint.Cap.ROUND
             canvas.translate(dst.left, dst.top)
             val width = dst.width()
             var height = dst.height()
@@ -92,12 +95,13 @@ internal class ShapeRenderer {
                 canvas.translate(0f, (height - extent) / 2)
                 height = extent
             }
-            paint.color = if (w.modeTint) accent else color(if (dark) w.colorDark else w.colorLight, dark)
+            paint.color = if (w.modeTint) accent else color(fillColor, dark)
             // The native speed sign uses 95% and 77.5% of a 28px radius.
             // Keep fractional stroke edges inside the independently editable boxes.
             if (shape.kind == EffectShape.ELLIPSE && shape.filled && w.borderWidth == 0f &&
                 (w.visual == BasicTemplates.LIMIT_RIM || w.visual == BasicTemplates.LIMIT_FACE)) {
-                val radius = if (w.visual == BasicTemplates.LIMIT_RIM) 26.6f / 54 else 21.7f / 44
+                val fallback = if (w.visual == BasicTemplates.LIMIT_RIM) 26.6f / 54 else 21.7f / 44
+                val radius = w.paramsValue.float("radius", fallback).coerceIn(0f, .5f)
                 paint.style = Paint.Style.FILL
                 canvas.drawOval(width * (.5f - radius), height * (.5f - radius),
                     width * (.5f + radius), height * (.5f + radius), paint)

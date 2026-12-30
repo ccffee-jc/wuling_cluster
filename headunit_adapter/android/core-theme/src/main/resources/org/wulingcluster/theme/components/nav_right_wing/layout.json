@@ -1,0 +1,241 @@
+{
+  "nodes": [
+    {
+      "id": "template_root", "label": "官方右翼能源与续航", "parentId": "", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 380, "height": 126},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "glow", "label": "能源区底光", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 8, "y": 0, "width": 332, "height": 126},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.energy.glow", "params": {"viewBox": [8, 0, 332, 126]}, "colorDark": "#68d9ba", "colorLight": "#006757", "effects": {"shape": {"kind": "ELLIPSE"}}, "cornerRadius": 0, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "rule", "label": "底部分隔线", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 20, "y": 115, "width": 336, "height": 1},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.energy.rule", "params": {"viewBox": [20, 115, 336, 1]}, "colorDark": "#355c78", "colorLight": "#9bb6cb", "effects": {"shape": {}}, "cornerRadius": 0, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "ev", "label": "纯电车型", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 380, "height": 126},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "powertrain:EV", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "ev_soc", "label": "电量百分比", "parentId": "ev", "zIndex": 10, "locked": false,
+      "transform": {"x": 36, "y": 3, "width": 130, "height": 60},
+      "components": [
+        {"type": "TEXT", "visual": "native.energy.evSoc", "params": {"viewBox": [36, 3, 130, 60], "textSize": 48}, "format": "%s%%", "fontSize": 48, "bold": true, "align": "left", "colorDark": "#f1f8ff", "colorLight": "#112a3f", "effects": {"states": [{"colorDark": "#a6bfd4", "format": "—", "conditions": ["lt:battery.soc:0"], "colorLight": "#405b70"}, {"colorDark": "#a6bfd4", "format": "—", "conditions": ["gt:battery.soc:100"], "colorLight": "#405b70"}, {"colorDark": "#a6bfd4", "format": "—", "conditions": ["missing:battery.soc"], "colorLight": "#405b70"}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "battery.soc", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "ev_range", "label": "纯电续航数值", "parentId": "ev", "zIndex": 10, "locked": false,
+      "transform": {"x": 180, "y": 9, "width": 160, "height": 50},
+      "components": [
+        {"type": "TEXT", "visual": "native.energy.evRange", "params": {"viewBox": [180, 9, 160, 50], "textSize": 32}, "format": "%s km", "fontSize": 32, "bold": true, "align": "right", "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"states": [{"format": "—", "conditions": ["lt:battery.range:0"]}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "battery.range", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "ev_bar", "label": "电量条", "parentId": "ev", "zIndex": 10, "locked": false,
+      "transform": {"x": 25, "y": 61, "width": 355, "height": 17},
+      "components": [
+        {"type": "PROGRESS_BAR", "visual": "native.energy.evRail", "params": {"viewBox": [25, 61, 355, 17]}, "accentColor": "#68d9ba", "effects": {"states": [{"hidden": true, "conditions": ["lt:battery.soc:0"]}, {"hidden": true, "conditions": ["gt:battery.soc:100"]}, {"hidden": true, "conditions": ["missing:battery.soc"]}]}, "cornerRadius": 8.5, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "battery.soc", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "ev_charge", "label": "电量", "parentId": "ev", "zIndex": 10, "locked": false,
+      "transform": {"x": 36, "y": 78, "width": 130, "height": 27},
+      "components": [
+        {"type": "TEXT", "visual": "native.energy.evCaption", "params": {"viewBox": [36, 78, 130, 27], "textSize": 16}, "format": "电量", "fontSize": 16, "align": "left", "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "ev_label", "label": "纯电续航", "parentId": "ev", "zIndex": 10, "locked": false,
+      "transform": {"x": 180, "y": 78, "width": 160, "height": 27},
+      "components": [
+        {"type": "TEXT", "visual": "native.energy.evLabel", "params": {"viewBox": [180, 78, 160, 27], "textSize": 16}, "format": "纯电续航", "fontSize": 16, "align": "right", "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "phev", "label": "插混车型", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 380, "height": 126},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "powertrain:PHEV", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "phev_outline", "label": "电池外框", "parentId": "phev", "zIndex": 10, "locked": false,
+      "transform": {"x": 35, "y": 15, "width": 22, "height": 16},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.energy.battery", "params": {"viewBox": [35, 15, 22, 16]}, "colorDark": "#68d9ba", "colorLight": "#006757", "effects": {"shape": {"filled": false}}, "cornerRadius": 2, "max": 100, "min": 0, "overflow": "fit", "stroke": 2},
+        {"source": "battery.soc", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "phev_post", "label": "电池正极", "parentId": "phev", "zIndex": 10, "locked": false,
+      "transform": {"x": 57, "y": 20, "width": 3, "height": 6},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.energy.post", "params": {"viewBox": [57, 20, 3, 6]}, "colorDark": "#68d9ba", "colorLight": "#006757", "effects": {"shape": {}}, "cornerRadius": 1, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "battery.soc", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "phev_cell", "label": "电池电量", "parentId": "phev", "zIndex": 10, "locked": false,
+      "transform": {"x": 39, "y": 19, "width": 14, "height": 8},
+      "components": [
+        {"type": "PROGRESS_BAR", "visual": "native.energy.cell", "params": {"viewBox": [39, 19, 14, 8]}, "accentColor": "#68d9ba", "effects": {"states": [{"hidden": true, "conditions": ["lt:battery.soc:0"]}, {"hidden": true, "conditions": ["gt:battery.soc:100"]}, {"hidden": true, "conditions": ["missing:battery.soc"]}]}, "cornerRadius": 1, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "battery.soc", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "phev_soc", "label": "电量百分比", "parentId": "phev", "zIndex": 10, "locked": false,
+      "transform": {"x": 66, "y": 3, "width": 66, "height": 40},
+      "components": [
+        {"type": "TEXT", "visual": "native.energy.soc", "params": {"viewBox": [66, 3, 66, 40], "textSize": 28}, "format": "%s%%", "fontSize": 28, "bold": true, "align": "left", "colorDark": "#f1f8ff", "colorLight": "#112a3f", "effects": {"states": [{"colorDark": "#a6bfd4", "format": "—", "conditions": ["lt:battery.soc:0"], "colorLight": "#405b70"}, {"colorDark": "#a6bfd4", "format": "—", "conditions": ["gt:battery.soc:100"], "colorLight": "#405b70"}, {"colorDark": "#a6bfd4", "format": "—", "conditions": ["missing:battery.soc"], "colorLight": "#405b70"}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "battery.soc", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "phev_soc_bar", "label": "电量条", "parentId": "phev", "zIndex": 10, "locked": false,
+      "transform": {"x": 125, "y": 17, "width": 144, "height": 16},
+      "components": [
+        {"type": "PROGRESS_BAR", "visual": "native.energy.rail", "params": {"viewBox": [125, 17, 144, 16]}, "accentColor": "#68d9ba", "effects": {"states": [{"hidden": true, "conditions": ["lt:battery.soc:0"]}, {"hidden": true, "conditions": ["gt:battery.soc:100"]}, {"hidden": true, "conditions": ["missing:battery.soc"]}]}, "cornerRadius": 8, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "battery.soc", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "phev_ev", "label": "纯电续航", "parentId": "phev", "zIndex": 10, "locked": false,
+      "transform": {"x": 252, "y": 6, "width": 88, "height": 36},
+      "components": [
+        {"type": "TEXT", "visual": "native.energy.range", "params": {"viewBox": [252, 6, 88, 36], "textSize": 23}, "format": "%s km", "fontSize": 23, "bold": true, "align": "right", "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"states": [{"format": "—", "conditions": ["lt:battery.range:0"]}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "battery.range", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "phev_fuel_icon", "label": "燃油指示灯", "parentId": "phev", "zIndex": 10, "locked": false,
+      "transform": {"x": 31, "y": 45, "width": 32, "height": 25},
+      "components": [
+        {"type": "INSTRUMENT", "component": "ENERGY", "visual": "native.fuel", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "phev_fuel", "label": "燃油", "parentId": "phev", "zIndex": 10, "locked": false,
+      "transform": {"x": 66, "y": 44, "width": 62, "height": 29},
+      "components": [
+        {"type": "TEXT", "visual": "native.energy.fuel", "params": {"viewBox": [66, 44, 62, 29], "textSize": 17}, "format": "燃油", "fontSize": 17, "align": "left", "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "fuel.bars", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "phev_fuel_bar", "label": "燃油条", "parentId": "phev", "zIndex": 10, "locked": false,
+      "transform": {"x": 125, "y": 50, "width": 144, "height": 16},
+      "components": [
+        {"type": "PROGRESS_BAR", "visual": "native.energy.fuelRail", "params": {"viewBox": [125, 50, 144, 16]}, "accentColor": "#8adfff", "cornerRadius": 8, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "fuel.bars", "type": "Binding"},
+        {"condition": "has:fuel.bars", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "phev_unavailable", "label": "无油量数据", "parentId": "phev", "zIndex": 10, "locked": false,
+      "transform": {"x": 132, "y": 43, "width": 112, "height": 29},
+      "components": [
+        {"type": "TEXT", "visual": "native.energy.noFuel", "params": {"viewBox": [132, 43, 112, 29], "textSize": 17}, "format": "—", "fontSize": 17, "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "missing:fuel.bars", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "phev_fuel_range", "label": "燃油续航", "parentId": "phev", "zIndex": 10, "locked": false,
+      "transform": {"x": 252, "y": 39, "width": 88, "height": 36},
+      "components": [
+        {"type": "TEXT", "visual": "native.energy.fuelRange", "params": {"viewBox": [252, 39, 88, 36], "textSize": 23}, "format": "%s km", "fontSize": 23, "bold": true, "align": "right", "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"states": [{"format": "—", "conditions": ["lt:fuel.range:0"]}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "fuel.range", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "phev_caption", "label": "综合续航", "parentId": "phev", "zIndex": 10, "locked": false,
+      "transform": {"x": 36, "y": 80, "width": 78, "height": 30},
+      "components": [
+        {"type": "TEXT", "visual": "native.energy.combinedCaption", "params": {"viewBox": [36, 80, 78, 30], "textSize": 16}, "format": "综合续航", "fontSize": 16, "align": "left", "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "phev_ev_mode", "label": "EV 指示", "parentId": "phev", "zIndex": 10, "locked": false,
+      "transform": {"x": 122, "y": 78, "width": 66, "height": 30},
+      "components": [
+        {"type": "TEXT", "visual": "native.energy.evMode", "params": {"viewBox": [122, 78, 66, 30], "textSize": 18}, "format": "EV", "fontSize": 18, "bold": true, "align": "right", "colorDark": "#46e47a", "colorLight": "#007638", "effects": {"states": [{"colorDark": "#5ca7ff", "conditions": ["state:hybrid_ev_blue"], "colorLight": "#075ebe"}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "state:hybrid_ev", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "phev_hev_mode", "label": "HEV 指示", "parentId": "phev", "zIndex": 10, "locked": false,
+      "transform": {"x": 122, "y": 78, "width": 66, "height": 30},
+      "components": [
+        {"type": "TEXT", "visual": "native.energy.hevMode", "params": {"viewBox": [122, 78, 66, 30], "textSize": 18}, "format": "HEV", "fontSize": 18, "bold": true, "align": "right", "colorDark": "#46e47a", "colorLight": "#007638", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "state:hybrid_hev", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "phev_range", "label": "综合续航数值", "parentId": "phev", "zIndex": 10, "locked": false,
+      "transform": {"x": 215, "y": 74, "width": 125, "height": 36},
+      "components": [
+        {"type": "TEXT", "visual": "native.energy.combined", "params": {"viewBox": [215, 74, 125, 36], "textSize": 24}, "format": "%s km", "bold": true, "align": "right", "colorDark": "#f1f8ff", "colorLight": "#112a3f", "effects": {"states": [{"format": "—", "conditions": ["missing:vehicle.combined_range"]}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "vehicle.combined_range", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "offline", "label": "车况不可用", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 380, "height": 126},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "missing:vehicle.powertrain", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "offline_soc", "label": "电量缺值", "parentId": "offline", "zIndex": 10, "locked": false,
+      "transform": {"x": 36, "y": 5, "width": 132, "height": 58},
+      "components": [
+        {"type": "TEXT", "format": "— %", "fontSize": 38, "align": "left", "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "offline_range", "label": "续航缺值", "parentId": "offline", "zIndex": 10, "locked": false,
+      "transform": {"x": 180, "y": 10, "width": 160, "height": 50},
+      "components": [
+        {"type": "TEXT", "format": "— km", "fontSize": 28, "align": "right", "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "offline_rail", "label": "电量空轨", "parentId": "offline", "zIndex": 10, "locked": false,
+      "transform": {"x": 36, "y": 66, "width": 304, "height": 7},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#294357", "colorLight": "#bed0dc", "cornerRadius": 3, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "offline_caption", "label": "电量与续航", "parentId": "offline", "zIndex": 10, "locked": false,
+      "transform": {"x": 36, "y": 78, "width": 140, "height": 27},
+      "components": [
+        {"type": "TEXT", "format": "电量与续航", "fontSize": 16, "align": "left", "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "offline_message", "label": "车况不可用", "parentId": "offline", "zIndex": 10, "locked": false,
+      "transform": {"x": 180, "y": 78, "width": 160, "height": 27},
+      "components": [
+        {"type": "TEXT", "format": "车况不可用", "fontSize": 16, "align": "right", "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    }
+  ]
+}

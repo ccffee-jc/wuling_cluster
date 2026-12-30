@@ -32,6 +32,7 @@ internal fun BakedScene.report(
     issues: List<String> = emptyList(),
 ): BakeReport {
     val layout = layout(state.curPage, state.themeDark)
+    val rendered = theme.renderLayout
     val notes = mutableListOf<String>()
     val m = theme.manifest
     var baked = 0
@@ -70,7 +71,7 @@ internal fun BakedScene.report(
             notes.add("“${w.label}”部分超出画布，请检查位置。")
     }
     for ((id, cause) in skipped) {
-        val name = theme.scene.world.getValue(id).label
+        val name = rendered.scene.world.getValue(id).label
         notes.add("“$name”${cause.reason}，运行时已跳过。")
     }
     val imageBytes =
@@ -84,9 +85,9 @@ internal fun BakedScene.report(
                 4
         }
     return BakeReport(
-        theme.widgets.size,
-        theme.widgets.count { it.type == WidgetType.GROUP },
-        theme.widgets.count { it.type == WidgetType.VIDEO_SLOT },
+        rendered.widgets.size,
+        rendered.widgets.count { it.type == WidgetType.GROUP },
+        rendered.widgets.count { it.type == WidgetType.VIDEO_SLOT },
         skipped.size,
         baked + live,
         baked,

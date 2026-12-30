@@ -18,7 +18,7 @@ internal class BakedNode(
 ) {
     val inputs = rules.fold(0) { mask, rule -> mask or rule.inputs }
     val dynamic =
-        widget.component != null || widget.modeTint || widget.lampKey.isNotBlank() ||
+        widget.component != null || widget.modeTint || widget.colorRole != null || widget.lampKey.isNotBlank() ||
             widget.dynamic.isNotBlank() || widget.wallpaper != null || widget.isWingLeaf ||
             widget.effects?.let { it.states.isNotEmpty() || it.motions.isNotEmpty() || it.hideDefault } == true ||
             rules.any { it.op.isNotEmpty() && it.op != "day" && it.op != "night" }
@@ -89,7 +89,7 @@ internal object ThemeCompiler {
         images: Map<String, ImageInfo> = emptyMap(),
         cache: BakeCache? = null,
     ): BakedScene {
-        val scene = theme.scene
+        val scene = theme.renderLayout.scene
         val m = theme.manifest
         val whole = PaintArea(0, 0, m.width, m.height)
         val nodes = ArrayList<BakedNode>()

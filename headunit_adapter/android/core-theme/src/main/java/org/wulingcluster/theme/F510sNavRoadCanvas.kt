@@ -1,5 +1,6 @@
 package org.wulingcluster.theme
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
@@ -8,7 +9,6 @@ import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.Shader
 import org.wulingcluster.sdk.L31PaletteId
-import org.wulingcluster.sdk.NavLocationData
 
 internal const val ROAD_LEFT = 392f
 internal const val ROAD_TOP = 256f
@@ -150,7 +150,8 @@ internal class F510sNavRoadCanvas(
     internal val layout = RoadMarkingLayout()
     private val pavement = Path()
     private val wash = Path()
-    private val rim = Path()
+    private val leftRim = Path()
+    private val rightRim = Path()
     private val outerRail = Path()
     private val innerRail = Path()
     private val rail = Path()
@@ -173,21 +174,20 @@ internal class F510sNavRoadCanvas(
         fill.shader = null
     }
 
-    @Suppress("UNUSED_PARAMETER")
+    /** Project the geometry once. Every leaf sees the same warning and lane bounds. */
+    fun prepare(lanes: NavLaneLayout, messageBottom: Float) {
+        val active = lanes.takeIf { it.hasProtocolData && it.roadCount in 1..MAX_LANES }
+        updatePlan(active, if (active != null) messageBottom else TOP)
+    }
+
     fun draw(
         canvas: Canvas,
-        top: Float,
-        cruise: Boolean,
-        guidance: NavVisualGuidance?,
         lanes: NavLaneLayout,
         motion: NavRoadMotion,
-        location: NavLocationData?,
-        warningBottomY: Float = top,
-        params: ThemeVisualParams = ThemeVisualParams.EMPTY,
+        params: ThemeVisualParams,
+        layer: RoadLayer? = null,
+        roadCar: Bitmap? = null,
     ) {
-        if (!top.isFinite() || top >= BOTTOM) return
-        val protocol = !cruise && lanes.hasProtocolData && lanes.roadCount in 1..MAX_LANES
-        updatePlan(if (protocol) lanes else null, if (protocol) warningBottomY else TOP)
         val choices = if (params.isEmpty) null else custom.getOrPut(params) { CustomMaterials(params) }
         val appearance = choices?.appearance
         val mat = choices?.resolve(style.p.id) ?: materials[style.p.id.ordinal]
@@ -195,24 +195,33 @@ internal class F510sNavRoadCanvas(
         val save = canvas.save()
         try {
             if (!canvas.clipRect(LEFT, TOP, RIGHT, BOTTOM)) return
-            if (glowEnabled) glow(canvas, mat.horizon, road.cx, TOP, road.farW * 0.5f + 8f, roadGlowHalfHeight(TOP))
-            drawPath(canvas, pavement, mat.pavement)
-            drawPath(canvas, wash, mat.wash)
-            drawPath(canvas, rim, mat.rim)
-            drawPath(canvas, outerRail, mat.outerRail)
-            drawPath(canvas, innerRail, mat.innerRail)
-            drawPath(canvas, rail, mat.rail)
-            drawPath(canvas, specialEdges, mat.special)
-            updateDashes(motion.phase, appearance?.dashCount ?: DASH_CYCLES)
-            drawPath(canvas, dashes, mat.dash)
-            // 只能在避让后的剩余空间内缩放，不允许覆盖车道箭头或上方告警。
-            val height = layout.carHeight * (appearance?.carScale ?: 1f)
-            if (glowEnabled) glow(canvas, mat.nose, road.cx, NavCarPose.GROUND_Y - height - 2f, 55f, 42f)
-            fill.shader = null
-            assets.drawCar(canvas, NavCarPose.CX, NavCarPose.GROUND_Y,
-                NavCarPose.WIDTH * height / NavCarPose.HEIGHT, height)
+            if (layer == null || layer == RoadLayer.PAVEMENT) {
+                if (glowEnabled) glow(canvas, mat.horizon, road.cx, TOP, road.farW * 0.5f + 8f, roadGlowHalfHeight(TOP))
+                drawPath(canvas, pavement, mat.pavement)
+            }
+            if (layer == null || layer == RoadLayer.WASH) drawPath(canvas, wash, mat.wash)
+            if (layer == null || layer == RoadLayer.LEFT_EDGE) drawPath(canvas, leftRim, mat.rim)
+            if (layer == null || layer == RoadLayer.RIGHT_EDGE) drawPath(canvas, rightRim, mat.rim)
+            if (layer == null || layer == RoadLayer.GUIDE) {
+                drawPath(canvas, outerRail, mat.outerRail)
+                drawPath(canvas, innerRail, mat.innerRail)
+                drawPath(canvas, rail, mat.rail)
+                drawPath(canvas, specialEdges, mat.special)
+            }
+            if (layer == null || layer == RoadLayer.DASHES) {
+                updateDashes(motion.phase, appearance?.dashCount ?: DASH_CYCLES)
+                drawPath(canvas, dashes, mat.dash)
+            }
+            if (layer == null || layer == RoadLayer.EGO) {
+                // 只能在避让后的剩余空间内缩放，不允许覆盖车道箭头或上方告警。
+                val height = layout.carHeight * (appearance?.carScale ?: 1f)
+                if (glowEnabled) glow(canvas, mat.nose, road.cx, NavCarPose.GROUND_Y - height - 2f, 55f, 42f)
+                fill.shader = null
+                assets.drawCar(canvas, NavCarPose.CX, NavCarPose.GROUND_Y,
+                    NavCarPose.WIDTH * height / NavCarPose.HEIGHT, height, roadCar)
+            }
             // 导向箭头和特殊车道文字始终在光束上方。
-            if (protocol) drawMarkings(canvas, lanes, mat)
+            if ((layer == null || layer == RoadLayer.MARKINGS) && lanes.hasProtocolData) drawMarkings(canvas, lanes, mat)
         } finally {
             fill.shader = null
             canvas.restoreToCount(save)
@@ -243,14 +252,15 @@ internal class F510sNavRoadCanvas(
         road.sample(LEFT, TOP, RIGHT, BOTTOM, NavCarPose.NOSE_Y, 0f, n)
         pavement.rewind()
         wash.rewind()
-        rim.rewind()
+        leftRim.rewind()
+        rightRim.rewind()
         outerRail.rewind()
         innerRail.rewind()
         rail.rewind()
         specialEdges.rewind()
         strip(pavement, 0, n)
-        edge(rim, 0, RIM_FAR_WIDTH, RIM_NEAR_WIDTH)
-        edge(rim, n, RIM_FAR_WIDTH, RIM_NEAR_WIDTH)
+        edge(leftRim, 0, RIM_FAR_WIDTH, RIM_NEAR_WIDTH)
+        edge(rightRim, n, RIM_FAR_WIDTH, RIM_NEAR_WIDTH)
 
         // 仅在连续推荐区两端画光轨；两个相邻推荐道共享铺装，内部仍走虚线。
         var start = 0
@@ -402,8 +412,9 @@ internal class F510sNavRoadCanvas(
         val horizon = glow(p.turn, 0.12f)
         val nose = glow(p.tip, if (p.day) 0.035f else 0.055f)
         val pavement = gradient(alpha(p.far, 0.35f), p.far, roadColor, alpha(p.near, 0.12f), 0.10f, 0.72f)
-        val wash = gradient(alpha(p.wash, 0.21f), p.wash, p.wash, alpha(p.wash, 0.13f), 0.13f, 0.72f)
-        val rim = fade(p.rim, 0.8f)
+        private val washColor = colors?.wash ?: p.wash
+        val wash = gradient(alpha(washColor, 0.21f), washColor, washColor, alpha(washColor, 0.13f), 0.13f, 0.72f)
+        val rim = fade(colors?.edge ?: p.rim, 0.8f)
         val outerRail = fade(railColor, if (p.day) 0.05f else 0.08f)
         val innerRail = fade(railColor, if (p.day) 0.13f else 0.20f)
         val rail = fade(railColor, if (p.day) 1f else 0.92f)

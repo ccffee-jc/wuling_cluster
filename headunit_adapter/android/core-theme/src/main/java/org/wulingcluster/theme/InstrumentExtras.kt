@@ -1,5 +1,6 @@
 package org.wulingcluster.theme
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -87,11 +88,12 @@ internal class InstrumentExtras {
         prefs: L31VisualPrefs = L31VisualPrefs(),
         icons: ClusterIconProvider? = null,
         lampsOnly: Boolean = false,
+        roadCar: Bitmap? = null,
     ) {
         if (kind.isOfficialRoad) {
             val renderer = road ?: OfficialRoadComponents().also { road = it }
             renderer.draw(canvas, kind, widget, state, elapsedMs, nav, prefs,
-                roadAdvance, allowSimSpeed, allowOfflineFallback)
+                roadAdvance, allowSimSpeed, allowOfflineFallback, roadCar)
             return
         }
         if (kind.isOfficialWing) {

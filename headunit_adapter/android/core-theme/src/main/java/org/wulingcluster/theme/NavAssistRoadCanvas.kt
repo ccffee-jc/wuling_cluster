@@ -97,7 +97,7 @@ internal class NavAssistRoadCanvas {
 
     fun draw(
         canvas: Canvas, p: M5Tokens, assist: NavAssistDisplay, messageBottom: Float,
-        roadWithLanes: F510sNavRoadCanvas?, nowElapsedMs: Long,
+        roadWithLanes: F510sNavRoadCanvas?, nowElapsedMs: Long, layer: RoadLayer? = null,
     ) {
         if (!assist.hasRoadGraphics) return
         layout.update(messageBottom, roadWithLanes?.layout)
@@ -105,26 +105,34 @@ internal class NavAssistRoadCanvas {
         try {
             if (!canvas.clipRect(ROAD_LEFT, ROAD_TOP, ROAD_RIGHT, ROAD_BOTTOM)) return
             val y = layout.flankY.roundToInt().toFloat()
-            if (assist.targetType != 0 || assist.followingGap != 0) drawFront(canvas, p, assist)
-            drawLane(canvas, p, -1f, assist.leftLineType, assist.leftLineColor)
-            drawLane(canvas, p, 1f, assist.rightLineType, assist.rightLineColor)
-            if (assist.laneChange != 0 && assist.blinkOn(nowElapsedMs)) {
+            if ((layer == null || layer == RoadLayer.TARGET || layer == RoadLayer.GAP) &&
+                (assist.targetType != 0 || assist.followingGap != 0)) drawFront(canvas, p, assist, layer)
+            if (layer == null || layer == RoadLayer.LEFT_LINE)
+                drawLane(canvas, p, -1f, assist.leftLineType, assist.leftLineColor)
+            if (layer == null || layer == RoadLayer.RIGHT_LINE)
+                drawLane(canvas, p, 1f, assist.rightLineType, assist.rightLineColor)
+            if ((layer == null || layer == RoadLayer.CHANGE) && assist.laneChange != 0 && assist.blinkOn(nowElapsedMs)) {
                 val side = if (assist.laneChange == 1) -1f else 1f
                 drawChange(canvas, p, NavCarPose.CX + side * 89.5f, y, side)
             }
-            if (assist.laneDeparture != 0) {
+            if ((layer == null || layer == RoadLayer.DEPARTURE) && assist.laneDeparture != 0) {
                 drawDeparture(canvas, p, NavCarPose.CX - 204f, y, assist.laneDeparture)
             }
-            if (assist.rearCollision) drawRearWarning(canvas, p, NavCarPose.CX - 151f, y, underCar = true)
+            if ((layer == null || layer == RoadLayer.REAR) && assist.rearCollision)
+                drawRearWarning(canvas, p, NavCarPose.CX - 151f, y, underCar = true)
         } finally {
             canvas.restoreToCount(save)
         }
     }
 
-    private fun drawFront(c: Canvas, p: M5Tokens, a: NavAssistDisplay) {
+    private fun drawFront(c: Canvas, p: M5Tokens, a: NavAssistDisplay, layer: RoadLayer?) {
         val target = NavFrontTarget.fromCode(a.targetType)
-        val bitmap = target?.icon(a.targetColor)?.bitmap
         val gap = a.followingGap != 0
+        if (layer == RoadLayer.TARGET && target == null || layer == RoadLayer.GAP && !gap) return
+        // A gap without a detected target owns its own caption. A pair shares a
+        // single plate beneath target and bars, never double-blended.
+        val showTarget = layer != RoadLayer.GAP || target == null
+        val bitmap = if (showTarget) target?.icon(a.targetColor)?.bitmap else null
         val pair = target != null && gap
         val cx = NavCarPose.CX
         val y = layout.frontY.roundToInt().toFloat()
@@ -136,7 +144,7 @@ internal class NavAssistRoadCanvas {
             // 无车道指引时沿中轴排列。上方目标与下方四档间距之间保留间隙。
             val iconY = if (pair) y - 9f else y
             val size = if (pair) 28f else 40f
-            if (target != null && !targets.draw(c, bitmap, cx, iconY, size, size)) {
+            if (showTarget && target != null && !targets.draw(c, bitmap, cx, iconY, size, size)) {
                 label.color = p.ink
                 markTargetLabel(c, target.label, cx, iconY)
                 c.drawText(target.label, cx, iconY + 5f, label)
@@ -150,19 +158,22 @@ internal class NavAssistRoadCanvas {
             val width = textWidth + (if (pair) 86f else 50f)
             val left = if (side) cx + (if (pair) 109f else 127f) else cx - width * .5f
             val halfHeight = if (side) 14f else 11f
-            PriorityRegions.mark(c, left, y - halfHeight, left + width, y + halfHeight)
-            brush.color = p.chip
-            c.drawRoundRect(left, y - halfHeight, left + width, y + halfHeight, 7f, 7f, brush)
-            label.color = p.ink
-            c.drawText(title, left + 7f + textWidth * .5f, y + 5f, label)
-            targets.draw(c, bitmap, left + textWidth + 30f, y, 32f, if (side) 26f else 20f)
+            if (showTarget) {
+                PriorityRegions.mark(c, left, y - halfHeight, left + width, y + halfHeight)
+                brush.color = p.chip
+                c.drawRoundRect(left, y - halfHeight, left + width, y + halfHeight, 7f, 7f, brush)
+                label.color = p.ink
+                c.drawText(title, left + 7f + textWidth * .5f, y + 5f, label)
+                targets.draw(c, bitmap, left + textWidth + 30f, y, 32f, if (side) 26f else 20f)
+            }
             gapX = left + width - 22f
         }
-        if (gap) {
+        if (gap && layer != RoadLayer.TARGET) {
             val center = gapX
             val bottom = gapY + 8f
             val width = if (stacked) 20f else 14f
-            if (stacked) PriorityRegions.mark(c, center - width - 1f, bottom - 16f, center + width + 1f, bottom)
+            if (stacked || layer == RoadLayer.GAP)
+                PriorityRegions.mark(c, center - width - 1f, bottom - 16f, center + width + 1f, bottom)
             // 第一档贴近自车。每条占满 3 行像素，留出 1 行分隔，不把四档糊成一块。
             for (i in 0..3) {
                 val half = width - (i * 1.5f).roundToInt()

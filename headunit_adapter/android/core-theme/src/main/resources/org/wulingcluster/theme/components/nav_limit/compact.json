@@ -1,0 +1,44 @@
+{
+  "nodes": [
+    {
+      "id": "template_root", "label": "导航限速牌", "parentId": "", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 40, "height": 40},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "outline", "label": "限速牌白边", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 40, "height": 40},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#FFFFFF", "colorLight": "#FFFFFF", "effects": {"shape": {"kind": "ELLIPSE"}}, "cornerRadius": 0, "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "nav:limit", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "rim", "label": "限速牌红圈", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 1, "y": 1, "width": 38, "height": 38},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.nav.limitRim", "colorDark": "#DF2536", "colorLight": "#DF2536", "params": {"radius": 0.5}, "effects": {"shape": {"kind": "ELLIPSE"}}, "cornerRadius": 0, "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "nav:limit", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "disc", "label": "限速牌底色", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 4, "y": 4, "width": 32, "height": 32},
+      "components": [
+        {"type": "BACKGROUND", "visual": "native.nav.limitFace", "colorDark": "#FFFFFF", "colorLight": "#FFFFFF", "params": {"radius": 0.484375}, "effects": {"shape": {"kind": "ELLIPSE"}}, "cornerRadius": 0, "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "nav:limit", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "limit", "label": "道路限速", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 6, "y": 6, "width": 28, "height": 28},
+      "components": [
+        {"type": "TEXT", "visual": "native.nav.limitLabel", "fontSize": 19, "bold": true, "colorDark": "#151D26", "colorLight": "#151D26", "params": {"diameter": 40}, "effects": {"states": [{"fontSize": 16, "conditions": ["ge:nav.limitedSpeed:100"]}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "nav.limitedSpeed", "type": "Binding"},
+        {"condition": "nav:limit", "page": -1, "type": "Visibility"}
+      ]
+    }
+  ]
+}

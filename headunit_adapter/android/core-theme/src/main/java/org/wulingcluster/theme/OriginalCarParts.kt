@@ -22,58 +22,6 @@ internal object OriginalCarParts {
         else -> throw IllegalArgumentException("请先选择星光或星光 S 车模")
     }
 
-    private val names = mapOf(
-        "f510s_oem_ego_car_rear" to "车身底图 · 尾门关闭",
-        "NomCarDoorTailC" to "尾门 · 关闭", "NomCarDoorTailO" to "尾门 · 打开",
-        "NomCarDoorLeftFC" to "左前门 · 关闭", "NomCarDoorLeftFO" to "左前门 · 打开",
-        "NomCarDoorLeftRC" to "左后门 · 关闭", "NomCarDoorLeftRO" to "左后门 · 打开",
-        "NomCarDoorRightFC" to "右前门 · 关闭", "NomCarDoorRightFO" to "右前门 · 打开",
-        "NomCarDoorRightRC" to "右后门 · 关闭", "NomCarDoorRightRO" to "右后门 · 打开",
-        "NomCarReversingLight" to "倒车灯", "NomCarRearFog" to "后雾灯",
-        "NomCarBrakeL" to "左刹车灯", "NomCarBrakeL_RO" to "左刹车灯 · 尾门打开",
-        "NomCarBrakeR" to "右刹车灯", "NomCarBrakeR_RO" to "右刹车灯 · 尾门打开",
-        "NomCarBrakeH" to "高位刹车灯",
-        "NomCarPosition_DoorClose" to "示宽灯 · 尾门关闭",
-        "NomCarPositionL_DoorOpen" to "左示宽灯 · 尾门打开",
-        "NomCarPositionM_DoorOpen" to "中示宽灯 · 尾门打开",
-        "NomCarPositionH_DoorOpen" to "高位示宽灯 · 尾门打开",
-        "NomCarPositionR_DoorOpen" to "右示宽灯 · 尾门打开",
-        "NomCarLowBeam" to "近光灯", "NomCarHighBeam" to "远光灯",
-    )
-
-    private fun label(model: String, part: NavCarLayer): String {
-        if (part.name == "NomCar") return if (model == "F510S") "车身底图 · 尾门打开" else "车身底图"
-        names[part.name]?.let { return it }
-        val side = when {
-            part.name.startsWith("NomCarTurnLeft") -> "左"
-            part.name.startsWith("NomCarTurnRight") -> "右"
-            else -> return part.name
-        }
-        return side + "转向灯 · " + part.doorStates().joinToString("、")
-    }
-
-    private fun NavCarLayer.doorStates(): List<String> = buildList {
-        for (part in InstrumentSignals.body) {
-            if (part.door && part.mask and mask != 0) {
-                val state = if (part.mask and expected != 0) "开" else "关"
-                add(part.title + state)
-            }
-        }
-    }
-
-    // The neutral pose must still be available when the first telemetry sample has not arrived.
-    private fun NavCarLayer.rule(): WidgetEffects? {
-        if (mask == 0) return null
-        val bits = InstrumentSignals.body.filter { it.mask and mask != 0 }
-        if (expected == 0) return WidgetEffects(states = bits.map {
-            StateStyle(conditions = listOf("body:" + it.key), hidden = true)
-        })
-        val match = bits.map {
-            (if (it.mask and expected != 0) "body:" else "body_off:") + it.key
-        }
-        return WidgetEffects(states = listOf(StateStyle(conditions = match)), hideDefault = true)
-    }
-
     private data class Asset(val path: String, val width: Int, val height: Int)
 
     /** Copy the original bytes exactly. Reading the PNG header avoids re-encoding and bitmap allocations. */
@@ -87,7 +35,7 @@ internal object OriginalCarParts {
             require(it.readLong() == 0x89504E470D0A1A0AuL.toLong() &&
                 it.readInt() == 13 && it.readInt() == 0x49484452) { "车模素材格式错误" }
             Asset(path, it.readInt(), it.readInt()).also { a ->
-                require(a.width in 1..4096 && a.height in 1..4096)
+                require(a.width == layer.node.width && a.height == layer.node.height) { "车模原图尺寸不符：${layer.name}" }
             }
         }
     }
@@ -107,8 +55,8 @@ internal object OriginalCarParts {
 
         // The editor works in integer boxes. Retain the native wheel transform and the
         // source-local floating rect to avoid changing the bitmap filter's sample phase.
-        fun item(id: String, name: String, left: Float, top: Float, right: Float, bottom: Float,
-                 image: Asset? = null, fx: WidgetEffects? = null, layer: NavCarLayer? = null): ThemeWidget {
+        fun item(left: Float, top: Float, right: Float, bottom: Float,
+                 image: Asset? = null, layer: NavCarLayer? = null): ThemeWidget {
             val x = floor(left).toInt().coerceIn(0, width - 1)
             val y = floor(top).toInt().coerceIn(0, height - 1)
             val w = (ceil(right).toInt() - x).coerceIn(1, width - x)
@@ -125,10 +73,11 @@ internal object OriginalCarParts {
                     .put("r", ((offset + image.width) * scale).toDouble())
                     .put("b", ((layer.y + image.height) * scale - InstrumentCarPose.bodyHeight).toDouble())
             }
-            return ThemeWidget(
-                id, name, if (image == null) WidgetType.BACKGROUND else WidgetType.IMAGE, x, y, w, h,
-                zIndex = 0, locked = false, cornerRadius = 0f, assetDark = image?.path.orEmpty(),
-                imageFit = "stretch", effects = fx, visual = if (image == null) SHADOW else PART,
+            val source = layer?.node ?: ThemeWidget("shadow", "地面阴影", WidgetType.BACKGROUND,
+                0, 0, w, h, locked = false, cornerRadius = 0f, imageFit = "stretch")
+            return source.copy(
+                x = x, y = y, width = w, height = h, zIndex = 0, assetDark = image?.path.orEmpty(),
+                visual = if (image == null) SHADOW else PART, overflow = "fit",
                 params = inset.toString(), colorDark = "#00000000", colorLight = "#00000000",
             )
         }
@@ -136,14 +85,13 @@ internal object OriginalCarParts {
             val rx = 31f * InstrumentCarPose.bodyWidth / 44f * factor
             val ry = 6f * InstrumentCarPose.bodyHeight / 49f * factor
             val cy = ground - 2f * InstrumentCarPose.bodyHeight / 49f * factor
-            add(item("shadow", "地面阴影", cx - rx, cy - ry, cx + rx, cy + ry))
+            add(item(cx - rx, cy - ry, cx + rx, cy + ry))
             for ((index, layer) in layers.withIndex()) {
                 val bitmap = images[index]
                 val dx = layer.x - halfWidth
-                add(item(layer.name, label(model, layer),
-                    cx + dx * scale * factor, nose + layer.topFromNose(scale, beamScale) * factor,
+                add(item(cx + dx * scale * factor, nose + layer.topFromNose(scale, beamScale) * factor,
                     cx + (dx + bitmap.width) * scale * factor, nose + (layer.y + bitmap.height) * scale * factor,
-                    bitmap, layer.rule(), layer))
+                    bitmap, layer))
             }
         }
     }

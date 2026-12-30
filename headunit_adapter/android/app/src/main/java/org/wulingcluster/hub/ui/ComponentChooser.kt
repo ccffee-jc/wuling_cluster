@@ -42,10 +42,12 @@ private data class ComponentChoice(
     val kind: ClusterComponent? = null,
     val shelf: Shelf = Shelf.BASIC,
     val shape: String? = null,
-    val local: ThemePackage? = null,
+    val template: ThemePackage? = null,
+    val category: ComponentGroup? = kind?.group,
 ) {
-    val id = "${shelf.name}.${local?.manifest?.id ?: kind?.name ?: shape ?: type?.name ?: "SPEED_GROUP"}"
-    val group = kind?.group?.label ?: shelf.title
+    val id = if (template != null) "${shelf.name}.layout.${template.manifest.id}"
+        else "${shelf.name}.${kind?.name ?: shape ?: type?.name ?: "SPEED_GROUP"}"
+    val group = category?.label ?: shelf.title
     private val aliases = when (kind) {
         ClusterComponent.ALERTS -> "故障弹窗 告警 ADAS"
         ClusterComponent.DRIVER_ASSIST -> "智驾 ADAS 车道 前车 跟车"
@@ -101,7 +103,7 @@ internal fun ComponentChooser(
     onChoose: (WidgetType?, ClusterComponent?) -> Unit,
     onShape: (String) -> Unit,
     onTemplate: (ClusterComponent) -> Unit,
-    onLocal: (ThemePackage) -> Unit,
+    onInsertPackage: (ThemePackage) -> Unit,
     onEditLibrary: (ThemePackage?) -> Unit,
 ) {
     val replace = key == "component"
@@ -115,7 +117,23 @@ internal fun ComponentChooser(
     val locals by produceState<List<ThemePackage>?>(null, revision, replace) {
         if (!replace) value = withContext(Dispatchers.IO) { library.list() }
     }
-    val choices = remember(key, locals) {
+    // Bundled layouts have no native instrument ID. They are read-only sources for insertion.
+    val bundled by produceState<List<ComponentChoice>?>(null, context, replace) {
+        if (!replace) {
+            value = withContext(Dispatchers.IO) {
+                runCatching {
+                    OfficialTemplates.bundled(context.cacheDir).map {
+                        ComponentChoice(it.manifest.name, null, shelf = Shelf.OFFICIAL,
+                            template = it, category = OfficialTemplates.groupOf(it))
+                    }
+                }
+            }.getOrElse {
+                notice("读取内置组件失败，请检查模板素材")
+                emptyList()
+            }
+        }
+    }
+    val choices = remember(key, locals, bundled) {
         buildList {
             typeLabels.forEach { (type, label) -> add(ComponentChoice(label, type)) }
             add(ComponentChoice("多状态图片", WidgetType.IMAGE, shape = "state.image"))
@@ -127,8 +145,9 @@ internal fun ComponentChooser(
                 for (item in OfficialTemplates.kinds) {
                     add(ComponentChoice(item.label, WidgetType.INSTRUMENT, item, Shelf.OFFICIAL))
                 }
+                addAll(bundled.orEmpty())
                 locals.orEmpty().forEach {
-                    add(ComponentChoice(it.manifest.name, null, shelf = Shelf.LOCAL, local = it))
+                    add(ComponentChoice(it.manifest.name, null, shelf = Shelf.LOCAL, template = it))
                 }
             }
             ClusterComponent.entries.forEach {
@@ -142,7 +161,7 @@ internal fun ComponentChooser(
     var query by remember(key) { mutableStateOf("") }
     val visible = choices.filter {
         (shelf == Shelf.ALL || shelf == it.shelf) &&
-            (group == null || group == it.kind?.group) && it.matches(query)
+            (group == null || group == it.category) && it.matches(query)
     }
     StudioDialog(if (replace) "更换绘制组件" else "新建节点 · 组件库", close) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -170,12 +189,13 @@ internal fun ComponentChooser(
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CompactChip("全部分类", selected = group == null) { group = null }
-                ComponentGroup.entries.filter { g -> choices.any { it.shelf == shelf && it.kind?.group == g } }
+                ComponentGroup.entries.filter { g -> choices.any { it.shelf == shelf && it.category == g } }
                     .forEach { g -> CompactChip(g.label, selected = group == g) { group = g } }
             }
         }
         if (visible.isEmpty()) {
             val hint = when {
+                !replace && (shelf == Shelf.OFFICIAL || shelf == Shelf.ALL) && bundled == null -> "正在读取官方模板…"
                 shelf == Shelf.LOCAL && locals == null -> "正在读取本地组件…"
                 shelf == Shelf.LOCAL && locals.isNullOrEmpty() ->
                     "还没有保存的组件。可以新建组件，或在节点树选中内容后保存到我的组件。"
@@ -195,13 +215,13 @@ internal fun ComponentChooser(
                             ComponentCard(item, thumbnails) {
                                 close()
                                 when {
-                                    item.local != null -> onLocal(item.local)
+                                    item.template != null -> onInsertPackage(item.template)
                                     item.shape != null -> onShape(item.shape)
                                     item.shelf == Shelf.OFFICIAL -> onTemplate(requireNotNull(item.kind))
                                     else -> onChoose(item.type, item.kind)
                                 }
                             }
-                            item.local?.let { pkg ->
+                            if (item.shelf == Shelf.LOCAL) item.template?.let { pkg ->
                                 Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Action("编辑", Modifier.weight(1f)) {
                                         close()
@@ -233,7 +253,7 @@ internal fun ComponentChooser(
 @Composable
 private fun ComponentCard(item: ComponentChoice, thumbnails: ComponentThumbnails, insert: () -> Unit) {
     val dimensions = item.kind?.let { "${it.width} × ${it.height}" }
-        ?: item.local?.manifest?.let { "${it.width} × ${it.height}" }
+        ?: item.template?.manifest?.let { "${it.width} × ${it.height}" }
     Column(Modifier.fillMaxWidth().clickable(onClick = insert).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (item.shelf != Shelf.BASIC) {
@@ -290,7 +310,7 @@ private class ComponentThumbnails(context: android.content.Context, private val 
     private fun render(item: ComponentChoice): Thumbnail {
         val kind = item.kind
         val pkg = when {
-            item.local != null -> item.local
+            item.template != null -> item.template
             item.shelf == Shelf.OFFICIAL -> OfficialTemplates.create(requireNotNull(kind))
             else -> {
                 val w = if (item.shape != null) createShape(item.shape, 1280, 480)
@@ -301,12 +321,13 @@ private class ComponentThumbnails(context: android.content.Context, private val 
         }
         val scenario = when (kind) {
             ClusterComponent.ALERTS, ClusterComponent.ROAD_MESSAGES, ClusterComponent.TIRE_STATUS -> 2
+            null -> if (item.category == ComponentGroup.SAFETY) 2 else ComponentSamples.ASSIST
             ClusterComponent.CHARGING -> 3
             ClusterComponent.TAKEOVER, ClusterComponent.REAR_WARNING,
             ClusterComponent.LANE_DEPARTURE -> ComponentSamples.ASSIST_WARNING
             else -> ComponentSamples.ASSIST
         }
-        val state = if (item.local != null) sample else ComponentSamples.vehicle(
+        val state = if (item.shelf == Shelf.LOCAL) sample else ComponentSamples.vehicle(
             sample.copy(activeLamps = listOf("hv_ready", "brake_system", "low_beam", "turn_left")),
             sample.modelId, sample.driveMode, scenario, sample.carBodyWord,
         )

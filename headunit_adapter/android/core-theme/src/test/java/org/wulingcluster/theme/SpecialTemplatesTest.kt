@@ -35,11 +35,20 @@ class SpecialTemplatesTest {
             assertTrue(frame.update(state, now, music = music, prefs = prefs))
             assertEquals(wantMusic, frame.normal.any { it.binding == "media_title" })
             assertEquals(wantTrip, frame.normal.any { it.binding == "trip_km" })
-            assertTrue(frame.normal.any { it.visual == SpecialTemplates.BAY_ALERTS })
+            val detail = !wantMusic && !wantTrip && L31AuroraWingLogic.isCritical(state)
+            val tires = !wantMusic && !wantTrip && !detail
+            val reminder = (wantMusic || wantTrip) && L31AuroraWingLogic.hasAlert(state)
+            assertFalse(frame.normal.any { it.visual == SpecialTemplates.BAY_ALERTS })
+            assertEquals(detail, frame.normal.any { it.binding == "alert.item.0" })
+            assertEquals(if (tires) 4 else 0, frame.normal.count { it.binding.startsWith("tire_kpa_") })
+            assertEquals(reminder, frame.normal.any { it.binding == "alert.summary" })
             val editor = EditorScene(theme.scene, state, emptySet(), LampView.SIMULATED,
                 emptySet(), music = music, now = now, prefs = prefs)
             assertEquals(wantMusic, editor.items.any { it.widget.binding == "media_title" })
             assertEquals(wantTrip, editor.items.any { it.widget.binding == "trip_km" })
+            assertEquals(detail, editor.items.any { it.widget.binding == "alert.item.0" })
+            assertEquals(tires, editor.items.any { it.widget.binding == "tire_kpa_0" })
+            assertEquals(reminder, editor.items.any { it.widget.binding == "alert.summary" })
         }
         test(car, L31VisualPrefs(), true, false)
         test(car, tripPrefs, false, true)

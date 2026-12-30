@@ -463,23 +463,6 @@ internal class F510sNavWidgets(
         return fill
     }
 
-    /** 秒数、轮次和 ETA 必须完整，超宽只压缩横向，不修改共享画笔。返回实际占宽。 */
-    private fun drawWithin(canvas: Canvas, text: String, x: Float, y: Float, width: Float, paint: Paint): Float {
-        val measured = paint.measureText(text)
-        if (measured <= width) {
-            canvas.drawText(text, x, y, paint)
-            return measured
-        }
-        val saved = canvas.save()
-        try {
-            canvas.scale(width / measured, 1f, x, y)
-            canvas.drawText(text, x, y, paint)
-        } finally {
-            canvas.restoreToCount(saved)
-        }
-        return width
-    }
-
     /** 感知带中锚点：40px 直径国标限速牌（默认中心 (640, 232)）。 */
     fun drawLimit(
         canvas: Canvas,
@@ -836,4 +819,21 @@ internal fun drawLimitDigits(canvas: Canvas, digits: String, paint: Paint, limit
     } finally {
         canvas.restoreToCount(saved)
     }
+}
+
+/** 秒数、轮次和 ETA 必须完整，超宽只压缩横向，不修改共享画笔。返回实际占宽。 */
+internal fun drawWithin(canvas: Canvas, text: String, x: Float, y: Float, width: Float, paint: Paint): Float {
+    val measured = paint.measureText(text)
+    if (measured <= width) {
+        canvas.drawText(text, x, y, paint)
+        return measured
+    }
+    val saved = canvas.save()
+    try {
+        canvas.scale(width / measured, 1f, x, y)
+        canvas.drawText(text, x, y, paint)
+    } finally {
+        canvas.restoreToCount(saved)
+    }
+    return width
 }

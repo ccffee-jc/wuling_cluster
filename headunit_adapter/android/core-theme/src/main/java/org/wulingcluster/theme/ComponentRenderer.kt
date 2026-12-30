@@ -1,5 +1,6 @@
 package org.wulingcluster.theme
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import org.wulingcluster.sdk.ClusterNavSnapshot
 import org.wulingcluster.sdk.L31MusicDataSource
@@ -35,6 +36,7 @@ internal class ComponentRenderer {
         canvas: Canvas, w: ThemeWidget, state: StandardVehicleState, live: LiveScene?,
         icons: ClusterIconProvider?, accent: Int, numeric: Float?, prefs: L31VisualPrefs,
         lampsOnly: Boolean = false,
+        roadCar: Bitmap? = null,
     ) {
         val kind = w.component ?: return
         val saved = canvas.save()
@@ -57,7 +59,7 @@ internal class ComponentRenderer {
                     numeric, live?.roadAdvance == true,
                     allowSimSpeed = live?.allowNavRoadSimSpeed == true,
                     allowOfflineFallback = live?.allowNavRoadOfflineFallback == true,
-                    prefs = prefs, icons = icons, lampsOnly = lampsOnly,
+                    prefs = prefs, icons = icons, lampsOnly = lampsOnly, roadCar = roadCar,
                 )
                 if (kind == ClusterComponent.MUSIC || kind == ClusterComponent.LYRICS || kind == ClusterComponent.NAV_BAY)
                     live?.setScrolling(w.id, renderer.lyricsScrolling(kind))

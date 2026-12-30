@@ -86,6 +86,7 @@ internal enum class Input {
                 "uptime_ms", "frame_sequence", "frame_flags", "power_raw" -> RAW_FRAME.bit
                 "clock" -> CLOCK.bit
                 else -> when {
+                    key.isAlertBinding -> instrumentFields
                     key.startsWith("lamp.") -> LAMPS.bit
                     key in InstrumentSignals.names -> instrumentFields
                     key.startsWith("tire_") -> TIRES.bit
@@ -207,6 +208,7 @@ internal class SignalIndex(nodes: List<BakedNode>) {
     val runtime = BitSet()
     val extraMedia = BitSet()
     val bayRules = BitSet()
+    val alerts = BitSet()
     val ambient = BitSet()
     val covers = BitSet()
 
@@ -222,7 +224,8 @@ internal class SignalIndex(nodes: List<BakedNode>) {
             if (w.binding.isMediaBinding || covers[i] || node.rules.any { it.key.isMediaBinding })
                 media.set(i)
             if (node.rules.any { it.key.isTimedMediaSignal }) timedMediaRules.set(i)
-            if (node.rules.any { it.key.startsWith("media:bay.") }) bayRules.set(i)
+            if (w.binding.isBayBinding || node.rules.any { it.key.isBayBinding }) bayRules.set(i)
+            if (w.binding.isAlertBinding || node.rules.any { it.key.isAlertBinding }) alerts.set(i)
             var bits = node.inputs
             // Conditions inside a state are inputs, never unconditional visibility gates.
             // A currently hidden state must be woken by the next matching signal.
@@ -234,7 +237,8 @@ internal class SignalIndex(nodes: List<BakedNode>) {
                     if (key.isRuntimeBinding) runtime.set(i)
                     if (key.isMediaBinding) media.set(i)
                     if (key.isExtraMedia) extraMedia.set(i)
-                    if (key.startsWith("media:bay.")) bayRules.set(i)
+                    if (key.isBayBinding) bayRules.set(i)
+                    if (key.isAlertBinding) alerts.set(i)
                     if (key.isTimedMediaSignal) timedMediaRules.set(i)
                 }
             }

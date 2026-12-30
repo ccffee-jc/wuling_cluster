@@ -1,5 +1,6 @@
 package org.wulingcluster.theme
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -956,6 +957,16 @@ internal class F510sAmapNavVectorRenderer(showRoadMessages: Boolean = false) {
     private var officialFooter: F510sNavWidgets? = null
     private val motionController = NavRoadMotionController()
     private val laneLayout = NavLaneLayout()
+    // Different editable nodes can be clipped, hidden, moved or reordered. The first
+    // visible one prepares the frame, and all subsequent layers reuse the same plan.
+    private var layerState: StandardVehicleState? = null
+    private var layerSnapshot = ClusterNavSnapshot.EMPTY
+    private var layerTime = 0L
+    private var layerAssist = NavAssistDisplay.NONE
+    private var layerMessageBottom = ROAD_TOP
+    private var layerAdvance = false
+    private var layerSim = false
+    private var layerFallback = false
     private val displayLight = NavDisplayLight()
     private val cruiseLights = NavCruiseLights()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -982,6 +993,8 @@ internal class F510sAmapNavVectorRenderer(showRoadMessages: Boolean = false) {
     private var distance = logic.formatDistance(0)
 
     fun resetMotionState() {
+        layerState = null
+        layerSnapshot = ClusterNavSnapshot.EMPTY
         motionController.reset()
         laneLayout.reset()
         displayLight.reset()
@@ -990,9 +1003,7 @@ internal class F510sAmapNavVectorRenderer(showRoadMessages: Boolean = false) {
     fun clearCache() {
         directions.clear()
         lastDistance = Int.MIN_VALUE
-        motionController.reset()
-        laneLayout.reset()
-        displayLight.reset()
+        resetMotionState()
         assets.clearCache()
         road.clearCache()
         widgets.clearCache()
@@ -1031,6 +1042,15 @@ internal class F510sAmapNavVectorRenderer(showRoadMessages: Boolean = false) {
         }
     }
 
+    private fun drawLayer(canvas: Canvas, layer: RoadLayer, params: ThemeVisualParams, roadCar: Bitmap?) {
+        if (layer.assist) {
+            if (layerAssist.hasRoadGraphics) assistRoad?.draw(canvas, style.p.m5, layerAssist,
+                layerMessageBottom, if (laneLayout.hasProtocolData) road else null, layerTime, layer)
+        } else {
+            road.draw(canvas, laneLayout, motionController.motion, params, layer, roadCar)
+        }
+    }
+
     fun render(
         canvas: Canvas,
         snapshot: ClusterNavSnapshot?,
@@ -1049,6 +1069,8 @@ internal class F510sAmapNavVectorRenderer(showRoadMessages: Boolean = false) {
         visualParams: ThemeVisualParams = ThemeVisualParams.EMPTY,
         inlineRoadMessages: Boolean = true,
         standbySurface: Boolean = false,
+        roadLayer: RoadLayer? = null,
+        roadCar: Bitmap? = null,
     ) {
         val saved = canvas.save()
         try {
@@ -1061,6 +1083,18 @@ internal class F510sAmapNavVectorRenderer(showRoadMessages: Boolean = false) {
                 canvas.clipRect(logic.STAGE_LEFT, logic.STAGE_TOP, logic.STAGE_RIGHT, logic.STAGE_BOTTOM)
                 canvas.clipRect(logic.STAGE_LEFT, logic.STAGE_TOP, logic.STAGE_RIGHT, footer.bottom)
             }
+            val snap = snapshot ?: ClusterNavSnapshot.EMPTY
+            // Layered widgets share a renderer only within their own source (navigation
+            // or vehicle). Widget colours and transforms intentionally remain per leaf.
+            val part = roadLayer?.takeIf { roadOnly && !fullBleed && !standbySurface && vehicleState != null }
+            if (part != null && vehicleState === layerState && snap === layerSnapshot &&
+                layerTime == nowElapsedMs && layerAdvance == navRoadAdvance &&
+                layerSim == allowNavRoadSimSpeed && layerFallback == allowNavRoadOfflineFallback) {
+                style.prepare(palette, driveMode)
+                drawLayer(canvas, part, visualParams, roadCar)
+                return
+            }
+            layerState = null
             val notice = messages?.takeIf { vehicleState != null && !fullBleed }
             val assist = if (notice != null && vehicleState != null)
                 NavAssistDisplay.resolve(vehicleState) else NavAssistDisplay.NONE
@@ -1071,7 +1105,6 @@ internal class F510sAmapNavVectorRenderer(showRoadMessages: Boolean = false) {
                 style.prepare(palette, driveMode)
                 assets.prepareEgoCar(vehicleState)
                 // 环境光由共享壳体全屏烘焙。这里仅绘制前景，不在裁剪边界叠加光场。
-                val snap = snapshot ?: ClusterNavSnapshot.EMPTY
                 val mode = logic.effectiveMode(snap)
                 val visual = if (mode == NavMode.NAVIGATING) guidance(snap, nowElapsedMs) else null
                 if (visual != null) laneLayout.update(snap.lanes, nowElapsedMs) else laneLayout.reset()
@@ -1121,8 +1154,20 @@ internal class F510sAmapNavVectorRenderer(showRoadMessages: Boolean = false) {
                             motion.advance(nowElapsedMs, speed, 0f, 0, rolling = speed > 0f)
                         }
                     }
-                    road.draw(canvas, logic.ROAD_TOP, mode != NavMode.NAVIGATING, visual, laneLayout, motion,
-                        snap.location, warningBottomY = messageBottom, params = visualParams)
+                    road.prepare(laneLayout, messageBottom)
+                    if (part != null) {
+                        layerState = vehicleState
+                        layerSnapshot = snap
+                        layerTime = nowElapsedMs
+                        layerAdvance = navRoadAdvance
+                        layerSim = allowNavRoadSimSpeed
+                        layerFallback = allowNavRoadOfflineFallback
+                        layerAssist = assist
+                        layerMessageBottom = messageBottom
+                        drawLayer(canvas, part, visualParams, roadCar)
+                        return
+                    }
+                    road.draw(canvas, laneLayout, motion, visualParams)
                     if (laneLayout.hasProtocolData) roadWithLanes = road
                     if (!roadOnly) {
                         if (visual != null) {

@@ -37,7 +37,8 @@ internal class BakeCache private constructor(private val file: File, private val
             field(model)
             field(platform)
             field(theme.manifest.toJson().toString())
-            field(theme.toLayoutJson().toString())
+            // A new template can change the painted leaves without changing the saved instrument.
+            field(theme.renderLayout.toLayoutJson().toString())
             val buffer = ByteArray(16384)
             for (path in theme.assets().sorted()) {
                 val asset = File(theme.rootDirPath).child(path)

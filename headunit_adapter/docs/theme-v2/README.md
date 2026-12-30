@@ -32,6 +32,38 @@
 
 组件内的节点同样计入每个布局的 1000 个节点、32 层上限。单独制作卡片时可以只画卡片。应用完整主题时，每个布局仍要保留不受条件、分页和动画影响的常显置顶车速。
 
+### 官方组件的静态布局
+
+32 种有原生入口的官方组件从[内置组件目录](../../android/core-theme/src/main/resources/org/wulingcluster/theme/components/catalog.json)加载 V2 布局。每份布局只解析一次。未拆分的 `INSTRUMENT` 在文件和节点树中保持原样。编辑画布、预览和投屏使用同一份只读绘制布局，按文档缓存。拆分时直接将相同的布局写为可编辑节点，保留父级关系和显示规则。嵌套的限速牌、服务区等可以继续拆分。渲染内部的临时 ID 不参与编辑或导出。若展开某个组件会超过布局上限，绘制时保留整个原生组件，避免只显示部分子项。
+
+智能副舱、导航顶栏及底栏的相关文字或图形可通过 `params.colorRole` 跟随仪表配色。可用值为 `ink`、`sub`、`divider`、`slot`、`turn`、`lyric`、`fuel`、`mute`。节点同时保存日夜色值。默认色值随金色或蓝色方案切换，在某一模式改成自选颜色后，该模式使用自选值。没有此参数的普通节点保持原配色。发布共享主题时保留绘制参数。
+
+#### 新增只由现有节点组成的内置模板
+
+入口目录是 `android/core-theme/src/main/resources/org/wulingcluster/theme/components/`，与 APK 一同打包。以[车况告警摘要](../../android/core-theme/src/main/resources/org/wulingcluster/theme/components/alert_summary/layout.json)为例，在 `catalog.json` 的 `components` 数组中登记一项。
+
+```json
+{"id": "alert_summary", "group": "SAFETY", "layout": "alert_summary/layout.json"}
+```
+
+1. 选定唯一的小写 ID，目录和 ID 同名。分类使用 `SAFETY`、`VEHICLE`、`NAV`、`MEDIA`、`INFO` 或 `GAUGE`。现有原生组件使用 `kind` 标识，普通新模板使用 `id`，不需要新增 Kotlin 枚举或注册绘制类。
+2. 在对应目录放置 V2 `layout.json`。首个节点是唯一、未锁定的根 `GROUP`，其名称和宽高决定卡片名称与设计尺寸。其余节点用 `parentId` 挂到组内。模板可以直接使用绑定、可见条件、图形、状态样式和行为。可从已有主题中取一个分组及其后代，将根节点的父级清空，坐标归零，锚点设为左上。
+3. 普通模板随附的图像与字体分别放在同目录的 `assets/` 和 `fonts/`，节点使用相对路径。插入会复制相关文件并重写引用。重新构建后，在「官方模板」找到该模板，插入、保存并导出完整主题，核对日夜样式和资源完整性。
+4. 具有专用行为的原生条目可另外指定 `compact` 和 `footer` 尺寸变体，`accent` 列出继承原组件强调色的节点 ID。表盘、能源和里程的部分专用叶中，`params.viewBox` 是画笔原始坐标。修改位置时编辑 `transform`。完全自绘文字或图形可以直接使用普通 V2 节点。
+
+#### 副舱与告警信号
+
+`bay.currentPage` 返回 `music`、`trip`、`tires` 或 `faults`。副舱各页用 `media:bay.music`、`media:bay.trip`、`media:bay.tires`、`media:bay.faults` 控制显隐，手动翻页后的提醒用 `media:bay.reminder`。副舱选页、逐轮告警判定和新增故障抢占由基座统一计算。主题可以读取这些结果并自由组合显示。原有安全顶栏与原车告警独立保留。
+
+| 绑定 | 含义 |
+| --- | --- |
+| `alert.active`、`alert.takeover` | 有未解除的关键故障或胎压异常、当前告警是否正在抢占副舱。手动翻页时二者可能不同 |
+| `alert.level`、`alert.type` | 0 正常、1 胎压、2 关键故障，类型分别为 `none`、`tire`、`critical` |
+| `alert.title`、`alert.summary`、`alert.message` | 标题、摘要、所有有效条目 |
+| `alert.count`、`alert.item.0` 到 `alert.item.9` | 总条数及按优先级排列的各项，多个异常轮位合并为一条胎压告警 |
+
+可在根组使用 `gt:alert.count:0`，每行用 `has:alert.item.0` 等条件。车况失效时告警读数不可用。旧版已展开布局沿用已保存的图层和规则。相同版本号的早期调试包可能缺少新信号和绘制能力，接收端需使用本次构建或更新版本。
+
 ## 在仓库根目录打包示例
 
 ```bash
@@ -187,20 +219,21 @@ python3 -m zipfile -c /tmp/travel.wctheme.zip headunit_adapter/docs/theme-v2/exa
 | `CRUISE` | `native.cruise.indicator`、`native.cruise.ring` | 巡航工作灯和速度环 |
 | `ENERGY` | `native.fuel` | 原车油量图标 |
 | `ALERTS` | `native.alert.vehicle`、`native.alert.assist` | 车辆和辅助驾驶两路提示 |
-| `ASSIST_ROAD`、`NAV_LANES` | `native.road.surface`、`native.road.messages` | 道路投影、车模和独立的路面提示 |
+| `ASSIST_ROAD`、`NAV_LANES` | `native.road.*` | 共用投影和避让的独立道路图层，旧包的 `native.road.surface` 仍兼容 |
 | `NAV_TOP_BAR`、`SAFETY_BAR` | 分别用 `native.top.lamps`、`native.safety.lamps` | 原车灯带、挡位等 |
-| `NAV_BAY` | `native.bay.alerts` | 胎压页、告警详情和翻页提醒 |
+| `NAV_BAY` | `native.bay.spectrum`、`native.bay.progress` | 播放频谱和进度光效。旧包的 `native.bay.alerts` 继续绘制胎压页、故障详情和翻页提醒 |
 
 文字、图片和图形也可以使用专用绘制。官方左翼、右翼、总里程和小计分别使用 `native.dial.*`、`native.energy.*`、`native.odo.*` 以保留原厂光效、字形和动态间距。限速牌的外圈、底色和数字分别使用 `native.nav.limitRim`、`native.nav.limitFace`、`native.nav.limitLabel`。分段条使用 `native.gauge.segments` 保留未点亮轨道。以上标识随对应节点保存，不依赖本地组件库。
 
 - 副舱音乐组和行程组分别使用 `media:bay.music` 与 `media:bay.trip` 条件。它们读取副舱当前选中的面板。请保留承载副舱行为的 `NAV_BAY` 子节点，并检查主题分页是否占用方向盘翻页键。
 - 油表数字可绑定 `vehicle.fuel_gauge_percent`。插混车油量有效时，它按原车分段刻度换算成整数百分比。绘制原车油量条仍用 `fuel.bars` 和 0 至 100 的量程，避免重复换算。
-- `NAVIGATION`、`NAV_LANES`、`ASSIST_ROAD` 的道路绘制项在 `params` 中接受 `roadGlow`、`roadDashCount`（3 至 12）、`roadCarScale`（0.7 至 1）。路面、虚线和引导线的颜色键分别为 `roadPavement`、`roadDash`、`roadRail` 后接 `Dark` 或 `Light`。省略时跟随色板。车辆报告的智驾标线和告警颜色仍由车辆状态决定。
+- `NAVIGATION`、`NAV_LANES`、`ASSIST_ROAD` 的道路绘制项在 `params` 中接受 `roadGlow`、`roadDashCount`（3 至 12）、`roadCarScale`（0.7 至 1）。路面、虚线、引导线、边界、推荐车道底色分别使用 `roadPavement`、`roadDash`、`roadRail`、`roadEdge`、`roadWash` 后接 `Dark` 或 `Light`。省略时跟随色板。车辆报告的智驾标线和告警颜色仍由车辆状态决定。
+- `native.road.ego` 可指定 `assetDark` 和 `assetLight` 的整车图。只提供一张时会复用。定位和缩放由道路投影处理。使用整车图会停用原厂门灯叠加，清除两张图片即可恢复。
 - `MAP_FULLBLEED` 可选 `nav.fullbleed` 全幅或 `nav.card` 圆角卡片。`params` 中的 `carWidth`、`carHeight`、`carGround` 使用 1280×480 地图坐标。`showLimit`、`showTrafficLight`、`showCamera`、`showFooter` 和 `showCruiseHud` 控制限速、红绿灯、电子眼、行程和巡航提示。
 
 ### 内置车模展开
 
-转换独立 `CAR` 节点时，F510S 生成 31 个 `IMAGE`，F510C 生成 26 个 `IMAGE`。两种车模都另有一个地面阴影。F410S 继续使用内置矢量绘制。导航道路内随透视变化的车模仍由道路节点绘制。
+内置部件使用 `components/car/F510S/layout.json` 和 `components/car/F510C/layout.json`。其中图片坐标相对原始车身，`assets/` 对应内置素材资源根目录，图层顺序与门灯条件由同一份文件提供。转换独立 `CAR` 节点时，F510S 生成 31 个 `IMAGE`，F510C 生成 26 个 `IMAGE`。两种车模都另有一个地面阴影。F410S 继续使用内置矢量绘制。导航道路内随透视变化的车模仍由道路节点绘制。
 
 - `native.car.part` 使用包内原始 PNG。各图可以有不同的尺寸。相同层级按布局顺序绘制。保留 `params` 里的原始矩形、偏移和缩放参数，编辑位置与大小时调整节点的 `transform`。这样可以保留光束、轮胎接地点和非整数像素采样位置。
 - `native.car.shadow` 使用独立的 `BACKGROUND` 绘制渐变阴影。门灯由各图的 `effects` 和 `body:`、`body_off:` 组合条件控制。车身信号失效时保留闭门姿态。分享时会带上暂时隐藏的图片。

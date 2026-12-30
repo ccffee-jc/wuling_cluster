@@ -19,7 +19,7 @@ internal fun carTemplateLayers(model: String): Map<String, List<NavCarLayer>> {
     val poses = doors.fold(listOf(0)) { poses, door -> poses + poses.map { it or door.mask } }
     val result = linkedMapOf<String, List<NavCarLayer>>()
     fun visible(word: Int) = layout.filter { it.visible(word) }
-    fun base(layer: NavCarLayer) = layer === NavCarLayout.originalS || layer.name == "NomCar"
+    fun base(layer: NavCarLayer) = layer.isBase
     fun variants(key: String, select: (Int) -> List<NavCarLayer>) {
         val seen = mutableSetOf<List<NavCarLayer>>()
         for (pose in poses) {

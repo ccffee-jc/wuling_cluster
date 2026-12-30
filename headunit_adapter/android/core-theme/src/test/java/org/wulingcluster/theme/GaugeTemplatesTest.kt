@@ -7,6 +7,41 @@ import org.wulingcluster.theme.ClusterComponent.*
 
 class GaugeTemplatesTest {
     @Test
+    fun ordinaryGaugesKeepAssetNodesAndCustomisationDoesNotChangeCachedLayouts() {
+        for (kind in GaugeTemplates.kinds) {
+            val regular = kind.create("source", kind.width, kind.height)
+            val asset = ComponentAssets.children(kind)
+            val before = asset.toList()
+            assertEquals(before, GaugeTemplates.children(kind, regular.copy(label = "测试", x = 27, opacity = 76)))
+            val edited = GaugeTemplates.children(kind, regular.copy(accentColor = "#9A67D3", modeTint = !regular.modeTint))
+            assertTrue(edited.any { it.accentColor == "#9A67D3" })
+            assertEquals(before.map { it.id }, edited.map { it.id })
+            for ((a, b) in before.zip(edited)) {
+                assertEquals(a, b.copy(modeTint = a.modeTint, colorDark = a.colorDark, colorLight = a.colorLight,
+                    accentColor = a.accentColor))
+            }
+            assertEquals(before, ComponentAssets.children(kind))
+        }
+    }
+
+    @Test
+    fun switchingAMeterInputRetainsTheAssetShapeAndDropsUnrelatedAlerts() {
+        val regular = SEGMENTS.create("source", SEGMENTS.width, SEGMENTS.height)
+        val asset = ComponentAssets.children(SEGMENTS).single()
+        val fuel = GaugeTemplates.children(SEGMENTS, regular.copy(binding = "fuel_bars")).single()
+        val speed = GaugeTemplates.children(SEGMENTS, regular.copy(binding = "speed_kmh", max = 180f)).single()
+        val low = StandardVehicleState(powertrain = "PHEV", fuelBars = 14, soc = 5)
+        assertEquals(asset.effects?.shape, fuel.effects?.shape)
+        assertEquals(asset.effects?.shape, speed.effects?.shape)
+        assertNotNull(asset.effects?.matching(low))
+        assertNotNull(fuel.effects?.matching(low))
+        assertNull(fuel.effects?.matching(low.copy(fuelBars = 15)))
+        assertNull(speed.effects?.matching(low))
+        assertEquals("has:vehicle.speed", speed.condition)
+        assertEquals(180f, speed.max, 0f)
+    }
+
+    @Test
     fun allGaugesArePortableBoundedNodesWithoutTemplateDependencies() {
         assertEquals(setOf(NEEDLE, TRAIL, SEGMENTS, POWER_RAIL), GaugeTemplates.kinds)
         for (kind in GaugeTemplates.kinds) {

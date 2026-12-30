@@ -16,7 +16,9 @@ internal val String.isNavBinding get() = startsWith("nav.") || startsWith("nav:"
 internal val String.isRuntimeBinding get() = startsWith("app.") || startsWith("app:") ||
     startsWith("system.") || startsWith("media.online.")
 internal val String.isExtraMedia get() = (startsWith("media.") && !startsWith("media.online.")) || startsWith("media:")
-internal val String.isMediaBinding get() = startsWith("media_") || isExtraMedia
+internal val String.isBayBinding get() = startsWith("media:bay.") || this == "bay.currentPage" || this == "alert.takeover"
+internal val String.isAlertBinding get() = startsWith("alert.") || isBayBinding
+internal val String.isMediaBinding get() = startsWith("media_") || isExtraMedia || isBayBinding
 
 internal object RuntimeBindings {
     val names = mapOf(
@@ -178,7 +180,17 @@ internal object RuntimeBindings {
         "system.second" to "系统秒",
         "system.timestamp_ms" to "系统时间戳毫秒",
         "system.timezone" to "系统时区",
-    )
+    ) + mapOf(
+        "alert.active" to "当前有关键故障或胎压告警",
+        "alert.level" to "告警等级（0 正常、1 胎压、2 关键故障）",
+        "alert.type" to "最高告警类型（none / tire / critical）",
+        "alert.title" to "当前告警标题",
+        "alert.message" to "全部告警内容",
+        "alert.summary" to "副舱告警简述",
+        "alert.count" to "告警项数（胎压合计一项）",
+        "alert.takeover" to "告警正在抢占副舱",
+        "bay.currentPage" to "副舱实际页面（music / trip / tires / faults）",
+    ) + (0..9).associate { "alert.item.$it" to "告警明细第 ${it + 1} 项" }
     val numeric = (names.keys - setOf(
         "app.previousThemeId", "app.sentFrames", "app.clusterDecodedFrames", "app.restartSupport", "app.device.modelId",
         "app.device.displayName", "app.device.detectedBy", "app.device.swVersion", "app.confirmation.lastAtMs",
@@ -189,7 +201,8 @@ internal object RuntimeBindings {
         "media.track_revision", "media.sequence", "media.captured_ms", "media.cover_revision",
         "media.lyrics_revision", "media.unavailable_reason", "system.date", "system.time",
         "system.weekday_text", "system.timestamp_ms", "system.timezone",
-    )).toList()
+        "alert.type", "alert.title", "alert.message", "alert.summary", "bay.currentPage",
+    )).filterNot { it.startsWith("alert.item.") }
     val conditions = mapOf(
         "app:ready" to "投屏会话就绪", "app:fresh" to "仪表数据新鲜",
         "app:video" to "控制与图像通道已连接",
@@ -199,6 +212,9 @@ internal object RuntimeBindings {
         "media:bridge" to "音乐桥可用",
         "media:bay.music" to "智能副舱显示音乐",
         "media:bay.trip" to "智能副舱显示行程",
+        "media:bay.tires" to "智能副舱显示胎压或胎压告警",
+        "media:bay.faults" to "智能副舱显示关键故障详情",
+        "media:bay.reminder" to "智能副舱显示未解除的告警提醒",
     )
 
     fun sample(wallTime: Long = System.currentTimeMillis()): Map<String, Any?> = buildMap {
@@ -227,6 +243,7 @@ internal class BindingFrame(
     private val music: L31MusicRenderState? = null,
     val runtime: Map<String, Any?> = emptyMap(),
     val selectedBay: L31RightBayMode? = null,
+    val alerts: AlertSnapshot = AlertSnapshot.unavailable,
 ) {
     private val track = music?.snapshot
     private val hasTrack = track?.hasTrack == true
@@ -264,7 +281,7 @@ internal class BindingFrame(
                 (100f * (position - start) / (end - start)).coerceIn(0f, 100f) else null
         }
         "media.remaining_ms" -> duration?.minus(position)
-        else -> runtime[key]
+        else -> if (key.isAlertBinding) alerts.value(key, selectedBay) else runtime[key]
     }
 
     fun number(key: String): Float? {
@@ -295,6 +312,7 @@ internal class BindingFrame(
         "media:track" -> hasTrack
         "media:bay.music" -> selectedBay == L31RightBayMode.MUSIC
         "media:bay.trip" -> selectedBay == L31RightBayMode.TRIP
+        "media:bay.tires", "media:bay.faults", "media:bay.reminder" -> alerts.matches(rule, selectedBay)
         "media:lyrics" -> value("media.has_lyrics") == true
         "media:cover" -> value("media.has_cover") == true
         "media:bridge" -> track?.bridgeAvailable == true
@@ -314,7 +332,8 @@ internal class BindingFrame(
         ) {
             current = BindingFrame(nav ?: ClusterNavSnapshot.EMPTY, now, music,
                 if (theme.usesRuntimeBindings) RuntimeBindings.sample() else emptyMap(),
-                if (theme.usesNavBay && state != null) L31AuroraWingLogic.selectedBay(state, prefs, music) else null)
+                if (theme.usesNavBay && state != null) L31AuroraWingLogic.selectedBay(state, prefs, music) else null,
+                AlertSnapshot.read(state))
             if (theme.usesMusicWidgets || theme.usesMediaAmbient || theme.usesMediaCover) {
                 if (music != null) ThemeMediaState.update(music, now) else ThemeMediaState.reset()
             }

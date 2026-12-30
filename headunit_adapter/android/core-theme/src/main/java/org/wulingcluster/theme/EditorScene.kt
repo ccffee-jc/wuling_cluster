@@ -40,11 +40,13 @@ class EditorScene(
     }
 
     val items: List<Item>
+    internal val paintItems: List<Item>
     val slotGuides: List<ThemeWidget>
     private val visible: Map<String, Item>
 
     init {
-        BindingFrame.preview(scene.theme, nav, now, music, state, prefs)
+        val drawing = scene.theme.renderLayout.scene
+        BindingFrame.preview(drawing.theme, nav, now, music, state, prefs)
         val normal = mutableListOf<Item>()
         val foreground = mutableListOf<Item>()
         for (w in scene.ordered) {
@@ -83,6 +85,18 @@ class EditorScene(
         }
         items = normal + foreground
         visible = items.associateBy { it.widget.id }
+        // Preserve selection and hit testing against the source. Reuse original items for
+        // effects and lamp overrides, so an animated node remains pickable at its drawn pose.
+        paintItems = if (drawing === scene) items else buildList {
+            for (w in drawing.ordered) {
+                if (w.type == WidgetType.GROUP) continue
+                if (w.id in scene.nodes) {
+                    if (w.id !in selected || !w.isLampNode || mode == LampView.SIMULATED)
+                        visible[w.id]?.let { add(it) }
+                } else if (drawing.shown(w, state)) add(Item(w, state))
+            }
+            addAll(foreground)
+        }
         for (item in items) if (item.widget.effects != null) {
             item.pose = EffectPlayer().resolve(item.widget, item.sample, now)
         }

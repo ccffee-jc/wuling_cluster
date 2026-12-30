@@ -1,0 +1,72 @@
+{
+  "nodes": [
+    {
+      "id": "template_root", "label": "专辑封面", "parentId": "", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 144, "height": 144},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "placeholder", "label": "封面底色", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 144, "height": 144},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#263f54", "colorLight": "#b9cfdf", "effects": {"shape": {}}, "cornerRadius": 9.473684310913086, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "ring_26", "label": "唱片纹路 26", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 13, "y": 13, "width": 117, "height": 117},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"shape": {"kind": "ELLIPSE", "filled": false}}, "cornerRadius": 0, "max": 100, "min": 0, "opacity": 62, "overflow": "fit", "stroke": 3.4909093379974365},
+        {"condition": "eq:media.has_cover:0", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "ring_20", "label": "唱片纹路 20", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 26, "y": 26, "width": 91, "height": 91},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"shape": {"kind": "ELLIPSE", "filled": false}}, "cornerRadius": 0, "max": 100, "min": 0, "opacity": 62, "overflow": "fit", "stroke": 3.4909093379974365},
+        {"condition": "eq:media.has_cover:0", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "ring_14", "label": "唱片纹路 14", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 39, "y": 39, "width": 65, "height": 65},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"shape": {"kind": "ELLIPSE", "filled": false}}, "cornerRadius": 0, "max": 100, "min": 0, "opacity": 62, "overflow": "fit", "stroke": 3.4909093379974365},
+        {"condition": "eq:media.has_cover:0", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "ring_8", "label": "唱片纹路 8", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 53, "y": 53, "width": 38, "height": 38},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"shape": {"kind": "ELLIPSE", "filled": false}}, "cornerRadius": 0, "max": 100, "min": 0, "opacity": 62, "overflow": "fit", "stroke": 3.4909093379974365},
+        {"condition": "eq:media.has_cover:0", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "note", "label": "唱片圆心", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 61, "y": 61, "width": 22, "height": 22},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#92d7ff", "colorLight": "#005a89", "effects": {"shape": {"kind": "ELLIPSE"}}, "cornerRadius": 0, "max": 100, "min": 0, "overflow": "fit", "stroke": 3.4909093379974365},
+        {"condition": "eq:media.has_cover:0", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "art", "label": "实时封面", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 144, "height": 144},
+      "components": [
+        {"type": "IMAGE", "visual": "native.music.cover", "cornerRadius": 9.473684310913086, "dynamic": "media.cover", "imageFit": "crop", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "edge", "label": "封面边线", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 144, "height": 144},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"shape": {"filled": false}}, "cornerRadius": 9.473684310913086, "max": 100, "min": 0, "opacity": 41, "overflow": "fit", "stroke": 1}
+      ]
+    }
+  ]
+}

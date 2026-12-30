@@ -34,96 +34,99 @@ object NavCarSignals {
     }
 }
 
-/** 固件控件相对 NomCar 的原始偏移，按数组顺序叠加。车门和前照灯光束可延伸到底图之外。 */
-internal class NavCarLayer(
-    val name: String,
-    val x: Int,
-    val y: Int,
-    val mask: Int = 0,
-    val expected: Int = mask,
-) {
-    val beamReach = if (mask == NavCarSignals.LOW_BEAM || mask == NavCarSignals.HIGH_BEAM) -y else 0
+/**
+ * A packaged V2 IMAGE, positioned in the original body bitmap's coordinate space.
+ * Compile its single visibility rule once. The drawing loop never parses JSON or
+ * allocates signal strings, and splitting reuses the original state definition.
+ */
+internal class NavCarLayer(val node: ThemeWidget) {
+    val name = node.id
+    val x = node.x
+    val y = node.y
+    val isBase = node.paramsValue.bool("carBase", false)
+    val beamReach = if (node.paramsValue.bool("beam", false)) -y else 0
+
+    val mask: Int
+    val expected: Int
+
+    init {
+        var bits = 0
+        var active = 0
+        node.effects?.let { fx ->
+            // A closed part stays visible when no body word is available. It has
+            // one hide-on-open rule. Other parts require a matching, valid word.
+            val rule = requireNotNull(fx.states.singleOrNull()) { "车模显隐状态数量无效：$name" }
+            require(rule.conditions.isNotEmpty() &&
+                fx == WidgetEffects(states = listOf(StateStyle(rule.conditions, hidden = !fx.hideDefault)),
+                    hideDefault = fx.hideDefault)) { "车模图层只支持一条显隐规则：$name" }
+            for (condition in rule.conditions) {
+                val op = condition.substringBefore(':')
+                require(op == "body" || op == "body_off") { "车模条件无效：$condition" }
+                val bit = requireNotNull(InstrumentSignals.body.firstOrNull {
+                    it.key == condition.substringAfter(':')
+                }) { "车身信号不存在：$condition" }.mask
+                require(bits and bit == 0) { "车模条件重复：$name · $condition" }
+                bits = bits or bit
+                if (op == "body") active = active or bit
+            }
+            if (!fx.hideDefault) {
+                require(rule.conditions.size == 1 && active != 0) { "关门姿态需要一条开门隐藏条件：$name" }
+                active = 0
+            } else {
+                require(active != 0) { "默认隐藏图层缺少有效的开启信号：$name" }
+            }
+        }
+        mask = bits
+        expected = active
+    }
 
     fun topFromNose(scale: Float, beamScale: Float) = y * if (beamReach > 0) beamScale else scale
 
     fun visible(word: Int): Boolean = word and mask == expected
 
-    fun resource(modelId: String): String =
-        if (this === NavCarLayout.originalS) F510sNavVectorAssets.OEM_CAR_RESOURCE
-        else "/org/wulingcluster/theme/navcar/$modelId/$name.png"
+    fun resource(modelId: String): String {
+        val asset = node.assetDark
+        val file = asset.substringAfterLast('/')
+        require(file.endsWith(".png") && NavCarLayout.validId.matches(file.removeSuffix(".png")) &&
+            (asset == "assets/navcar/$modelId/$file" || asset == "assets/$file")) {
+            "车模图片路径无效：$asset"
+        }
+        return "/org/wulingcluster/theme/" + asset.removePrefix("assets/")
+    }
 }
 
 internal object NavCarLayout {
-    val f510c = with(NavCarSignals) {
-        arrayOf(
-            NavCarLayer("NomCar", 0, 0),
-            NavCarLayer("NomCarDoorTailC", 36, 12, TAIL, 0),
-            NavCarLayer("NomCarDoorTailO", 36, 12, TAIL),
-            NavCarLayer("NomCarDoorLeftFC", -2, -1, LEFT_FRONT, 0),
-            NavCarLayer("NomCarDoorLeftFO", -2, -1, LEFT_FRONT),
-            NavCarLayer("NomCarDoorLeftRC", -5, 6, LEFT_REAR, 0),
-            NavCarLayer("NomCarDoorLeftRO", -5, 6, LEFT_REAR),
-            NavCarLayer("NomCarDoorRightFC", 88, -2, RIGHT_FRONT, 0),
-            NavCarLayer("NomCarDoorRightFO", 88, -2, RIGHT_FRONT),
-            NavCarLayer("NomCarDoorRightRC", 88, 6, RIGHT_REAR, 0),
-            NavCarLayer("NomCarDoorRightRO", 88, 6, RIGHT_REAR),
-            NavCarLayer("NomCarTurnLeft", 23, 7, TURN_LEFT or LEFT_FRONT, TURN_LEFT),
-            NavCarLayer("NomCarTurnLeft_DoorOpen", 20, 4, TURN_LEFT or LEFT_FRONT),
-            NavCarLayer("NomCarTurnRight", 87, 7, TURN_RIGHT or RIGHT_FRONT, TURN_RIGHT),
-            NavCarLayer("NomCarTurnRight_DoorOpen", 87, 3, TURN_RIGHT or RIGHT_FRONT),
-            NavCarLayer("NomCarPosition_DoorClose", 21, 41, POSITION or TAIL, POSITION),
-            NavCarLayer("NomCarPositionL_DoorOpen", 21, 35, POSITION or TAIL),
-            NavCarLayer("NomCarPositionM_DoorOpen", 38, 9, POSITION or TAIL),
-            NavCarLayer("NomCarPositionR_DoorOpen", 91, 38, POSITION or TAIL),
-            NavCarLayer("NomCarReversingLight", 52, 72, REVERSE),
-            NavCarLayer("NomCarRearFog", 50, 70, REAR_FOG),
-            NavCarLayer("NomCarBrakeL", 21, 34, BRAKE),
-            NavCarLayer("NomCarBrakeR", 91, 41, BRAKE),
-            NavCarLayer("NomCarBrakeH", 56, 31, BRAKE or TAIL, BRAKE),
-            NavCarLayer("NomCarHighBeam", 30, -27, HIGH_BEAM),
-            NavCarLayer("NomCarLowBeam", 22, -15, LOW_BEAM),
-        )
+    val f510c by lazy { load("F510C") }
+    val f510s by lazy { load("F510S") }
+
+    val validId = Regex("[a-zA-Z0-9_]{1,128}")
+
+    private fun load(model: String): Array<NavCarLayer> {
+        val path = "/org/wulingcluster/theme/components/car/$model/layout.json"
+        val json = requireNotNull(javaClass.getResourceAsStream(path)) { "缺少内置车模 $model" }
+            .bufferedReader().use { parseThemeJson(it.readText()) }
+        return decode(model, ThemePackage.parseWidgets(json, 2))
     }
 
-    // 原车底图已含闭合尾门。侧门仍需独立叠加，后视镜在前门图中。
-    val originalS = NavCarLayer("f510s_oem_ego_car_rear", 0, 0, NavCarSignals.TAIL, 0)
-
-    val f510s = with(NavCarSignals) {
-        val left = TURN_LEFT or LEFT_FRONT or TAIL
-        val right = TURN_RIGHT or RIGHT_FRONT or TAIL
-        arrayOf(
-            originalS,
-            NavCarLayer("NomCar", 0, 0, TAIL),
-            NavCarLayer("NomCarDoorTailO", 31, 1, TAIL),
-            NavCarLayer("NomCarDoorLeftFC", 1, 0, LEFT_FRONT, 0),
-            NavCarLayer("NomCarDoorLeftFO", 1, 0, LEFT_FRONT),
-            NavCarLayer("NomCarDoorLeftRC", -6, 6, LEFT_REAR, 0),
-            NavCarLayer("NomCarDoorLeftRO", -6, 6, LEFT_REAR),
-            NavCarLayer("NomCarDoorRightFC", 86, 0, RIGHT_FRONT, 0),
-            NavCarLayer("NomCarDoorRightFO", 86, 0, RIGHT_FRONT),
-            NavCarLayer("NomCarDoorRightRC", 86, 6, RIGHT_REAR, 0),
-            NavCarLayer("NomCarDoorRightRO", 86, 6, RIGHT_REAR),
-            NavCarLayer("NomCarReversingLight", 50, 64, REVERSE),
-            NavCarLayer("NomCarRearFog", 50, 64, REAR_FOG),
-            NavCarLayer("NomCarBrakeL", 27, 35, BRAKE or TAIL, BRAKE),
-            NavCarLayer("NomCarBrakeL_RO", 26, 3, BRAKE or TAIL),
-            NavCarLayer("NomCarBrakeR", 72, 35, BRAKE or TAIL, BRAKE),
-            NavCarLayer("NomCarBrakeR_RO", 74, 3, BRAKE or TAIL),
-            NavCarLayer("NomCarBrakeH", 48, 15, BRAKE or TAIL, BRAKE),
-            NavCarLayer("NomCarPosition_DoorClose", 19, 32, POSITION or TAIL, POSITION),
-            NavCarLayer("NomCarPositionL_DoorOpen", 19, 33, POSITION or TAIL),
-            NavCarLayer("NomCarPositionH_DoorOpen", 27, 0, POSITION or TAIL),
-            // F 表示同侧前门，R 表示尾门。后排侧门不改变转向灯位置。
-            NavCarLayer("NomCarTurnLeft_FCRC", 21, 2, left, TURN_LEFT),
-            NavCarLayer("NomCarTurnLeft_FCRO", 21, 2, left, TURN_LEFT or TAIL),
-            NavCarLayer("NomCarTurnLeft_FORC", 19, 2, left, TURN_LEFT or LEFT_FRONT),
-            NavCarLayer("NomCarTurnLeft_FORO", 19, 2, left),
-            NavCarLayer("NomCarTurnRight_FCRC", 75, 7, right, TURN_RIGHT),
-            NavCarLayer("NomCarTurnRight_FCRO", 75, 2, right, TURN_RIGHT or TAIL),
-            NavCarLayer("NomCarTurnRight_FORC", 75, 5, right, TURN_RIGHT or RIGHT_FRONT),
-            NavCarLayer("NomCarTurnRight_FORO", 75, 2, right),
-            NavCarLayer("NomCarLowBeam", -4, -94, LOW_BEAM),
-            NavCarLayer("NomCarHighBeam", -6, -85, HIGH_BEAM),
-        )
+    internal fun decode(model: String, nodes: List<ThemeWidget>): Array<NavCarLayer> {
+        require(nodes.isNotEmpty() && nodes.map { it.id }.distinct().size == nodes.size) {
+            "车模图层为空或标识重复：$model"
+        }
+        // Only ungrouped co-registered PNGs are supported by the native bitmap pass.
+        // Never accept a second rendering behaviour that would be lost on the road.
+        val parts = nodes.map { n ->
+            require(n.type == WidgetType.IMAGE && validId.matches(n.id) && n.id != "shadow" && n.label.isNotBlank() &&
+                n.parentId.isEmpty() && n.anchor == 0 && n.visible && n.opacity == 100 && !n.topSafety &&
+                n.pageFilter == -1 && n.condition.isEmpty() && n.assetLight.isEmpty() && n.binding.isEmpty() &&
+                n.component == null && n.dynamic.isEmpty() && n.wallpaper == null && n.lampKey.isEmpty() &&
+                n.imageFit == "stretch" && n.borderWidth == 0f && n.blinkMs == 0 &&
+                n.width in 1..4096 && n.height in 1..4096 && n.x in -4096..4096 && n.y in -4096..4096
+            ) { "车模图层无效：$model · ${n.id}" }
+            NavCarLayer(n).also { it.resource(model) }
+        }
+        val first = parts.first()
+        require(first.isBase && first.x == 0 && first.y == 0 && first.visible(0) &&
+            first.node.height > OriginalCarParts.BOTTOM_MARGIN) { "车模首层须为默认车身：$model" }
+        return parts.toTypedArray()
     }
 }

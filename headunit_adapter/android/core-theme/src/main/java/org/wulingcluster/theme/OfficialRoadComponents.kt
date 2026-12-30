@@ -1,5 +1,6 @@
 package org.wulingcluster.theme
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import org.wulingcluster.sdk.ClusterNavSnapshot
 import org.wulingcluster.sdk.L31VisualPrefs
@@ -27,6 +28,7 @@ internal class OfficialRoadComponents {
         canvas: Canvas, kind: ClusterComponent, widget: ThemeWidget,
         state: StandardVehicleState, elapsedMs: Long, nav: ClusterNavSnapshot,
         prefs: L31VisualPrefs, roadAdvance: Boolean, allowSimSpeed: Boolean, allowOfflineFallback: Boolean,
+        roadCar: Bitmap? = null,
     ) {
         // 保留独立高德车道控件的待机隐藏语义。常显道路由 ASSIST_ROAD 提供。
         if (kind == ClusterComponent.NAV_LANES && nav.mode == NavMode.STANDBY) return
@@ -50,6 +52,7 @@ internal class OfficialRoadComponents {
                     navigation ?: F510sAmapNavVectorRenderer(showRoadMessages = true).also { navigation = it }
                 }
                 val standby = carOnly && widget.visual == NavigationPart.STANDBY
+                val layer = if (panorama) null else RoadLayer.of(widget.visual)
                 val top = if (standby) Nav.STAGE_TOP + 44f else ROAD_TOP
                 val bottom = if (standby) Nav.STAGE_TOP + 276f else ROAD_BOTTOM
                 canvas.fit(
@@ -67,8 +70,10 @@ internal class OfficialRoadComponents {
                         allowNavRoadSimSpeed = !carOnly && allowSimSpeed,
                         allowNavRoadOfflineFallback = !carOnly && allowOfflineFallback,
                         visualParams = widget.paramsValue,
-                        inlineRoadMessages = panorama || widget.visual != RoadTemplates.SURFACE,
+                        inlineRoadMessages = layer == null && widget.visual != RoadTemplates.SURFACE,
                         standbySurface = standby,
+                        roadLayer = layer,
+                        roadCar = roadCar,
                     )
                 }
             }

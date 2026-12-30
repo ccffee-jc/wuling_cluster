@@ -21,7 +21,8 @@ import org.wulingcluster.hub.ClusterHubRuntime as Hub
 import org.wulingcluster.theme.SignalReadings
 import org.wulingcluster.theme.Signals
 
-private val sources = linkedMapOf("" to "全部", "vehicle" to "车况", "lamp" to "灯位", "nav" to "高德",
+private val sources = linkedMapOf("" to "全部", "vehicle" to "车况", "alert" to "告警", "bay" to "副舱",
+    "lamp" to "灯位", "nav" to "高德",
     "media" to "媒体", "battery" to "电量", "fuel" to "燃油", "system" to "系统", "app" to "应用")
 
 @Composable
@@ -48,7 +49,7 @@ internal fun SignalBrowser() {
                 val state = Hub.vehicle.value
                 val vehicle = if (Hub.link.value.matches(state)) state else state.copy(vehicleFresh = false)
                 SignalReadings.sample(vehicle, Hub.navSnapshot.value, Hub.onlineMusicClient.snapshotMusic(),
-                    SystemClock.elapsedRealtime(), keys)
+                    SystemClock.elapsedRealtime(), keys, Hub.l31VisualPrefs.value)
             }
             delay(1000)
         }

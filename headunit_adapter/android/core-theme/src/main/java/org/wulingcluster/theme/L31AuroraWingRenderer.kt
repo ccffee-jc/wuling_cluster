@@ -1722,18 +1722,7 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
     }
 
     private fun Canvas.warning(x: Float, y: Float, color: Int, day: Boolean) {
-        scratch.fill.shader = null
-        scratch.miscPath.rewind()
-        scratch.miscPath.moveTo(x, y - 12f)
-        scratch.miscPath.lineTo(x + 12f, y + 10f)
-        scratch.miscPath.lineTo(x - 12f, y + 10f)
-        scratch.miscPath.close()
-        scratch.fill.color = color
-        drawPath(scratch.miscPath, scratch.fill)
-        // 感叹号分两笔画，避免小字号字体的点与竖线糊成一条。
-        scratch.fill.color = if (day) Color.WHITE else 0xFF17191C.toInt()
-        drawRoundRect(x - 1.5f, y - 5f, x + 1.5f, y + 2f, 1f, 1f, scratch.fill)
-        drawCircle(x, y + 6f, 1.8f, scratch.fill)
+        BayAlertPaint.warning(this, scratch.miscPath, scratch.fill, x, y, color, day)
     }
 
     private fun drawTires(canvas: Canvas, state: StandardVehicleState, p: M5Tokens, alert: Boolean, critical: Long = 0L) {

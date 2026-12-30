@@ -1,0 +1,42 @@
+{
+  "nodes": [
+    {
+      "id": "template_root", "label": "驱动与回收双向功率条", "parentId": "", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 280, "height": 54},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "rail", "label": "双向功率条", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 32, "width": 280, "height": 16},
+      "components": [
+        {"type": "INSTRUMENT", "component": "POWER_RAIL", "visual": "native.power.rail", "max": 100, "min": -100, "overflow": "fit"},
+        {"source": "vehicle.power_pct", "type": "Binding"},
+        {"condition": "has:vehicle.power_pct", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "regeneration", "label": "回收", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 4, "y": 2, "width": 56, "height": 27},
+      "components": [
+        {"type": "TEXT", "format": "回收", "fontSize": 15, "align": "left", "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"states": [{"colorDark": "#59e2a1", "conditions": ["lt:vehicle.power_pct:0", "le:vehicle.power:0"], "colorLight": "#006344"}]}, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "power", "label": "当前功率", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 65, "y": 0, "width": 150, "height": 32},
+      "components": [
+        {"type": "TEXT", "format": "%s kW", "fontSize": 22, "bold": true, "colorDark": "#f1f8ff", "colorLight": "#112a3f", "effects": {"states": [{"format": "—", "conditions": ["lt:vehicle.power_pct:0", "gt:vehicle.power:0"]}, {"format": "—", "conditions": ["gt:vehicle.power_pct:0", "lt:vehicle.power:0"]}, {"format": "—", "conditions": ["missing:vehicle.power_pct"]}]}, "max": 100, "min": 0, "overflow": "fit", "precision": 0},
+        {"source": "vehicle.power", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "drive", "label": "驱动", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 220, "y": 2, "width": 56, "height": 27},
+      "components": [
+        {"type": "TEXT", "format": "驱动", "fontSize": 15, "align": "right", "colorDark": "#2F7CF6", "colorLight": "#2F7CF6", "effects": {"states": [{"colorDark": "#a6bfd4", "conditions": ["missing:vehicle.power_pct"], "colorLight": "#405b70"}, {"colorDark": "#a6bfd4", "conditions": ["le:vehicle.power_pct:0"], "colorLight": "#405b70"}, {"colorDark": "#a6bfd4", "conditions": ["lt:vehicle.power:0"], "colorLight": "#405b70"}, {"colorDark": "#ffe2b0", "conditions": ["ge:vehicle.power_pct:70"], "colorLight": "#714909"}]}, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    }
+  ]
+}

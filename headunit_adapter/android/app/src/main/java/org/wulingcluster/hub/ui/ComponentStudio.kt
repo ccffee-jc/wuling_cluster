@@ -152,8 +152,11 @@ internal fun ComponentDialogs(s: StudioState) {
                 val prepared = preview?.getOrNull()
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("保留位置、分页和显示条件。可逐项编辑，排版可能有差异，转换后可撤销。", color = BizColors.TextSecondary)
-                    if (doc.scene.world.getValue(n.id).opacity in 1..99) {
+                    val vehicle = n.component == ClusterComponent.CAR
+                    Text(if (vehicle) "按车身和门灯分层，保留位置、分页和显示条件。转换后可撤销。"
+                        else "展开当前布局中的子节点，可逐项编辑。保留位置、分页和显示条件，支持撤销。",
+                        color = BizColors.TextSecondary)
+                    if (vehicle && doc.scene.world.getValue(n.id).opacity in 1..99) {
                         Text("当前组件为半透明。转换后每层分别应用透明度，重叠处可能变深。", color = BizColors.Warn)
                     }
                     n.gaugeConversionNote()?.let { Text(it, color = BizColors.TextSecondary) }
@@ -206,9 +209,9 @@ internal fun StudioChooser(s: StudioState, key: String, close: () -> Unit, scope
             result.onSuccess(done).onFailure { s.message = it.message ?: "组件操作失败" }
         }
     }
-    fun insert(template: ThemePackage, kind: ClusterComponent? = null) {
+    fun insert(kind: ClusterComponent? = null, template: () -> ThemePackage) {
         load({
-            val result = library.insert(base, template, parent)
+            val result = library.insert(base, template(), parent)
             // Native 1280x480 official sections have specific default positions.
             if (kind == null || parent.isNotEmpty()) result else {
                 val m = base.manifest
@@ -234,8 +237,8 @@ internal fun StudioChooser(s: StudioState, key: String, close: () -> Unit, scope
             s.create(item.type, parent, replace = key == "component", supplied = item)
             if (s.drawer.isNotEmpty()) s.drawer = "props"
         },
-        onTemplate = { kind -> insert(OfficialTemplates.create(kind), kind) },
-        onLocal = { insert(it) },
+        onTemplate = { kind -> insert(kind) { OfficialTemplates.create(kind) } },
+        onInsertPackage = { template -> insert { template } },
         onEditLibrary = { template ->
             load({ library.workspace(template) }) {
                 s.session = ComponentSession(it, local = true, replaceId = template?.manifest?.id)

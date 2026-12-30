@@ -240,6 +240,7 @@ object L31AuroraWingLogic {
 
     /** 低位为红制动、胎压总灯及各关键灯；从第 16 位开始每轮 9 位。仅用于识别新增告警。 */
     fun panelAlerts(state: StandardVehicleState): Long {
+        if (state.vehicleFresh == false) return 0L
         var flags = VehicleAlerts.criticalMask(state)
         if (state.hasLamp("tire_pressure")) flags = flags or 2L
         for (wheel in 0..3) {

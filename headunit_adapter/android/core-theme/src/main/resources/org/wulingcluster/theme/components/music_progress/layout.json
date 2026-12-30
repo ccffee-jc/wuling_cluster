@@ -1,0 +1,54 @@
+{
+  "nodes": [
+    {
+      "id": "template_root", "label": "播放进度与时长", "parentId": "", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 300, "height": 50},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "track", "label": "进度底轨", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 4, "y": 10, "width": 292, "height": 5},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#294357", "colorLight": "#bed0dc", "effects": {"shape": {}}, "cornerRadius": 2, "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "media:track", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "progress", "label": "播放进度", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 4, "y": 10, "width": 292, "height": 5},
+      "components": [
+        {"type": "PROGRESS_BAR", "visual": "native.progress.fill", "colorDark": "#2F7CF6", "colorLight": "#2F7CF6", "cornerRadius": 2.5, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "media.progress", "type": "Binding"},
+        {"condition": "has:media.progress", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "progress_tip", "label": "进度端点", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 9, "width": 8, "height": 8},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#2F7CF6", "colorLight": "#2F7CF6", "effects": {"shape": {"kind": "ELLIPSE"}, "motions": [{"kind": "TRANSLATE_X", "source": "media.progress", "to": 292}]}, "cornerRadius": 0, "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "has:media.progress", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "position", "label": "已播放时间", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 4, "y": 21, "width": 138, "height": 28},
+      "components": [
+        {"type": "TEXT", "fontSize": 16, "align": "left", "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "media.position_text", "type": "Binding"},
+        {"condition": "media:track", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "duration", "label": "歌曲时长", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 158, "y": 21, "width": 138, "height": 28},
+      "components": [
+        {"type": "TEXT", "fontSize": 16, "align": "right", "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "media.duration_text", "type": "Binding"},
+        {"condition": "media:track", "page": -1, "type": "Visibility"}
+      ]
+    }
+  ]
+}

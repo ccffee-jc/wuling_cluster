@@ -45,6 +45,9 @@ internal val ThemeWidget.blinksLocally: Boolean
  * invalidate explicit subscribers. Visibility includes all ancestor conditions.
  */
 class LiveScene(val theme: ThemePackage) {
+    // The compositor uses the authored theme's identity as the scene lifetime.
+    internal val renderLayout = theme.renderLayout
+    private val paletteBound = renderLayout.widgets.any { it.colorRole != null }
     internal val compiled = theme.baked ?: ThemeCompiler.compile(theme)
     private val nodes = compiled.nodes
     private val index = compiled.index
@@ -311,8 +314,11 @@ class LiveScene(val theme: ThemePackage) {
         allowNavRoadSimSpeed = allowSimSpeed
         allowNavRoadOfflineFallback = allowOfflineFallback
         val old = last
-        var changed =
-            reset || old == null || s.themeDark != old.themeDark || s.curPage != old.curPage
+        val paletteChanged = visualPrefs.colorTone != prefs.colorTone ||
+            visualPrefs.followVehicleDayNight != prefs.followVehicleDayNight ||
+            visualPrefs.manualDayMode != prefs.manualDayMode
+        var changed = reset || old == null || s.themeDark != old.themeDark || s.curPage != old.curPage ||
+            (paletteBound && paletteChanged)
         repaintAll = changed
         previous = old
         previousSpeed = speed
@@ -358,14 +364,23 @@ class LiveScene(val theme: ThemePackage) {
         // 告警抢占与方向盘翻页可以在曲目和车况都未更新时独立改变副舱。
         val selectedBay = if (index.bayRules.intersects(eligible))
             L31AuroraWingLogic.selectedBay(s, prefs, newMedia) else null
+        // A switch from a tire warning to critical details keeps ALERT_S5, but
+        // requires different child nodes. Manual page changes can happen without telemetry.
+        val alerts = when {
+            !index.alerts.intersects(eligible) -> AlertSnapshot.unavailable
+            old === s && !repaintAll -> bindings.alerts
+            else -> AlertSnapshot.read(s, bindings.alerts)
+        }
+        val alertsChanged = alerts !== bindings.alerts
         val bayRulesChanged = selectedBay != bindings.selectedBay
-        if (runtimeDue || navRefresh || mediaRefresh || repaintAll || bayRulesChanged) {
+        if (runtimeDue || navRefresh || mediaRefresh || repaintAll || bayRulesChanged || alertsChanged) {
             val values = if (runtimeDue) {
                 val wall = System.currentTimeMillis()
                 runtimeDeadline = now + 1000L - wall % 1000L
                 RuntimeBindings.sample(wall)
             } else if (runtimeActive) bindings.runtime else emptyMap()
-            bindings = BindingFrame(if (navActive) nav else ClusterNavSnapshot.EMPTY, now, newMedia, values, selectedBay)
+            bindings = BindingFrame(if (navActive) nav else ClusterNavSnapshot.EMPTY, now, newMedia, values, selectedBay, alerts)
+            if (alertsChanged) candidates.or(index.alerts)
             if (bayRulesChanged) candidates.or(index.bayRules)
             if (runtimeDue) candidates.or(index.runtime)
             if (navRefresh) candidates.or(index.navigation)
@@ -448,9 +463,6 @@ class LiveScene(val theme: ThemePackage) {
         // 同级故障互换时文案也会改变，手动翻到音乐或行程后同样要更新标题旁的提醒。
         val reminderChanged = bayVisible && old != null && old !== s &&
             L31AuroraWingLogic.panelAlerts(old) != L31AuroraWingLogic.panelAlerts(s)
-        val paletteChanged = visualPrefs.colorTone != prefs.colorTone ||
-            visualPrefs.followVehicleDayNight != prefs.followVehicleDayNight ||
-            visualPrefs.manualDayMode != prefs.manualDayMode
         if (paletteChanged) dirty.or(index.dial)
         visualPrefs = prefs
         nextMediaCheck = when {
@@ -500,6 +512,9 @@ class LiveScene(val theme: ThemePackage) {
             dateText = instrumentDate()
             nextDateCheck = now + 1000L
         }
+        // All projected road leaves share the same vehicle sample and blink phase.
+        val assist = NavDriverAssist.forVehicle(s)
+        val changingLane = assist != null && assist.laneChange in 1..2
         for (i in instruments) {
             val w = nodes[i].widget
             val type = w.component ?: continue
@@ -521,12 +536,12 @@ class LiveScene(val theme: ThemePackage) {
             when (type) {
                 ClusterComponent.CRUISE, ClusterComponent.NAV_LEFT_WING, ClusterComponent.TAKEOVER -> {
                     val cruise = type != ClusterComponent.TAKEOVER &&
-                        NavDriverAssist.visibleIndicator(NavDriverAssist.forVehicle(s)) == 1
+                        NavDriverAssist.visibleIndicator(assist) == 1
                     val takeover = type != ClusterComponent.CRUISE && NavAssistDisplay.takeoverFor(s) in 2..3
                     if (cruise || takeover) blink(i, NavAssistDisplay.HALF_PERIOD_MS)
                 }
                 ClusterComponent.NAVIGATION, ClusterComponent.NAV_LANES, ClusterComponent.ASSIST_ROAD,
-                ClusterComponent.LANE_CHANGE -> if (NavAssistDisplay.resolve(s).laneChange != 0)
+                ClusterComponent.LANE_CHANGE -> if (changingLane)
                     blink(i, NavAssistDisplay.HALF_PERIOD_MS)
                 ClusterComponent.INDICATOR -> blink(i, F510sSafetyOverlayRenderer.blinkHalfPeriodMs(w.lampKey, s))
                 ClusterComponent.SAFETY_BAR, ClusterComponent.NAV_TOP_BAR -> {
@@ -596,7 +611,12 @@ class LiveScene(val theme: ThemePackage) {
 
     private fun dynamicChanged(w: ThemeWidget): Boolean {
         val key = w.binding
+        if (key.startsWith("alert.item.")) return previousBindings.alerts !== bindings.alerts
+        if (key.isAlertBinding) return previousBindings.text(key) != bindings.text(key)
         if (!(key.isNavBinding || key.isRuntimeBinding || key.isExtraMedia)) return false
+        // The service name fits into the space remaining after the distance.
+        if (key == "nav.sapaName" && w.isFooterText &&
+            previousBindings.number("nav.sapaDist") != bindings.number("nav.sapaDist")) return true
         if (key == "nav.diagnostics.connectionState" && w.visual == NavigationPart.CONNECTION)
             return NavigationPart.connectionHint(previousBindings.nav) != NavigationPart.connectionHint(bindings.nav)
         return if (w.type == WidgetType.TEXT && w.precision < 0) previousBindings.text(key) != bindings.text(key)

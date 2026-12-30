@@ -40,6 +40,7 @@ internal object VehicleAlerts {
     }
 
     fun criticalMask(s: StandardVehicleState): Long {
+        if (s.vehicleFresh == false) return 0L
         val check = chargingCheckMask(s)
         var mask = if (s.brakeRedActive) 1L else 0L
         for (i in criticalLamps.indices) {
@@ -69,5 +70,5 @@ internal object VehicleAlerts {
     }
 
     fun tireWarning(s: StandardVehicleState): Boolean =
-        s.hasLamp("tire_pressure") || (0..3).any { s.isTireAbnormal(it) }
+        s.vehicleFresh != false && (s.hasLamp("tire_pressure") || (0..3).any { s.isTireAbnormal(it) })
 }

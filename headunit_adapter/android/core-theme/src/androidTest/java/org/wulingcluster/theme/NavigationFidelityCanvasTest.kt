@@ -45,7 +45,7 @@ class NavigationFidelityCanvasTest {
                 image.eraseColor(Color.TRANSPARENT)
                 renderer.preview(Canvas(image), pkg, state.copy(themeDark = dark), elapsedMs = now, navSnapshot = nav)
             }
-            paint(raw, a)
+            paint(raw.originalInstrument(), a)
             paint(flat, b)
         }
         fun region(label: String, x: Int, y: Int, width: Int, height: Int) {
@@ -89,8 +89,11 @@ class NavigationFidelityCanvasTest {
                 pair.region("turn", 12, 4, 332, 96)
                 pair.region("next maneuver", 12, 108, 84, 40)
                 pair.region("traffic lights", 356, 4, 152, 96)
+                pair.region("limit sign", 240, 108, 40, 40)
                 pair.region("trip", 12, 280, 224, 28)
                 pair.region("service", 344, 280, 160, 28)
+                pair.render(route, dark, state = car.copy(faultPopupId = 12, adasPopupId = 2))
+                pair.region("road warning", 12, 152, 496, 48)
                 pair.render(route.copy(mode = NavMode.CRUISE, trafficLight = traffic.copy(
                     items = traffic.items + NavTrafficLightItem(dir = 2, status = 2, greenLastSec = 15))), dark)
                 pair.region("cruise signals", 12, 44, 496, 56)

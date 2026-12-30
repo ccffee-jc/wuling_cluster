@@ -1,0 +1,279 @@
+{
+  "nodes": [
+    {
+      "id": "template_root", "label": "四轮胎压与异常告警", "parentId": "", "zIndex": 10, "locked": false, "topSafety": true,
+      "transform": {"x": 0, "y": 0, "width": 352, "height": 210},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "panel", "label": "卡片背景", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 352, "height": 210},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#091725", "colorLight": "#eaf3fa", "effects": {"shape": {}}, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "title", "label": "胎压标题", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 15, "y": 7, "width": 195, "height": 29},
+      "components": [
+        {"type": "TEXT", "format": "轮胎状态", "fontSize": 18, "bold": true, "align": "left", "colorDark": "#f1f8ff", "colorLight": "#112a3f", "effects": {"states": [{"colorDark": "#ffc45a", "format": "胎压异常", "conditions": ["on:tire_pressure"], "colorLight": "#804c00"}, {"colorDark": "#ffc45a", "format": "胎压异常", "conditions": ["state:tire_alert_0"], "colorLight": "#804c00"}, {"colorDark": "#ffc45a", "format": "胎压异常", "conditions": ["state:tire_alert_1"], "colorLight": "#804c00"}, {"colorDark": "#ffc45a", "format": "胎压异常", "conditions": ["state:tire_alert_2"], "colorLight": "#804c00"}, {"colorDark": "#ffc45a", "format": "胎压异常", "conditions": ["state:tire_alert_3"], "colorLight": "#804c00"}]}, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "unit", "label": "胎压及胎温单位", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 224, "y": 8, "width": 113, "height": 26},
+      "components": [
+        {"type": "TEXT", "format": "kPa / °C", "fontSize": 15, "align": "right", "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "body", "label": "车辆轮廓", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 146, "y": 49, "width": 60, "height": 148},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "body_rim", "label": "车身轮廓", "parentId": "body", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 60, "height": 148},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#324f69", "colorLight": "#9db8cd", "effects": {"shape": {}}, "cornerRadius": 21, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "body_fill", "label": "车身", "parentId": "body", "zIndex": 10, "locked": false,
+      "transform": {"x": 3, "y": 3, "width": 54, "height": 142},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#142e46", "colorLight": "#d7e7f2", "effects": {"shape": {}}, "cornerRadius": 19, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "body_front", "label": "前窗", "parentId": "body", "zIndex": 10, "locked": false,
+      "transform": {"x": 7, "y": 25, "width": 46, "height": 26},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#071320", "colorLight": "#e2eef7", "effects": {"shape": {}}, "cornerRadius": 8, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "body_rear", "label": "后窗", "parentId": "body", "zIndex": 10, "locked": false,
+      "transform": {"x": 8, "y": 102, "width": 44, "height": 18},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#071320", "colorLight": "#e2eef7", "effects": {"shape": {}}, "cornerRadius": 6, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "wheel0", "label": "左前轮", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 10, "y": 44, "width": 139, "height": 74},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "wheel0_panel", "label": "轮胎底色", "parentId": "wheel0", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 118, "height": 74},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#203b50", "colorLight": "#dcebf4", "effects": {"shape": {}, "states": [{"colorDark": "#26ffc45a", "conditions": ["state:tire_alert_0"], "colorLight": "#26804c00"}]}, "cornerRadius": 10, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "wheel0_tire", "label": "轮胎示意", "parentId": "wheel0", "zIndex": 10, "locked": false,
+      "transform": {"x": 128, "y": 19, "width": 11, "height": 35},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"shape": {}, "states": [{"colorDark": "#ffc45a", "conditions": ["state:tire_alert_0"], "colorLight": "#804c00"}]}, "cornerRadius": 5, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "wheel0_position", "label": "左前", "parentId": "wheel0", "zIndex": 10, "locked": false,
+      "transform": {"x": 7, "y": 7, "width": 40, "height": 24},
+      "components": [
+        {"type": "TEXT", "format": "左前", "fontSize": 15, "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"states": [{"colorDark": "#ffc45a", "conditions": ["state:tire_alert_0"], "colorLight": "#804c00"}]}, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "wheel0_temp", "label": "左前胎温", "parentId": "wheel0", "zIndex": 10, "locked": false,
+      "transform": {"x": 53, "y": 7, "width": 60, "height": 24},
+      "components": [
+        {"type": "TEXT", "format": "%s°C", "fontSize": 15, "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"states": [{"format": "—", "conditions": ["missing:vehicle.tire_temp_0"]}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "vehicle.tire_temp_0", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "wheel0_mark", "label": "左前告警", "parentId": "wheel0", "zIndex": 10, "locked": false,
+      "transform": {"x": 6, "y": 32, "width": 18, "height": 34},
+      "components": [
+        {"type": "TEXT", "format": "!", "fontSize": 27, "bold": true, "colorDark": "#ffc45a", "colorLight": "#804c00", "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "vehicle.tire_alert_0", "type": "Binding"},
+        {"condition": "state:tire_alert_0", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "wheel0_pressure", "label": "左前胎压", "parentId": "wheel0", "zIndex": 10, "locked": false,
+      "transform": {"x": 19, "y": 27, "width": 80, "height": 44},
+      "components": [
+        {"type": "TEXT", "fontSize": 30, "bold": true, "colorDark": "#f1f8ff", "colorLight": "#112a3f", "effects": {"states": [{"colorDark": "#ffc45a", "dx": 7, "conditions": ["state:tire_alert_0"], "colorLight": "#804c00"}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "vehicle.tire_kpa_0", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "wheel1", "label": "右前轮", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 203, "y": 44, "width": 139, "height": 74},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "wheel1_panel", "label": "轮胎底色", "parentId": "wheel1", "zIndex": 10, "locked": false,
+      "transform": {"x": 21, "y": 0, "width": 118, "height": 74},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#203b50", "colorLight": "#dcebf4", "effects": {"shape": {}, "states": [{"colorDark": "#26ffc45a", "conditions": ["state:tire_alert_1"], "colorLight": "#26804c00"}]}, "cornerRadius": 10, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "wheel1_tire", "label": "轮胎示意", "parentId": "wheel1", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 19, "width": 11, "height": 35},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"shape": {}, "states": [{"colorDark": "#ffc45a", "conditions": ["state:tire_alert_1"], "colorLight": "#804c00"}]}, "cornerRadius": 5, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "wheel1_position", "label": "右前", "parentId": "wheel1", "zIndex": 10, "locked": false,
+      "transform": {"x": 28, "y": 7, "width": 40, "height": 24},
+      "components": [
+        {"type": "TEXT", "format": "右前", "fontSize": 15, "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"states": [{"colorDark": "#ffc45a", "conditions": ["state:tire_alert_1"], "colorLight": "#804c00"}]}, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "wheel1_temp", "label": "右前胎温", "parentId": "wheel1", "zIndex": 10, "locked": false,
+      "transform": {"x": 74, "y": 7, "width": 60, "height": 24},
+      "components": [
+        {"type": "TEXT", "format": "%s°C", "fontSize": 15, "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"states": [{"format": "—", "conditions": ["missing:vehicle.tire_temp_1"]}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "vehicle.tire_temp_1", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "wheel1_mark", "label": "右前告警", "parentId": "wheel1", "zIndex": 10, "locked": false,
+      "transform": {"x": 27, "y": 32, "width": 18, "height": 34},
+      "components": [
+        {"type": "TEXT", "format": "!", "fontSize": 27, "bold": true, "colorDark": "#ffc45a", "colorLight": "#804c00", "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "vehicle.tire_alert_1", "type": "Binding"},
+        {"condition": "state:tire_alert_1", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "wheel1_pressure", "label": "右前胎压", "parentId": "wheel1", "zIndex": 10, "locked": false,
+      "transform": {"x": 40, "y": 27, "width": 80, "height": 44},
+      "components": [
+        {"type": "TEXT", "fontSize": 30, "bold": true, "colorDark": "#f1f8ff", "colorLight": "#112a3f", "effects": {"states": [{"colorDark": "#ffc45a", "dx": 7, "conditions": ["state:tire_alert_1"], "colorLight": "#804c00"}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "vehicle.tire_kpa_1", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "wheel2", "label": "左后轮", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 10, "y": 125, "width": 139, "height": 74},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "wheel2_panel", "label": "轮胎底色", "parentId": "wheel2", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 118, "height": 74},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#203b50", "colorLight": "#dcebf4", "effects": {"shape": {}, "states": [{"colorDark": "#26ffc45a", "conditions": ["state:tire_alert_2"], "colorLight": "#26804c00"}]}, "cornerRadius": 10, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "wheel2_tire", "label": "轮胎示意", "parentId": "wheel2", "zIndex": 10, "locked": false,
+      "transform": {"x": 128, "y": 19, "width": 11, "height": 35},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"shape": {}, "states": [{"colorDark": "#ffc45a", "conditions": ["state:tire_alert_2"], "colorLight": "#804c00"}]}, "cornerRadius": 5, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "wheel2_position", "label": "左后", "parentId": "wheel2", "zIndex": 10, "locked": false,
+      "transform": {"x": 7, "y": 7, "width": 40, "height": 24},
+      "components": [
+        {"type": "TEXT", "format": "左后", "fontSize": 15, "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"states": [{"colorDark": "#ffc45a", "conditions": ["state:tire_alert_2"], "colorLight": "#804c00"}]}, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "wheel2_temp", "label": "左后胎温", "parentId": "wheel2", "zIndex": 10, "locked": false,
+      "transform": {"x": 53, "y": 7, "width": 60, "height": 24},
+      "components": [
+        {"type": "TEXT", "format": "%s°C", "fontSize": 15, "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"states": [{"format": "—", "conditions": ["missing:vehicle.tire_temp_2"]}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "vehicle.tire_temp_2", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "wheel2_mark", "label": "左后告警", "parentId": "wheel2", "zIndex": 10, "locked": false,
+      "transform": {"x": 6, "y": 32, "width": 18, "height": 34},
+      "components": [
+        {"type": "TEXT", "format": "!", "fontSize": 27, "bold": true, "colorDark": "#ffc45a", "colorLight": "#804c00", "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "vehicle.tire_alert_2", "type": "Binding"},
+        {"condition": "state:tire_alert_2", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "wheel2_pressure", "label": "左后胎压", "parentId": "wheel2", "zIndex": 10, "locked": false,
+      "transform": {"x": 19, "y": 27, "width": 80, "height": 44},
+      "components": [
+        {"type": "TEXT", "fontSize": 30, "bold": true, "colorDark": "#f1f8ff", "colorLight": "#112a3f", "effects": {"states": [{"colorDark": "#ffc45a", "dx": 7, "conditions": ["state:tire_alert_2"], "colorLight": "#804c00"}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "vehicle.tire_kpa_2", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "wheel3", "label": "右后轮", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 203, "y": 125, "width": 139, "height": 74},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "wheel3_panel", "label": "轮胎底色", "parentId": "wheel3", "zIndex": 10, "locked": false,
+      "transform": {"x": 21, "y": 0, "width": 118, "height": 74},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#203b50", "colorLight": "#dcebf4", "effects": {"shape": {}, "states": [{"colorDark": "#26ffc45a", "conditions": ["state:tire_alert_3"], "colorLight": "#26804c00"}]}, "cornerRadius": 10, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "wheel3_tire", "label": "轮胎示意", "parentId": "wheel3", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 19, "width": 11, "height": 35},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"shape": {}, "states": [{"colorDark": "#ffc45a", "conditions": ["state:tire_alert_3"], "colorLight": "#804c00"}]}, "cornerRadius": 5, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "wheel3_position", "label": "右后", "parentId": "wheel3", "zIndex": 10, "locked": false,
+      "transform": {"x": 28, "y": 7, "width": 40, "height": 24},
+      "components": [
+        {"type": "TEXT", "format": "右后", "fontSize": 15, "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"states": [{"colorDark": "#ffc45a", "conditions": ["state:tire_alert_3"], "colorLight": "#804c00"}]}, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "wheel3_temp", "label": "右后胎温", "parentId": "wheel3", "zIndex": 10, "locked": false,
+      "transform": {"x": 74, "y": 7, "width": 60, "height": 24},
+      "components": [
+        {"type": "TEXT", "format": "%s°C", "fontSize": 15, "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"states": [{"format": "—", "conditions": ["missing:vehicle.tire_temp_3"]}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "vehicle.tire_temp_3", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "wheel3_mark", "label": "右后告警", "parentId": "wheel3", "zIndex": 10, "locked": false,
+      "transform": {"x": 27, "y": 32, "width": 18, "height": 34},
+      "components": [
+        {"type": "TEXT", "format": "!", "fontSize": 27, "bold": true, "colorDark": "#ffc45a", "colorLight": "#804c00", "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "vehicle.tire_alert_3", "type": "Binding"},
+        {"condition": "state:tire_alert_3", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "wheel3_pressure", "label": "右后胎压", "parentId": "wheel3", "zIndex": 10, "locked": false,
+      "transform": {"x": 40, "y": 27, "width": 80, "height": 44},
+      "components": [
+        {"type": "TEXT", "fontSize": 30, "bold": true, "colorDark": "#f1f8ff", "colorLight": "#112a3f", "effects": {"states": [{"colorDark": "#ffc45a", "dx": 7, "conditions": ["state:tire_alert_3"], "colorLight": "#804c00"}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "vehicle.tire_kpa_3", "type": "Binding"}
+      ]
+    }
+  ]
+}

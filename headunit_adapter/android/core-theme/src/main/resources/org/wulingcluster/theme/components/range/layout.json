@@ -1,0 +1,40 @@
+{
+  "nodes": [
+    {
+      "id": "template_root", "label": "综合续航", "parentId": "", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 220, "height": 66},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "panel", "label": "卡片背景", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 220, "height": 66},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#091725", "colorLight": "#eaf3fa", "effects": {"shape": {}}, "cornerRadius": 12, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "caption", "label": "续航类型", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 10, "y": 17, "width": 74, "height": 32},
+      "components": [
+        {"type": "TEXT", "format": "综合续航", "fontSize": 16, "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"states": [{"format": "纯电续航", "conditions": ["powertrain:EV"]}]}, "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "distance", "label": "续航里程", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 82, "y": 10, "width": 94, "height": 46},
+      "components": [
+        {"type": "TEXT", "fontSize": 31, "bold": true, "align": "right", "colorDark": "#f1f8ff", "colorLight": "#112a3f", "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "vehicle.combined_range", "type": "Binding"}
+      ]
+    },
+    {
+      "id": "unit", "label": "里程单位", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 182, "y": 23, "width": 28, "height": 30},
+      "components": [
+        {"type": "TEXT", "format": "km", "fontSize": 15, "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    }
+  ]
+}

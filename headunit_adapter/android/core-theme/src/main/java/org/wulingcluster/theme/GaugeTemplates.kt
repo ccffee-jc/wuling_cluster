@@ -18,151 +18,126 @@ fun ThemeWidget.gaugeConversionNote(): String? = when (component) {
     else -> null
 }
 
-internal object GaugeTemplates : TemplateBuilders() {
-    val kinds = setOf(NEEDLE, TRAIL, SEGMENTS, POWER_RAIL)
+internal object GaugeTemplates {
+    val kinds get() = ComponentAssets.kinds("gauge")
     const val NATIVE_BLADE = "native.needle.blade"
     const val NATIVE_BAND = "native.trail.band"
     const val NATIVE_TIP = "native.trail.tip"
     const val NATIVE_RAIL = "native.power.rail"
     const val SEGMENT_TRACK = "native.gauge.segments"
 
-    /**
-     * Work in the same design rectangle as the other official templates. The caller
-     * resizes the subtree once, so undo the original size's stroke scale here.
-     */
+    fun custom(node: ThemeWidget, base: ThemeWidget): Boolean =
+        node.binding != base.binding || node.min != base.min || node.max != base.max ||
+            node.stroke != base.stroke || node.arcStart != base.arcStart || node.arcSweep != base.arcSweep ||
+            node.reverse != base.reverse || node.width != base.width || node.height != base.height ||
+            node.accentColor != base.accentColor || node.modeTint != base.modeTint
+
+    /** The JSON owns all layouts, paths, colours and state rules. Only adapt a customised
+     * source instrument's inputs before the common component resizer places its children. */
     fun children(kind: ClusterComponent, original: ThemeWidget? = null): List<ThemeWidget> {
-        val frame = kind.create("gauge", kind.width, kind.height)
-        val src = original ?: frame
-        require(kind in kinds && src.component == kind) { "请选择要转换的仪表" }
+        require(kind in kinds && (original == null || original.component == kind)) { "请选择要转换的仪表" }
+        val nodes = ComponentAssets.children(kind)
+        val source = original ?: return nodes
+        val base = kind.create("gauge", kind.width, kind.height)
+        if (!custom(source, base)) return nodes
         if (kind.isMeter) {
-            require(src.binding in Signals.numeric && src.min < src.max) { "请先设定有效的仪表数值和量程" }
+            require(source.binding in Signals.numericKeys && source.min < source.max) { "请先设定有效的仪表数值和量程" }
         }
-        val scale = min(src.width.toFloat() / kind.width, src.height.toFloat() / kind.height)
-        val meter = frame.copy(
-            x = 0, y = 0, zIndex = 0, binding = src.binding, min = src.min, max = src.max,
-            arcStart = src.arcStart, arcSweep = src.arcSweep, reverse = src.reverse,
-            stroke = (src.stroke / scale).coerceIn(.1f, 512f), modeTint = src.modeTint,
-            accentColor = src.accentColor,
-            condition = if (kind == POWER_RAIL) "has:vehicle.power_pct" else "has:" + Signals.wire(src.binding),
+        // Width and height are applied later, so compensate for the upcoming stroke scale.
+        val scale = min(source.width.toFloat() / kind.width, source.height.toFloat() / kind.height)
+        val meter = base.copy(
+            x = 0, y = 0, zIndex = 0, binding = source.binding, min = source.min, max = source.max,
+            arcStart = source.arcStart, arcSweep = source.arcSweep, reverse = source.reverse,
+            stroke = (source.stroke / scale).coerceIn(.1f, 512f), modeTint = source.modeTint,
+            accentColor = source.accentColor,
+            condition = "has:" + Signals.wire(source.binding),
         )
-        return when (kind) {
-            NEEDLE -> needle(meter, src.needsNativeBlade)
-            TRAIL -> trail(meter)
-            SEGMENTS -> segments(meter)
-            POWER_RAIL -> rail(meter)
-            else -> error("不支持的仪表")
+        val accents = ComponentAssets.accents(kind)
+        return nodes.map { leaf ->
+            val node = if (leaf.id in accents) leaf.tinted(meter, base) else leaf
+            when (kind) {
+                NEEDLE -> needle(node, meter, base, source.needsNativeBlade)
+                TRAIL -> trail(node, meter, base)
+                SEGMENTS -> if (node.visual == SEGMENT_TRACK) node.copy(
+                    binding = meter.binding, min = meter.min, max = meter.max, reverse = meter.reverse,
+                    condition = meter.condition, effects = node.forInput(meter),
+                ) else node
+                else -> node
+            }
         }
     }
 
-    private fun ThemeWidget.colorPair() = Colors(accentColor, accentColor)
-
-    private fun ThemeWidget.lowColor() = when (binding) {
-        "fuel_bars" -> listOf(state("lt:fuel.bars:15", Colors("#EF4444", "#EF4444")))
-        "soc" -> if (component == SEGMENTS) listOf(state("le:battery.soc:20", red)) else emptyList()
-        else -> emptyList()
+    private fun ThemeWidget.tinted(meter: ThemeWidget, base: ThemeWidget): ThemeWidget {
+        val changed = meter.accentColor != base.accentColor
+        val changeFill = changed && type != WidgetType.INSTRUMENT
+        return copy(
+            modeTint = if (meter.modeTint != base.modeTint) meter.modeTint else modeTint,
+            accentColor = if (changed) meter.accentColor else accentColor,
+            colorDark = if (changeFill) meter.accentColor else colorDark,
+            colorLight = if (changeFill) meter.accentColor else colorLight,
+        )
     }
 
-    private fun needle(m: ThemeWidget, nativeBlade: Boolean): List<ThemeWidget> {
-        val r = m.width / 2f - m.arcStroke()
-        val blade = if (nativeBlade) {
-            // A rotated path cannot reproduce an elliptical tip locus or the OEM nonlinear fuel scale.
-            m.copy(id = "blade", label = "指针 · 原生刻度", visual = NATIVE_BLADE)
-        } else {
-            val half = min(m.arcStroke() * .45f, r * .045f)
-            val h = half.roundToInt().coerceAtLeast(1)
-            val tail = (.15f * r).roundToInt()
-            val width = r.roundToInt() + tail
-            val radius = m.width / 2
-            val sweep = m.arcSweep.coerceIn(-360f, 360f)
+    /** The template has a battery alert. Rebinding the meter must not let low battery
+     * colour a speed or fuel reading. Keep other authored states, including their order. */
+    private fun ThemeWidget.forInput(meter: ThemeWidget): WidgetEffects {
+        val fx = requireNotNull(effects)
+        if (binding == meter.binding) return fx
+        val states = if (binding == "soc") fx.states.filterNot { state ->
+            state.conditions.singleOrNull()?.startsWith("le:battery.soc:") == true
+        } else fx.states
+        return fx.copy(states = if (meter.binding == "fuel_bars") {
+            listOf(StateStyle(listOf("lt:fuel.bars:15"), colorDark = "#EF4444", colorLight = "#EF4444")) + states
+        } else states)
+    }
+
+    private fun needle(n: ThemeWidget, m: ThemeWidget, base: ThemeWidget, native: Boolean): ThemeWidget {
+        val radius = m.width * .5f - m.arcStroke()
+        val ratio = radius / (base.width * .5f - base.arcStroke())
+        if (n.id == "blade") {
+            // An ellipse or an OEM fuel scale needs the native angle/length projection.
+            if (native) return m.copy(id = n.id, label = "指针 · 原生刻度", visual = NATIVE_BLADE)
+            val fx = n.forInput(m)
+            val tail = (fx.pivotX * n.width * ratio).roundToInt()
+            val width = ((1f - fx.pivotX) * n.width * ratio).roundToInt() + tail
+            val half = if (ratio == 1f) n.height / 2 else
+                min(m.arcStroke() * .45f, radius * .045f).roundToInt().coerceAtLeast(1)
             val start = m.arcStart % 360f
-            val end = start + sweep
-            val rotation = WidgetMotion(
-                EffectKind.ROTATE, m.binding, m.min, m.max,
-                from = if (m.reverse) end else start, to = if (m.reverse) start else end,
-                // Mirror the live gauge's 0.72 retention per 33 ms for the two interpolated inputs.
-                smoothingMs = if (m.binding == "speed_kmh" || m.binding == "power_pct") 406 else 0,
-            )
-            box("blade", "指针路径", radius - tail, radius - h, width, 2 * h, m.colorPair()).copy(
-                condition = m.condition, modeTint = m.modeTint, accentColor = m.accentColor,
-                effects = WidgetEffects(
-                    shape = ShapeStyle(EffectShape.PATH, listOf(0f, 0f, 1f, .42f, 1f, .58f, 0f, 1f)),
-                    pivotX = tail.toFloat() / width, pivotY = .5f,
-                    motions = listOf(rotation), states = m.lowColor(),
-                ),
-            )
-        }
-        fun hub(id: String, label: String, factor: Float, color: Colors, active: Boolean = false): ThemeWidget {
-            val radius = (r * factor).roundToInt().coerceAtLeast(1)
-            return box(id, label, m.width / 2 - radius, m.height / 2 - radius, 2 * radius, 2 * radius, color)
-                .copy(
-                    condition = m.condition, modeTint = active && m.modeTint, accentColor = m.accentColor,
-                    effects = WidgetEffects(shape = ShapeStyle(EffectShape.ELLIPSE),
-                        states = if (active) m.lowColor() else emptyList()),
+            val end = start + m.arcSweep.coerceIn(-360f, 360f)
+            val motion = fx.motions.map {
+                if (it.kind != EffectKind.ROTATE) it else it.copy(
+                    source = m.binding, inputMin = m.min, inputMax = m.max,
+                    from = if (m.reverse) end else start, to = if (m.reverse) start else end,
+                    smoothingMs = if (m.binding == "speed_kmh" || m.binding == "power_pct") it.smoothingMs else 0,
                 )
+            }
+            return n.copy(
+                x = n.x + (fx.pivotX * n.width).roundToInt() - tail, y = n.y + n.height / 2 - half,
+                width = width, height = 2 * half, condition = m.condition,
+                effects = fx.copy(pivotX = tail.toFloat() / width, motions = motion),
+            )
         }
-        return listOf(
-            blade, hub("rim", "轴心外环", .084f, divider),
-            hub("hub", "轴心内环", .058f, m.colorPair(), true),
-            hub("dot", "轴心圆点", .024f, ink),
+        if (n.id != "rim" && n.id != "hub" && n.id != "dot") return n
+        val hub = if (n.id == "hub") n.copy(effects = n.forInput(m)) else n
+        val size = (n.width * .5f * ratio).roundToInt().coerceAtLeast(1)
+        return hub.copy(
+            x = n.x + n.width / 2 - size, y = n.y + n.height / 2 - size,
+            width = 2 * size, height = 2 * size, condition = m.condition,
         )
     }
 
-    private fun trail(m: ThemeWidget): List<ThemeWidget> {
-        val weight = m.arcStroke()
-        val inset = (weight / 2f).roundToInt()
-        val tip = palette { it.tip }
-        return listOf(
-            box("track", "拖尾轨道", inset, inset, m.width - 2 * inset, m.height - 2 * inset, palette { it.track })
-                .copy(
-                    condition = m.condition, arcStart = m.arcStart, arcSweep = m.arcSweep, stroke = weight,
-                    opacity = 65, effects = WidgetEffects(shape = ShapeStyle(EffectShape.ARC, filled = false)),
-                ),
-            m.copy(id = "band", label = "动态拖尾", visual = NATIVE_BAND),
-            m.copy(id = "tip", label = "拖尾端点", visual = NATIVE_TIP,
-                accentColor = tip.dark, modeTint = false).styles(state("day", tip)),
-        )
-    }
-
-    private fun segments(m: ThemeWidget): List<ThemeWidget> {
-        val pitch = m.width / 20f
-        val gap = 2 * min(pitch * .09f, m.height * .06f)
-        return listOf(
-            box("segments", "分段条", 0, 0, m.width, m.height, m.colorPair()).copy(
-                visual = SEGMENT_TRACK,
-                binding = m.binding, min = m.min, max = m.max, reverse = m.reverse,
-                condition = m.condition, accentColor = m.accentColor, modeTint = m.modeTint,
-                cornerRadius = min(pitch * .18f, m.height * .25f),
-                effects = WidgetEffects(
-                    shape = ShapeStyle(EffectShape.SEGMENTS, count = 20, gap = gap), states = m.lowColor(),
-                ),
-            ),
-        )
-    }
-
-    private fun rail(m: ThemeWidget): List<ThemeWidget> {
-        val negative = "lt:vehicle.power_pct:0"
-        val positive = "gt:vehicle.power_pct:0"
-        val charging = "lt:vehicle.power:0"
-        val driving = "gt:vehicle.power:0"
-        // Keep the numeric readout unavailable on a direction mismatch, just like the native rail.
-        val unavailable = StateStyle(format = "—")
-        return listOf(
-            m.copy(id = "rail", label = "双向功率条", y = 32, height = 16, visual = NATIVE_RAIL),
-            text("regeneration", "回收", 4, 2, 56, 27, 15, color = sub, align = "left")
-                .styles(state(negative, green).copy(conditions = listOf(negative, "le:vehicle.power:0"))),
-            text("power", "当前功率", 65, 0, 150, 32, 22, "power_kw", bold = true, format = "%s kW")
-                .copy(precision = 0)
-                .styles(
-                    unavailable.copy(conditions = listOf(negative, driving)),
-                    unavailable.copy(conditions = listOf(positive, charging)),
-                    state("missing:vehicle.power_pct", format = "—"),
-                ),
-            text("drive", "驱动", 220, 2, 56, 27, 15, color = m.colorPair(), align = "right")
-                .copy(modeTint = m.modeTint, accentColor = m.accentColor)
-                .styles(
-                    state("missing:vehicle.power_pct", sub), state("le:vehicle.power_pct:0", sub),
-                    state(charging, sub), state("ge:vehicle.power_pct:70", palette { it.hot }),
-                ),
+    private fun trail(n: ThemeWidget, m: ThemeWidget, base: ThemeWidget): ThemeWidget {
+        if (n.id == "track") {
+            val delta = (m.arcStroke() / 2f).roundToInt() - (base.arcStroke() / 2f).roundToInt()
+            return n.copy(
+                x = n.x + delta, y = n.y + delta, width = n.width - 2 * delta, height = n.height - 2 * delta,
+                condition = m.condition, arcStart = m.arcStart, arcSweep = m.arcSweep, stroke = m.arcStroke(),
+            )
+        }
+        if (n.visual != NATIVE_BAND && n.visual != NATIVE_TIP) return n
+        return n.copy(
+            binding = m.binding, min = m.min, max = m.max, reverse = m.reverse, condition = m.condition,
+            stroke = m.stroke, arcStart = m.arcStart, arcSweep = m.arcSweep,
         )
     }
 }

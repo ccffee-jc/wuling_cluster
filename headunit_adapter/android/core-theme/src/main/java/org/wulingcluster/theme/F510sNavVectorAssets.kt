@@ -929,12 +929,24 @@ class F510sNavVectorAssets(private val style: F510sNavVisualStyle) {
     }
 
     /** 严格以双后轮接地点 (cx, groundY) 为绝对锚点等比绘制自车；零倾斜、零旋转、零额外平移。 */
-    fun drawCar(canvas: Canvas, cx: Float, groundY: Float, width: Float, height: Float) {
+    @JvmOverloads
+    fun drawCar(canvas: Canvas, cx: Float, groundY: Float, width: Float, height: Float, replacement: Bitmap? = null) {
         if (!cx.isFinite() || !groundY.isFinite() || width <= 0f || height <= 0f || !width.isFinite() || !height.isFinite()) return
         val p = style.p
         val saved = canvas.save()
         try {
             canvas.translate(cx, groundY)
+            // A user-supplied complete rear view follows the same ground contact and
+            // alert clearance as the OEM body. Never overlay unrelated OEM door pieces.
+            if (replacement != null && !replacement.isRecycled) {
+                val scale = minOf(width / replacement.width, height / replacement.height)
+                val w = replacement.width * scale
+                val h = replacement.height * scale
+                groundShadow(canvas, w, h)
+                carDstRect.set(-w / 2f, -h, w / 2f, 0f)
+                canvas.drawBitmap(replacement, null, carDstRect, carBitmapPaint)
+                return
+            }
             groundShadow(canvas, width, height)
             val artwork = if (useGenericCar) null else carArtwork ?: staticArtwork
             if (artwork != null) {
@@ -1457,21 +1469,25 @@ class F510sNavVectorAssets(private val style: F510sNavVisualStyle) {
         // 各车型按需解码一次，缩略图和实时绘制共享只读位图。缺图时整组回退，避免只画半辆车。
         private val staticArtwork by lazy {
             decodeOemCarBitmap(OEM_CAR_RESOURCE)?.let {
-                CarArtwork(arrayOf(CarLayerBitmap(NavCarLayout.originalS, it)))
+                // This fallback remains usable if the model's layout or any part is missing.
+                val layer = NavCarLayer(ThemeWidget("fallback", "车身底图", WidgetType.IMAGE,
+                    0, 0, it.width, it.height))
+                CarArtwork(arrayOf(CarLayerBitmap(layer, it)))
             }
         }
-        private val f510cArtwork by lazy { loadCarArtwork("F510C", NavCarLayout.f510c) }
-        private val f510sArtwork by lazy { loadCarArtwork("F510S", NavCarLayout.f510s) }
+        private val f510cArtwork by lazy { loadCarArtwork("F510C") }
+        private val f510sArtwork by lazy { loadCarArtwork("F510S") }
 
-        private fun loadCarArtwork(model: String, layers: Array<NavCarLayer>): CarArtwork? {
+        private fun loadCarArtwork(model: String): CarArtwork? {
+            val layers = runCatching { OriginalCarParts.layout(model) }.getOrNull() ?: return null
             val items = Array(layers.size) { i ->
                 val layer = layers[i]
-                if (layer === NavCarLayout.originalS) {
-                    staticArtwork?.layers?.first() ?: return null
-                } else {
-                    val bitmap = decodeOemCarBitmap(layer.resource(model)) ?: return null
-                    CarLayerBitmap(layer, bitmap)
-                }
+                val path = layer.resource(model)
+                val bitmap = if (path == OEM_CAR_RESOURCE) staticArtwork?.layers?.first()?.bitmap
+                    else decodeOemCarBitmap(path)
+                if (bitmap == null || layer.node.width != bitmap.width || layer.node.height != bitmap.height)
+                    return null
+                CarLayerBitmap(layer, bitmap)
             }
             return CarArtwork(items)
         }

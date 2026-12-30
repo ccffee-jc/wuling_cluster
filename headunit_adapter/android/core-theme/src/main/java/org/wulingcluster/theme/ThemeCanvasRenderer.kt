@@ -409,7 +409,8 @@ class ThemeCanvasRenderer {
         }
         val previous = frame.previous
         frame.dirtyWidgets { w, shown, toggled ->
-            if (w.isWingLeaf && w.effects == null && (w.type == WidgetType.TEXT || w.type == WidgetType.PROGRESS_BAR)) {
+            if ((w.isWingLeaf || w.isFooterText || w.visual.startsWith(BayAlertPaint.PREFIX)) && w.effects == null &&
+                (w.type == WidgetType.TEXT || w.type == WidgetType.PROGRESS_BAR)) {
                 // Adaptive numerals, unit position and optical baselines extend beyond
                 // the regular text metrics. Invalidate both original and edited fits.
                 textRuns.remove(w.id)
@@ -790,9 +791,10 @@ class ThemeCanvasRenderer {
             return
         }
 
-        preparePreviewPlayers(theme.scene, elapsedMs, frozen)
-        BindingFrame.preview(theme, navSnapshot, if (nowElapsedMs > 0L) nowElapsedMs else elapsedMs,
-            if (theme.usesMusicWidgets || theme.usesMediaAmbient || theme.usesMediaCover)
+        val drawing = theme.renderLayout
+        preparePreviewPlayers(drawing.scene, elapsedMs, frozen)
+        BindingFrame.preview(drawing, navSnapshot, if (nowElapsedMs > 0L) nowElapsedMs else elapsedMs,
+            if (drawing.usesMusicWidgets || drawing.usesMediaAmbient || drawing.usesMediaCover)
                 l31MusicDataSource?.snapshotMusic() else null, state, l31VisualPrefs)
         // Advance once per frame. Safety overlays reuse the same gauge positions.
         if (!safetyPassOnly || frozen || legacyFrameMs == Long.MIN_VALUE) {
@@ -806,14 +808,14 @@ class ThemeCanvasRenderer {
         wallpapers.navigating = navSnapshot?.mode == NavMode.NAVIGATING
         wallpapers.cruising = navSnapshot?.mode == NavMode.CRUISE
         components.preview(elapsedMs, navSnapshot, l31MusicDataSource, fixedDateText)
-        val scene = theme.scene
+        val scene = drawing.scene
         for (w in scene.ordered) {
             if (w.topSafety != safetyPassOnly || !scene.shown(w, state)) continue
             if (w.usesGaugeMotion && (
                     (w.binding == "speed_kmh" && smoothSpeed != state.speedKmh.toFloat()) ||
                     (w.binding == "power_pct" && smoothPower != state.powerPct.toFloat())
                 )) legacyNeedsMotion = true
-            drawItem(canvas, theme, w, state, showVideoSlotGuides)
+            drawItem(canvas, drawing, w, state, showVideoSlotGuides)
             if (selectedWidgetId != null && w.id == selectedWidgetId) {
                 strokePaint.color = Color.parseColor("#38BDF8")
                 strokePaint.strokeWidth = 3f
@@ -844,15 +846,15 @@ class ThemeCanvasRenderer {
     ) {
         wallpapers.navigating = navSnapshot?.mode == NavMode.NAVIGATING
         components.preview(elapsedMs, navSnapshot, l31MusicDataSource, null)
-        val theme = editor.scene.theme
-        preparePreviewPlayers(editor.scene, effectTimeMs, false)
+        val theme = editor.scene.theme.renderLayout
+        preparePreviewPlayers(theme.scene, effectTimeMs, false)
         wallpapers.cruising = navSnapshot?.mode == NavMode.CRUISE
         BindingFrame.preview(theme, navSnapshot, elapsedMs, l31MusicDataSource?.snapshotMusic(), editor.state, l31VisualPrefs)
         smoothSpeed = editor.state.speedKmh.toFloat()
         smoothPower = editor.state.powerPct.toFloat()
         for (pass in 0..1) {
             if (pass == 1 && showSlot) drawSlotSamples(canvas, theme, editor.state)
-            for (item in editor.items) {
+            for (item in editor.paintItems) {
                 if (item.widget.type != WidgetType.VIDEO_SLOT && item.widget.topSafety == (pass == 1)) {
                     drawItem(canvas, theme, item.widget, item.sample, guides = false, editorItem = item)
                 }
@@ -958,6 +960,9 @@ class ThemeCanvasRenderer {
         val dark = state.themeDark
         val dst = RectF(w.x.toFloat(), w.y.toFloat(), (w.x + w.width).toFloat(), (w.y + w.height).toFloat())
 
+        if (w.visual.startsWith(BayAlertPaint.PREFIX) &&
+            BayAlertPaint.draw(canvas, w, dst, state, l31VisualPrefs, colorActive)) return
+        if (w.isFooterText && OfficialFooter.draw(canvas, w, dst, state, l31VisualPrefs, signStyle)) return
         if (w.visual.startsWith(OfficialDial.PREFIX) && l31Renderer.drawDialLeaf(
                 canvas, w, state, l31VisualPrefs, accent(w, state, colorActive = colorActive))) return
         if (w.visual.startsWith(OfficialEnergy.PREFIX) && l31Renderer.drawEnergyLeaf(canvas, w, state, l31VisualPrefs)) return
@@ -976,7 +981,9 @@ class ThemeCanvasRenderer {
             return
         }
         if (w.effects?.shape != null) {
-            shapes.draw(canvas, w, dst, dark, accent(w, state, colorActive = colorActive), numeric(w, state))
+            val fill = w.paintColor(dark, l31VisualPrefs, colorActive)
+            if (w.visual.startsWith(OfficialBay.SHAPE) && OfficialBay.drawShape(canvas, w, dst, fill)) return
+            shapes.draw(canvas, w, dst, dark, accent(w, state, colorActive = colorActive), numeric(w, state), fill)
             return
         }
         if (w.wallpaper != null) {
@@ -998,6 +1005,7 @@ class ThemeCanvasRenderer {
             } else components.draw(
                 canvas, w, state, live, iconProvider, accent(w, state, colorActive = colorActive), numeric(w, state), l31VisualPrefs,
                 lampsOnly = lampsOnly,
+                roadCar = if (w.visual == RoadLayer.EGO.visual && asset.isNotBlank()) loadThemeBitmap(theme, asset) else null,
             )
             WidgetType.BACKGROUND -> {
                 if (w.dynamic == DYNAMIC_COVER_AMBIENT) {
@@ -1041,7 +1049,9 @@ class ThemeCanvasRenderer {
                     val color = parseColorSafe(if (dark) w.colorDark else w.colorLight, F510sNavWidgetLayout.LIMIT_DIGITS)
                     val saved = canvas.save()
                     try {
-                        val k = min(w.width, w.height) * 1.4f / 40f
+                        val k = if (w.paramsValue.int("diameter", 56) == 40)
+                            min(w.width, w.height) / F510sNavWidgetLayout.LIMIT_TEXT_WIDTH
+                        else min(w.width, w.height) * 1.4f / 40f
                         canvas.translate(dst.centerX(), dst.centerY())
                         canvas.scale(k, k)
                         val paint = signStyle.text(w.fontSize / k, color, true, Paint.Align.LEFT, true)
@@ -1085,7 +1095,7 @@ class ThemeCanvasRenderer {
                     "fuel_indicator" -> state.fuelIndicator == 2
                     "cruise_indicator", "speed_ring", "cruise_speed", "takeover", "front_collision",
                     "rear_collision", "lane_change", "lane_departure", "memory_driving" -> true
-                    else -> w.binding.startsWith("tire_alert_")
+                    else -> w.binding.startsWith("tire_alert_") || w.binding.startsWith("alert.")
                 }
                 if (priorityText) with(run.ink) {
                     PriorityRegions.mark(canvas, left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat())
@@ -1220,7 +1230,7 @@ class ThemeCanvasRenderer {
             p.color = if (w.modeTint || w.binding == "powertrain_mode" || w.binding == "gear") {
                 accent(w, state, colorActive = colorActive)
             } else {
-                parseColorSafe(if (state.themeDark) w.colorDark else w.colorLight,
+                parseColorSafe(w.paintColor(state.themeDark, l31VisualPrefs, colorActive),
                     if (state.themeDark) Color.WHITE else 0xFF080D11.toInt())
             }
             p.typeface = resolveTypeface(theme, w.fontPath, w.bold)
@@ -1238,14 +1248,17 @@ class ThemeCanvasRenderer {
             run.initialized = true
         }
         p.textSize = w.fontSize
+        val bay = OfficialBay.label(w)
+        p.isSubpixelText = bay?.lyric == true
+        if (bay != null) run.text = bay.fit(p, text, w.width)
         val scroll = w.effects?.motions?.any { it.kind == EffectKind.SCROLL } == true
         var advance = if (scroll || p.textAlign != Paint.Align.LEFT || w.overflow == "fit")
-            p.measureText(text) else 0f
-        if (w.overflow == "fit") {
+            p.measureText(run.text) else 0f
+        if (w.overflow == "fit" && bay == null) {
             val factor = min(if (scroll) 1f else w.width / advance.coerceAtLeast(1f), w.height / p.fontSpacing)
             if (factor < 1f) {
                 p.textSize *= factor
-                advance = p.measureText(text)
+                advance = p.measureText(run.text)
             }
         }
         run.advance = advance
@@ -1253,10 +1266,12 @@ class ThemeCanvasRenderer {
             // Top bar labels keep the original baseline offsets at their design size.
             // Resized or restyled labels follow the same editable text layout and clipping.
             val offset = when {
+                bay != null -> bay.offset
                 w.fontPath.isEmpty() && w.visual == SpecialTemplates.TOP_CLOCK -> p.textSize * (9f / 26f)
                 w.fontPath.isEmpty() && w.visual == SpecialTemplates.TOP_MODE -> p.textSize * (5f / 17f)
                 else -> p.fontMetrics.let { -(it.ascent + it.descent) / 2f }
             }
+            if (bay != null && bay.unitSize > 0f) run.x = bay.right(w, p)
             run.y = w.y + w.height/2f + offset
             run.baselineSize = p.textSize
         }
@@ -1265,7 +1280,7 @@ class ThemeCanvasRenderer {
             Paint.Align.RIGHT -> run.x-advance
             else -> run.x-advance/2f
         }
-        p.getTextBounds(text,0,text.length,run.ink)
+        p.getTextBounds(run.text,0,run.text.length,run.ink)
         run.ink.offset(left.roundToInt(),run.y.roundToInt())
         if (w.overflow != "legacy" && !run.ink.intersect(w.x, w.y, w.x+w.width, w.y+w.height))
             run.ink.setEmpty()

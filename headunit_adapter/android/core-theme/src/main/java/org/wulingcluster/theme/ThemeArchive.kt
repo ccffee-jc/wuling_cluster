@@ -97,14 +97,15 @@ fun ThemePackage.assets() = widgets.flatMap { w ->
  * so switching vehicles cannot silently drop part of an installed theme. */
 internal fun ThemePackage.portableManifest(): ThemeManifest {
     require(manifest.minRuntime in 1..4) { "不支持主题运行时 ${manifest.minRuntime}" }
-    var runtime = maxOf(if ("vehicle.fuel_gauge_percent" in manifest.requiredSignals) 4 else 2, manifest.minRuntime)
+    fun requiresV4(wire: String) = wire == "vehicle.fuel_gauge_percent" || wire.isAlertBinding
+    var runtime = maxOf(if (manifest.requiredSignals.any(::requiresV4)) 4 else 2, manifest.minRuntime)
     var advanced = false
     fun inspectLayout(layout: ThemePackage) {
         for (widget in layout.widgets) {
-            if (widget.effects != null || widget.visual.startsWith("native.") ||
-                Signals.wire(widget.binding) == "vehicle.fuel_gauge_percent" ||
+            if (widget.effects != null || widget.colorRole != null || widget.visual.startsWith("native.") ||
+                requiresV4(Signals.wire(widget.binding)) || widget.condition == "state:tire_warning" ||
                 widget.condition.startsWith("media:bay.") ||
-                widget.condition.substringAfter(':').substringBefore(':') == "vehicle.fuel_gauge_percent" ||
+                requiresV4(widget.condition.substringAfter(':').substringBefore(':')) ||
                 (widget.params.isNotBlank() && widget.component in listOf(
                     ClusterComponent.NAVIGATION, ClusterComponent.NAV_LANES, ClusterComponent.ASSIST_ROAD)) ||
                 (widget.dynamic == DYNAMIC_COVER && widget.assetDark.isBlank() && widget.assetLight.isBlank()))

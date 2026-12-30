@@ -108,7 +108,7 @@ class OfficialDialCanvasTest {
                         renderer.preview(Canvas(out), pkg, sample, elapsedMs = 150)
                         out.getPixels(dest, 0, 380, 0, 0, 380, 376)
                     }
-                    render(base, original, pixels)
+                    render(base, original.originalInstrument(), pixels)
                     render(target, converted, result)
                     // The native dial is composited from an ARGB layer. The independent
                     // nodes blend onto the dashboard directly, with small rounding differences.

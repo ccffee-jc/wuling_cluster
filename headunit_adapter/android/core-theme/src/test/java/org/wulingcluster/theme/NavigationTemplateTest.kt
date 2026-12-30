@@ -15,6 +15,23 @@ import org.wulingcluster.sdk.StandardVehicleState
 import org.wulingcluster.theme.ClusterComponent.*
 
 class NavigationTemplateTest {
+    @Test fun serviceCaptionRefitsWhenOnlyDistanceChanges() {
+        val original = BindingFrame.current
+        try {
+            val car = StandardVehicleState(modelId = "F510S")
+            val live = LiveScene(OfficialTemplates.create(NAVIGATION))
+            assertTrue(live.update(car, 1000, nav = route))
+            val closer = route.copy(guide = requireNotNull(route.guide).copy(sapaDist = 80))
+            assertTrue(live.update(car, 1010, nav = closer))
+            val changed = mutableSetOf<String>()
+            live.dirtyWidgets { w, shown, _ -> if (shown) changed.add(w.binding) }
+            assertTrue("service name needs the new distance width", "nav.sapaName" in changed)
+            assertTrue("nav.sapaDist" in changed)
+        } finally {
+            BindingFrame.current = original
+        }
+    }
+
     private val template = ThemePackage(
         ThemeManifest("central", "导航", width = NAVIGATION.width, height = NAVIGATION.height),
         navigationTemplate(),

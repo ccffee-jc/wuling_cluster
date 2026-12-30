@@ -31,10 +31,9 @@ import java.util.Locale
 import kotlin.math.abs
 
 /**
- * The reference is always the original INSTRUMENT renderer on the same device.
- * Compare against the flattened result of the editor's real conversion and JSON codec.
- * A passing smoke test makes no claim of pixel equality. Set -e conversionStrict true
- * for a zero-difference gate. The report retains every non-identical frame either way.
+ * Require identical pixels for the ordinary component and its exported children.
+ * Also support -e conversionReference legacy to measure migration from the original
+ * Canvas implementations independently, including their old stale-data behaviour.
  */
 class ConversionParityTest {
     private val now = 60_000L
@@ -281,9 +280,11 @@ class ConversionParityTest {
 
     @Test fun compareNativeAndConverted() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val dir = File(requireNotNull(context.getExternalFilesDir(null)), "conversion")
+        val args = InstrumentationRegistry.getArguments()
+        val legacy = args.getString("conversionReference") == "legacy"
+        val dir = File(requireNotNull(context.getExternalFilesDir(null)), if (legacy) "legacy" else "conversion")
         val frames = File(dir, "frames").apply { mkdirs() }
-        val strict = InstrumentationRegistry.getArguments().getString("conversionStrict") == "true"
+        val strict = !legacy || args.getString("conversionStrict") == "true"
         val previous = BindingFrame.current
         val priorMusic = ThemeMediaState.current
         val failures = mutableListOf<String>()
@@ -301,7 +302,7 @@ class ConversionParityTest {
                         val item = kind.create("item", kind.width, kind.height)
                         val source = ThemePackage(ThemeManifest("parity", kind.label,
                             width = maxOf(kind.width, 32), height = maxOf(kind.height, 32)), listOf(item))
-                        val left = Surface(source, kind)
+                        val left = Surface(if (legacy) source.originalInstrument() else source, kind)
                         try {
                             for (model in models) {
                                 val converted = OfficialTemplates.convert(source, item.id, model)
@@ -356,7 +357,7 @@ class ConversionParityTest {
         check(cases.size >= 32 && counts.values.sum() == expected)
         File(dir, "summary.txt").writeText("""
             Frames = $expected. $counts
-            PNG columns: native | converted | absolute delta. White or navy matte is for inspection only.
+            PNG columns: ${if (legacy) "legacy Canvas" else "component"} | converted | absolute delta.
             changedPixels = exact ARGB mismatches. Ink = alpha >= 16. Edge = delta >= 48 to left or above.
             Delta = max absolute difference of alpha and premultiplied RGB. strongPct = percentage with delta >= 16.
             Red = removed ink, cyan = added ink, amber = other changes.

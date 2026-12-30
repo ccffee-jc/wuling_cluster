@@ -1,0 +1,51 @@
+{
+  "nodes": [
+    {
+      "id": "summary", "label": "车况告警摘要", "topSafety": true, "zIndex": 100,
+      "transform": {"x": 0, "y": 0, "width": 320, "height": 86},
+      "components": [
+        {"type": "GROUP"},
+        {"type": "Visibility", "condition": "gt:alert.count:0"}
+      ]
+    },
+    {
+      "id": "base", "label": "卡片底色", "parentId": "summary", "locked": false, "zIndex": 100,
+      "transform": {"x": 0, "y": 0, "width": 320, "height": 86},
+      "components": [
+        {"type": "BACKGROUND", "cornerRadius": 14, "colorDark": "#182430", "colorLight": "#F1F5F9", "effects": {"shape": {}}}
+      ]
+    },
+    {
+      "id": "severity", "label": "告警等级色条", "parentId": "summary", "locked": false, "zIndex": 100,
+      "transform": {"x": 14, "y": 15, "width": 5, "height": 56},
+      "components": [
+        {"type": "BACKGROUND", "cornerRadius": 2.5, "colorDark": "#FFC45A", "colorLight": "#995600",
+          "effects": {"shape": {}, "states": [{"conditions": ["eq:alert.level:2"], "colorDark": "#FF6666", "colorLight": "#B91B25"}]}}
+      ]
+    },
+    {
+      "id": "heading", "label": "告警标题", "parentId": "summary", "zIndex": 100,
+      "transform": {"x": 32, "y": 7, "width": 194, "height": 35},
+      "components": [
+        {"type": "TEXT", "align": "left", "fontSize": 22, "bold": true, "overflow": "fit"},
+        {"type": "Binding", "source": "alert.title"}
+      ]
+    },
+    {
+      "id": "count", "label": "告警数量", "parentId": "summary", "zIndex": 100,
+      "transform": {"x": 226, "y": 11, "width": 77, "height": 30},
+      "components": [
+        {"type": "TEXT", "format": "共 %s 项", "align": "right", "fontSize": 15, "overflow": "fit", "colorDark": "#B2C6D6", "colorLight": "#42586D"},
+        {"type": "Binding", "source": "alert.count"}
+      ]
+    },
+    {
+      "id": "detail", "label": "首项告警", "parentId": "summary", "zIndex": 100,
+      "transform": {"x": 32, "y": 41, "width": 271, "height": 35},
+      "components": [
+        {"type": "TEXT", "align": "left", "fontSize": 18, "overflow": "fit", "colorDark": "#CDE1ED", "colorLight": "#233E52"},
+        {"type": "Binding", "source": "alert.item.0"}
+      ]
+    }
+  ]
+}

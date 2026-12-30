@@ -1,0 +1,37 @@
+{
+  "nodes": [
+    {
+      "id": "template_root", "label": "弧形拖尾", "parentId": "", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 280, "height": 280},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "track", "label": "拖尾轨道", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 6, "y": 6, "width": 268, "height": 268},
+      "components": [
+        {"type": "BACKGROUND", "colorDark": "#324f69", "colorLight": "#9db8cd", "effects": {"shape": {"kind": "ARC", "filled": false}}, "cornerRadius": 0, "max": 100, "min": 0, "opacity": 65, "overflow": "fit"},
+        {"condition": "has:vehicle.speed", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "band", "label": "动态拖尾", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 280, "height": 280},
+      "components": [
+        {"type": "INSTRUMENT", "component": "TRAIL", "visual": "native.trail.band", "max": 180, "min": 0, "modeTint": true, "overflow": "fit"},
+        {"source": "vehicle.speed", "type": "Binding"},
+        {"condition": "has:vehicle.speed", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "tip", "label": "拖尾端点", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 280, "height": 280},
+      "components": [
+        {"type": "INSTRUMENT", "component": "TRAIL", "visual": "native.trail.tip", "accentColor": "#f0fcff", "effects": {"states": [{"colorDark": "#f0fcff", "conditions": ["day"], "colorLight": "#ddf7ff"}]}, "max": 180, "min": 0, "overflow": "fit"},
+        {"source": "vehicle.speed", "type": "Binding"},
+        {"condition": "has:vehicle.speed", "page": -1, "type": "Visibility"}
+      ]
+    }
+  ]
+}

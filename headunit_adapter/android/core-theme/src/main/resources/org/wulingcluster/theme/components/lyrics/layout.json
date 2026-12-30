@@ -1,0 +1,46 @@
+{
+  "nodes": [
+    {
+      "id": "template_root", "label": "同步歌词", "parentId": "", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 420, "height": 94},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "previous", "label": "上一句歌词", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 2, "y": 3, "width": 416, "height": 23},
+      "components": [
+        {"type": "TEXT", "fontSize": 16, "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "media.lyric_prev", "type": "Binding"},
+        {"condition": "has:media.lyric_prev", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "current", "label": "当前歌词", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 2, "y": 30, "width": 416, "height": 34},
+      "components": [
+        {"type": "TEXT", "visual": "native.music.lyric", "fontSize": 23, "bold": true, "colorDark": "#e1f1fb", "colorLight": "#193d55", "effects": {"motions": [{"kind": "SCROLL", "durationMs": 5800}], "states": [{"colorDark": "#a6bfd4", "conditions": ["eq:media.playing:0"], "colorLight": "#405b70"}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "media.lyric_current", "type": "Binding"},
+        {"condition": "media:lyrics", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "next", "label": "下一句歌词", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 2, "y": 69, "width": 416, "height": 23},
+      "components": [
+        {"type": "TEXT", "fontSize": 16, "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"},
+        {"source": "media.lyric_next", "type": "Binding"},
+        {"condition": "has:media.lyric_next", "page": -1, "type": "Visibility"}
+      ]
+    },
+    {
+      "id": "missing", "label": "暂无歌词", "parentId": "template_root", "zIndex": 10, "locked": false,
+      "transform": {"x": 2, "y": 30, "width": 416, "height": 34},
+      "components": [
+        {"type": "TEXT", "format": "暂无歌词", "fontSize": 16, "colorDark": "#a6bfd4", "colorLight": "#405b70", "effects": {"states": [{"hidden": true, "conditions": ["has:media.lyric_current"]}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"condition": "media:track", "page": -1, "type": "Visibility"}
+      ]
+    }
+  ]
+}

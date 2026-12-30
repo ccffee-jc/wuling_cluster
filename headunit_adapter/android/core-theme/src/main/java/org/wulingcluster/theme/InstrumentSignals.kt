@@ -337,6 +337,7 @@ object InstrumentSignals {
         rule("state:parking_assist", "有泊车辅助提示") { adasPopupId == 30 || adasPopupId == 35 }
         rule("state:rear_sound", "后方音效请求") { rearSoundRequested == true }
         rule("state:critical", "紧急整车故障") { L31AuroraWingLogic.isCritical(this) }
+        rule("state:tire_warning", "胎压总灯或任一轮胎异常") { VehicleAlerts.tireWarning(this) }
         rule("state:alert", "紧急故障或胎压告警") { L31AuroraWingLogic.hasAlert(this) }
         rule("state:brake_red", "制动系统 · 红灯") { brakeRedActive }
         rule("state:brake_yellow", "制动系统 · 黄灯") { brakeYellowActive && !brakeRedActive }

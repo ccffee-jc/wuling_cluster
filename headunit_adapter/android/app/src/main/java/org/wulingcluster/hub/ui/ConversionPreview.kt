@@ -230,7 +230,7 @@ internal fun ConversionPreview(s: StudioState, source: ThemeWidget, converted: T
         Text("$model · ${state.speedKmh} km/h · $size · 仅比较当前模拟帧。单独预览组件，忽略外层显隐和分页，保留子项条件。",
             color = BizColors.TextSecondary, fontSize = 13.sp)
         if (source.component == ClusterComponent.NAV_LEFT_WING)
-            Text("左翼请核对刻度数字、功率百分比和巡航状态。字体和光效可能有差异。",
+            Text("左翼的刻度数字、功率百分比和巡航状态可分别编辑。",
                 color = BizColors.TextSecondary, fontSize = 13.sp)
     }
 }

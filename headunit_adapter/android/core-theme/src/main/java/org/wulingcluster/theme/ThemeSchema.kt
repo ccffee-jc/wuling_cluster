@@ -364,6 +364,9 @@ data class ThemePackage(
     val componentDesign: Map<String, ComponentDesign> = emptyMap(),
 ) {
     val scene by lazy { Scene(this) }
+    // Static component instances are a view of the authored document. Keep their generated
+    // child IDs out of the editor, files and undo history. A copy gets its own projection.
+    internal val renderLayout by lazy { OfficialTemplates.renderLayout(this) }
     val components by lazy { widgets.mapNotNull { it.component }.toSet() }
     val usesNavigationWidgets by lazy {
         components.any { it.group == ComponentGroup.NAV } ||
@@ -377,12 +380,13 @@ data class ThemePackage(
     }
     val usesNavBay by lazy {
         ClusterComponent.NAV_BAY in components || widgets.any {
-            it.condition.startsWith("media:bay.") ||
-                it.effects?.sources?.any { key -> key.startsWith("media:bay.") } == true
+            VisibilityRule(it).key.isBayBinding || it.binding.isBayBinding ||
+                it.effects?.sources?.any { key -> key.isBayBinding } == true
         }
     }
     val usesOfficialWidgets by lazy {
-        usesNavBay || components.any { it.isOfficialWing || it.isOfficialRoad } || widgets.any { it.isWingLeaf }
+        usesNavBay || components.any { it.isOfficialWing || it.isOfficialRoad } ||
+            widgets.any { it.isWingLeaf || it.colorRole != null }
     }
     val usesRoadWidgets by lazy { components.any { it.usesRoad } }
     /** 包含驻车充电文字的自制组件，独立于高德桥接与官方顶栏能力。 */
