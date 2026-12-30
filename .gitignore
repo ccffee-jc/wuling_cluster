@@ -19,6 +19,9 @@
 # F410S（宝骏云海）预构建刷机包（允许入库）
 !vehicles/f410s_yunhai/prebuilt/F410S_vid10010_v110.zip
 
+# EQ100（宝骏云朵）预构建刷机包（允许入库）
+!vehicles/eq100_yunduo/prebuilt/EQ100_vid10010_ic_5.10.10.zip
+
 # Android / Gradle 构建与本地配置
 .gradle/
 **/.cxx/
