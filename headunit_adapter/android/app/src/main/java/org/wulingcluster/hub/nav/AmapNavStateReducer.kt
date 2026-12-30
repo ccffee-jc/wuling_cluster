@@ -742,9 +742,19 @@ class AmapNavStateReducer {
         light: NavTrafficLightData,
         nowElapsedMs: Long,
     ) {
+        // 高德原生 13012 广播在「绿灯通行」时同样推 status=4/red=0/green=0，
+        // 解析器按旧协议归一为 status=2 双零（不标记 greenWithoutCountdown），导致该包立即过期。
+        // 它不是显式灭灯：不得更新撤灯水位，更不得反向清除 AIDL 80189 已权威判定的无秒绿灯。
+        fun isZeroGreen(status: Int, red: Int, green: Int) = status == 2 && red == 0 && green == 0
+        val isBroadcastZeroGreen = source == NavChannelSource.BROADCAST && if (light.items.isEmpty()) {
+            isZeroGreen(light.status, light.redCountDownSec, light.greenLastSec)
+        } else {
+            light.items.all { !it.isUntimedGreen() && isZeroGreen(it.status, it.redCountDownSec, it.greenLastSec) }
+        }
         val expireAt = computeLightGroupExpireAt(light, nowElapsedMs)
         if (expireAt <= nowElapsedMs) {
             clearChannel(lightSlot, source)
+            if (isBroadcastZeroGreen) return
             if (nowElapsedMs > lightRevokeWatermarkElapsedMs) {
                 lightRevokeWatermarkElapsedMs = nowElapsedMs
             }
