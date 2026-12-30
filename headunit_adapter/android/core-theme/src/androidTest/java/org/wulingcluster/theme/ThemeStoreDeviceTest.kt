@@ -3,6 +3,7 @@ package org.wulingcluster.theme
 import android.graphics.BitmapFactory
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import java.util.zip.ZipFile
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -13,7 +14,7 @@ class ThemeStoreDeviceTest {
         val repo = ThemeRepository(context, profile)
         val before = repo.getActiveThemeId()
         val draft = ThemePackage(
-            ThemeManifest("sample", "示例"),
+            ThemeManifest("sample", "示例", modelId = "F510C", supportedModels = listOf("F510C")),
             listOf(
                 ThemeWidget("bg", "背景", WidgetType.BACKGROUND, 0, 0, 1280, 480,
                     zIndex = 0, colorDark = "#0E1526", colorLight = "#E9EFF5"),
@@ -25,11 +26,17 @@ class ThemeStoreDeviceTest {
         val id = local.manifest.id
         val out = File.createTempFile("store-", ".wctheme.zip", context.cacheDir)
         try {
-            val models = listOf("F510C", "F510S", "F410S")
+            val models = listOf("F510S", "F510C", "F410S", "EQ100")
             val publication = repo.storeManifest(id).copy(
                 supportedModels = models, version = "1.0.2", name = "分享版", author = "测试用户",
             )
             val (day, night) = repo.exportForStore(id, out, publication)
+            ZipFile(out).use { zip ->
+                val text = zip.getInputStream(zip.getEntry("manifest.json")).bufferedReader().use { it.readText() }
+                val published = ThemeManifest.fromJson(parseThemeJson(text))
+                assertEquals("MULTI_XG10", published.modelId)
+                assertEquals(models, published.supportedModels)
+            }
             assertFalse(day.contentEquals(night))
             for (data in listOf(day, night)) {
                 val image = BitmapFactory.decodeByteArray(data, 0, data.size)!!

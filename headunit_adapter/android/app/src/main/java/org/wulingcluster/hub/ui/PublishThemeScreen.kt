@@ -238,12 +238,8 @@ private fun PublicationEditor(
     var description by rememberSaveable(target) { mutableStateOf(origin?.description ?: local.description) }
     var changes by rememberSaveable(target) { mutableStateOf("") }
     var invite by remember { mutableStateOf("") }
-    var selected by rememberSaveable(target) {
-        val declared = origin?.supportedModels ?: local.supportedModels
-        val defaults = declared.ifEmpty {
-            if (local.modelId == "MULTI_XG10") availableModels else (local.variants.keys + local.modelId).toList()
-        }
-        mutableStateOf(availableModels.filter { it in defaults })
+    var selected by rememberSaveable(target, availableModels) {
+        mutableStateOf(availableModels)
     }
     val modelIds = availableModels.filter { it in selected }
     val tagList = tags.split(',', '，', '、').map { it.trim() }.filter { it.isNotBlank() }.distinct()
@@ -374,7 +370,7 @@ private fun PublicationEditor(
                         PublishField("作者昵称", author, 64, Modifier.weight(1f)) { author = it }
                         PublishField("版本号  ·  例如 1.0.0", version, 14, Modifier.weight(1f)) { version = it }
                     }
-                    Text("适用车型", color = BizColors.TextSecondary, fontSize = 15.sp)
+                    Text("适用车型 · 默认全选，请取消不适用的车型", color = BizColors.TextSecondary, fontSize = 15.sp)
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
