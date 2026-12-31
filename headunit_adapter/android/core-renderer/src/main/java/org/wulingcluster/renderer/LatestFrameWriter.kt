@@ -1,18 +1,23 @@
 package org.wulingcluster.renderer
 
+import java.util.concurrent.locks.LockSupport
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import org.wulingcluster.protocol.Xg10Protocol
 
 /**
- * One compositor producer, one serial sender. The slot being written remains reserved
- * until the compositor takes its result, so an unobserved failure cannot start another send.
+ * One compositor producer, one serial sender, two payload slots. A successful receipt can
+ * release the wire early. Only the compositor can release the associated byte buffer.
  */
 internal class LatestFrameWriter<T : Any>(
     private val send: (T, ByteArray, Int) -> Result,
+    private val confirmed: (T) -> Boolean,
     private val wake: () -> Unit,
 ) {
+    constructor(send: (T, ByteArray, Int) -> Result, wake: () -> Unit) : this(send, { false }, wake)
+
     enum class Result { SENT, STALE, FAILED }
+    enum class Offer { ADDED, REPLACED, DRAIN, CLOSED }
 
     class Completion<T : Any>(
         val ticket: T,
@@ -26,14 +31,18 @@ internal class LatestFrameWriter<T : Any>(
     private class Frame<T : Any>(val ticket: T, val bytes: ByteArray, val length: Int)
 
     private val lock = ReentrantLock()
-    private val ready = lock.newCondition()
     private val buffers = arrayOfNulls<ByteArray>(2)
     private var nextSlot = 0
-    private var started = false
+    @Volatile private var sender: Thread? = null
     private var closed = false
     private var writing = false
     private var pending: Frame<T>? = null
     private var completed: Completion<T>? = null
+    // Occupies buffers[nextSlot] when a confirmed predecessor has not been collected yet.
+    private var acknowledged: Completion<T>? = null
+
+    /** Also called under the protocol monitor. Never take a lock or touch the adapter here. */
+    fun receiptChanged() = LockSupport.unpark(sender)
 
     /** A write owns its slot through socket completion and receipt collection. */
     val inFlight: Boolean
@@ -44,15 +53,23 @@ internal class LatestFrameWriter<T : Any>(
         get() = lock.withLock { pending != null }
 
     val saturated: Boolean
-        get() = lock.withLock { pending != null && (writing || completed != null) }
+        get() = lock.withLock { acknowledged != null || (pending != null && (writing || completed != null)) }
 
     // Keep this a single snapshot. take() can move pending to writing between reads.
     val busy: Boolean
         get() = lock.withLock { writing || pending != null || completed != null }
 
-    /** Copy the encoder's borrowed range. True means an older unsent ticket was replaced. */
-    fun offer(ticket: T, bytes: ByteArray, length: Int): Boolean = lock.withLock {
-        if (closed) return false
+    /** For a polling-only sender the last result always leaves one writable slot. */
+    fun offer(ticket: T, bytes: ByteArray, length: Int): Boolean {
+        val result = tryOffer(ticket, bytes, length)
+        check(result != Offer.DRAIN)
+        return result == Offer.REPLACED
+    }
+
+    /** DRAIN leaves the input untouched. Collect the predecessor before reusing its slot. */
+    fun tryOffer(ticket: T, bytes: ByteArray, length: Int): Offer = lock.withLock {
+        if (closed) return Offer.CLOSED
+        if (acknowledged != null) return Offer.DRAIN
         require(length in 1..minOf(bytes.size, Xg10Protocol.MAX_JPEG_BYTES))
         val replaced = pending != null
         val buffer = buffers[nextSlot] ?: ByteArray(Xg10Protocol.MAX_JPEG_BYTES).also {
@@ -60,15 +77,15 @@ internal class LatestFrameWriter<T : Any>(
         }
         bytes.copyInto(buffer, endIndex = length)
         pending = Frame(ticket, buffer, length)
-        if (!started) {
-            started = true
+        if (sender == null) {
             Thread(::runWriter, "ClusterFrameWriter").apply {
                 isDaemon = true
+                sender = this
                 start()
             }
         }
-        ready.signal()
-        replaced
+        LockSupport.unpark(sender)
+        if (replaced) Offer.REPLACED else Offer.ADDED
     }
 
     fun cancelPending(): Boolean = lock.withLock {
@@ -93,6 +110,10 @@ internal class LatestFrameWriter<T : Any>(
         confirmationFailed: (T) -> Boolean,
         readyToRelease: (T) -> Boolean,
     ): Completion<T>? = lock.withLock {
+        acknowledged?.let {
+            acknowledged = null
+            return it
+        }
         val done = completed ?: return null
         when (done.result) {
             Result.SENT -> {
@@ -103,7 +124,7 @@ internal class LatestFrameWriter<T : Any>(
             Result.STALE -> Unit
         }
         completed = null
-        ready.signal()
+        if (pending != null) LockSupport.unpark(sender)
         done
     }
 
@@ -112,18 +133,34 @@ internal class LatestFrameWriter<T : Any>(
         closed = true
         pending = null
         completed = null
+        acknowledged = null
         buffers.fill(null)
-        ready.signal()
+        LockSupport.unpark(sender)
     }
 
-    private fun take(): Frame<T>? = lock.withLock {
-        while (!closed && (pending == null || completed != null)) ready.awaitUninterruptibly()
-        if (closed) return null
-        val frame = checkNotNull(pending)
-        pending = null
-        nextSlot = 1 - nextSlot
-        writing = true
-        frame
+    private fun take(): Frame<T>? {
+        while (true) {
+            lock.withLock {
+                if (closed) return null
+                val frame = pending
+                val prior = completed
+                // Only a matched positive ACK plus a completed write can advance. Failures,
+                // stale tickets and unpaced writes still require the compositor's decision.
+                if (frame != null && (prior == null ||
+                        (prior.result == Result.SENT && confirmed(prior.ticket)))) {
+                    check(acknowledged == null)
+                    acknowledged = prior
+                    completed = null
+                    pending = null
+                    nextSlot = 1 - nextSlot
+                    writing = true
+                    return frame
+                }
+            }
+            // The permit survives an ACK arriving between the predicate and park().
+            LockSupport.park(this)
+            Thread.interrupted()
+        }
     }
 
     private fun runWriter() {
