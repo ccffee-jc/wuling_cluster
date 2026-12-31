@@ -42,6 +42,32 @@ internal class InstrumentSafety {
             Bar.drawStandalone(canvas, slot, state, iconProvider, widget.width, widget.height)
             return
         }
+        if (kind == ClusterComponent.ENERGY_FLOW) {
+            val palette = L31AuroraWingPalette.resolve(L31ColorTone.BLUE, !state.themeDark)
+            val hScale = minOf(1f, widget.height.toFloat() / F410sEnergyFlowArtwork.DEFAULT_HEIGHT)
+            val drawWidth = (widget.width.toFloat() / hScale.coerceAtLeast(0.01f))
+            val saved = canvas.save()
+            try {
+                canvas.translate(0f, (widget.height - F410sEnergyFlowArtwork.DEFAULT_HEIGHT * hScale) * 0.5f)
+                canvas.scale(hScale, hScale)
+                F410sEnergyFlowArtwork.draw(
+                    canvas = canvas,
+                    left = 0f,
+                    top = 0f,
+                    isDay = !state.themeDark,
+                    subColor = palette.m5.sub,
+                    elapsedMs = elapsedMs,
+                    frozen = false,
+                    width = drawWidth,
+                    inkColor = palette.m5.ink,
+                    emptyColor = palette.m5.empty,
+                    nativeFlowCode = state.energyFlowCode,
+                )
+            } finally {
+                canvas.restoreToCount(saved)
+            }
+            return
+        }
         // Editable templates keep only OEM glyph selection, flashing and alert arbitration here.
         val part = SafetyPart.of(widget)
         val width = part?.width ?: kind.width
