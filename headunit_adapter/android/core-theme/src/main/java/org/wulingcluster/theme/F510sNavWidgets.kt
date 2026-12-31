@@ -232,8 +232,15 @@ internal object F510sNavWidgetLayout {
         NavSafetyKind.GENERIC -> "前方风险"
     }
 
+    /**
+     * 区间测速进行中的剩余距离（"结束距离"）。
+     * 优先 cameraDist（distanceMeters，每秒递减）：引导包把区间起终点放在 camera 字段时，
+     * intervalDistance 是区间总长（区间属性，不随行驶递减），用它会造成"结束距离不变"；
+     * 80105 独立包路径下 intervalDistance 与 cameraDist 同为 endDistance（剩余，递减），两者同值。
+     * 仅在 cameraDist 缺失时回退 intervalDistance。
+     */
     fun intervalRemaining(camera: NavCameraAlertData): Int =
-        if (camera.intervalDistance > 0) camera.intervalDistance else camera.distanceMeters
+        if (camera.distanceMeters > 0) camera.distanceMeters else camera.intervalDistance
 
     /** 区间测速进行中主文案（`均速X · 余Y`）；未上报有效均速时返回空串，走常规 `距离 区间测速`。 */
     fun formatIntervalProgressText(camera: NavCameraAlertData): String {
