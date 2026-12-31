@@ -127,7 +127,7 @@ internal class RoadMessageState {
             // 12/13 激活、退出及各类异常由原车弹窗给出。蓝色状态仅作补充，灰灯或缺帧不推断退出。
             assist = when {
                 extra.isNotEmpty() -> extra
-                display.memoryDriving == 2 && vehicle.isEmpty() -> "记忆领航"
+                model != "F410S" && display.memoryDriving == 2 && vehicle.isEmpty() -> "记忆领航"
                 else -> ""
             }
             assistTone = extraTone

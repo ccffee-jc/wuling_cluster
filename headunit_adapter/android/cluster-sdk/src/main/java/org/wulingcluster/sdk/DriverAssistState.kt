@@ -30,6 +30,15 @@ data class DriverAssistState(
     val speedLimitCode get() = word60.bits(24, 31)
     val memoryDriving get() = word60.bits(29, 7)
 
+    /**
+     * F410S 实测（2026-12-31 抓包对照 VHAL 0x21417007）：
+     * - 城市领航 NOHD 激活：`accState=1, workingIndicator=4, memoryDriving=2` ↔ `[2,1,0,0,0,2]`
+     * - 城市领航 NOHD 待命：`accState=0, workingIndicator=5, memoryDriving=1` ↔ `[1,0,0,0,0,1]`
+     * - 定速巡航 ACC 激活：`accState=1, workingIndicator=0, memoryDriving=0` ↔ `[0,1,0,0,0,0]`
+     * 因此 F410S 的 `memoryDriving`（bits[29..31]）已零 Hook 覆盖城市领航，MOD/高速领航仍保留 VHAL 回退。
+     */
+    val f410sPilotState get() = memoryDriving
+
     // 原厂显示优先级。0 隐藏，1 蓝，2 灰，3 深蓝（Lv01）。
     val setSpeedStyle: Int
         get() = when (val acc = accState) {
