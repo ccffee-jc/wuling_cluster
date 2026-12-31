@@ -103,6 +103,8 @@ class AmapNavBridgeClient(
     private var oem: OemNavigationConnector? = null
     private var navMapTracker: NoHookNavMapTracker? = null
     @Volatile private var navMapEnabled = false
+    @Volatile private var lastLiveGuideElapsedMs = 0L
+    @Volatile private var lastLiveCameraElapsedMs = 0L
 
     private val reconnectRunnable = Runnable {
         if (!started) return@Runnable
@@ -197,7 +199,12 @@ class AmapNavBridgeClient(
                         val previous = cachedSnapshot
                         cachedSnapshot = snapshot
                         if (previous.mode != snapshot.mode) {
-                            navMapTracker?.setNavigating(snapshot.mode == NavMode.NAVIGATING)
+                            val navigating = snapshot.mode == NavMode.NAVIGATING
+                            if (!navigating) {
+                                lastLiveGuideElapsedMs = 0L
+                                lastLiveCameraElapsedMs = 0L
+                            }
+                            navMapTracker?.setNavigating(navigating)
                         }
                         if (changed) {
                             onSnapshotChanged(snapshot)
@@ -279,6 +286,8 @@ class AmapNavBridgeClient(
             broadcastReceiver = null
             receiverRegistered = false
             navMapTracker = null
+            lastLiveGuideElapsedMs = 0L
+            lastLiveCameraElapsedMs = 0L
             cachedSnapshot = ClusterNavSnapshot.EMPTY
             onSnapshotChanged(cachedSnapshot)
         }
@@ -339,6 +348,7 @@ class AmapNavBridgeClient(
                 val reader = extractSafeExtras(intent) ?: return
                 session.event {
                     AmapNavProtocolParser.parseBroadcast(reader, NavChannelSource.BROADCAST)
+                        .also { recordLiveEvent(it) }
                 }
             }
         }
@@ -390,6 +400,21 @@ class AmapNavBridgeClient(
         return if (map.isEmpty()) null else MapNavExtraReader(map)
     }
 
+    private fun recordLiveEvent(ev: ParsedNavEvent?) {
+        if (ev == null) return
+        val now = SystemClock.elapsedRealtime()
+        if (ev is ParsedNavEvent.GuideUpdate && ev.isNavigationPacket &&
+            ev.protocolId != NoHookNavMapTracker.PROTO_NOHOOK_ROUTE_GUIDE &&
+            (ev.hasTurnFields || ev.hasNextRoad || ev.hasSegmentDistance || ev.guide.routeRemainDis > 0)
+        ) {
+            lastLiveGuideElapsedMs = now
+        } else if (ev is ParsedNavEvent.CameraUpdate &&
+            ev.protocolId != NoHookNavMapTracker.PROTO_NOHOOK_ROUTE_CAMERA
+        ) {
+            lastLiveCameraElapsedMs = now
+        }
+    }
+
     private fun startNavMapTrackerOnIo(session: NavReducerPump, io: Handler) {
         val tracker = NoHookNavMapTracker(
             context = appContext,
@@ -402,6 +427,25 @@ class AmapNavBridgeClient(
                 }
             },
             onLog = onLog,
+            hasLiveGuide = {
+                NoHookNavMapFallbackLogic.isLiveSourceFresh(
+                    lastLiveGuideElapsedMs,
+                    SystemClock.elapsedRealtime(),
+                    LIVE_SOURCE_HOLD_MS,
+                )
+            },
+            hasLiveCamera = {
+                NoHookNavMapFallbackLogic.isLiveSourceFresh(
+                    lastLiveCameraElapsedMs,
+                    SystemClock.elapsedRealtime(),
+                    LIVE_SOURCE_HOLD_MS,
+                )
+            },
+            onNavEvent = { ev ->
+                if (pump === session) {
+                    session.event { ev }
+                }
+            },
         )
         synchronized(connLock) {
             if (pump !== session) return
@@ -558,7 +602,7 @@ class AmapNavBridgeClient(
         pump?.event {
             if (!isEpochActive(epoch)) return@event null
             val event = AmapNavProtocolParser.parseAidlJson(json, NavChannelSource.AIDL)
-            event.takeIf { isEpochActive(epoch) }
+            event.takeIf { isEpochActive(epoch) }?.also { recordLiveEvent(it) }
         }
     }
 
@@ -782,5 +826,6 @@ class AmapNavBridgeClient(
         private const val MANUAL_SYNC_COOLDOWN_MS = 1_000L
         private const val MAX_BROADCAST_KEYS = 64
         private const val MAX_BROADCAST_STR_LEN = 64 * 1024
+        private const val LIVE_SOURCE_HOLD_MS = 8_000L
     }
 }

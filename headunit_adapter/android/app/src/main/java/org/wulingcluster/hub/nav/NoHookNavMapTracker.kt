@@ -9,11 +9,63 @@ import android.location.LocationManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.SystemClock
+import org.wulingcluster.sdk.NavCameraAlertData
+import org.wulingcluster.sdk.NavChannelSource
+import org.wulingcluster.sdk.NavGuideData
 import org.wulingcluster.theme.F410sGlobalRouteData
 import org.wulingcluster.theme.F410sNavMapState
 import java.io.File
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+
+/** 纯 JVM 可测的 0-Hook 导航兜底决策与编码转换工具。 */
+internal object NoHookNavMapFallbackLogic {
+    const val MAX_OFF_ROUTE_M = 120.0
+    const val MAX_CAMERA_DIST_M = 1500
+
+    fun isLiveSourceFresh(lastLiveElapsedMs: Long, nowElapsedMs: Long, holdMs: Long): Boolean =
+        lastLiveElapsedMs > 0L && holdMs > 0L && (nowElapsedMs - lastLiveElapsedMs) in 0L until holdMs
+
+    fun isOffRoute(matched: Boolean, distToRouteM: Double, maxOffRouteM: Double = MAX_OFF_ROUTE_M): Boolean =
+        !matched || distToRouteM > maxOffRouteM
+
+    /**
+     * 将 `NaviPlanningRoute.bin`（AutoNavi `BreakRuleCameraSubType`）映射为 AutoSDK `CameraType`：
+     * - 具体细分类型同时通过 `breakRuleSubTypes` 原样透传给 `NavCameraNotice.resolve()` 展示精确文案；
+     * - 未知/无效编号（`<= 0`）返回 `-1`，不猜测具体违法行为。
+     */
+    fun mapBreakRuleSubTypeToCameraType(subType: Int): Int = when (subType) {
+        in Int.MIN_VALUE..0 -> -1
+        6, 7, 8, 9 -> 0  // 限速/超速/低速/可变限速
+        10 -> 2          // 闯红灯
+        18 -> 6          // 非机动车道
+        19 -> 4          // 公交车道
+        20 -> 5          // 应急车道
+        22 -> 10         // 流动测速
+        25 -> 8          // 区间测速起点
+        26 -> 9          // 区间测速终点
+        27 -> 7          // 区间测速
+        else -> 3        // 违章大类（细分由 breakRuleSubTypes 精确决定）
+    }
+
+    fun formatEtaText(remainSec: Int, nowMs: Long, timeZone: TimeZone = TimeZone.getDefault()): String {
+        if (remainSec <= 0) return ""
+        val calNow = Calendar.getInstance(timeZone).apply { timeInMillis = nowMs }
+        val calEta = Calendar.getInstance(timeZone).apply { timeInMillis = nowMs + remainSec * 1000L }
+        val hhmm = String.format(
+            Locale.ROOT,
+            "%02d:%02d",
+            calEta.get(Calendar.HOUR_OF_DAY),
+            calEta.get(Calendar.MINUTE),
+        )
+        val yearDiff = calEta.get(Calendar.YEAR) - calNow.get(Calendar.YEAR)
+        val dayDiff = if (yearDiff > 0) 1 else calEta.get(Calendar.DAY_OF_YEAR) - calNow.get(Calendar.DAY_OF_YEAR)
+        return if (dayDiff > 0) "次日$hhmm" else hhmm
+    }
+}
 
 /**
  * 零 Hook `LocationManager` + `NaviPlanningRoute.bin` 采集器（大疆版地图导航）：
@@ -27,6 +79,9 @@ internal class NoHookNavMapTracker(
     private val ioHandler: Handler,
     private val onChanged: () -> Unit = {},
     private val onLog: (level: String, message: String) -> Unit = { _, _ -> },
+    private val hasLiveGuide: () -> Boolean = { false },
+    private val hasLiveCamera: () -> Boolean = { false },
+    private val onNavEvent: (ParsedNavEvent) -> Unit = {},
 ) : LocationListener {
     private val appContext = context.applicationContext
     private val lm = appContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
@@ -58,6 +113,12 @@ internal class NoHookNavMapTracker(
     private var lastAcceptedWallMs = 0L
     private var lastAcceptedElapsedMs = 0L
     private var lastAcceptedAccuracyM = Float.MAX_VALUE
+    private var lastGuideSig = ""
+    private var lastGuideEmitElapsedMs = 0L
+    private var lastCameraSig = ""
+    private var lastCameraActive = false
+    private var lastCameraEmitElapsedMs = 0L
+    @Volatile private var fallbackGuideActive = false
 
     private val routePollRunnable = object : Runnable {
         override fun run() {
@@ -68,8 +129,11 @@ internal class NoHookNavMapTracker(
                 val nowFresh = fix != null && fix.isFresh(SystemClock.elapsedRealtime())
                 if (lastFixWasFresh && !nowFresh) {
                     lastFixWasFresh = false
+                    resetFallbackState()
                     F410sNavMapState.notifyChanged()
                     onChanged()
+                } else if (nowFresh) {
+                    maybeEmitRouteFallback()
                 }
             }
             ioHandler.postDelayed(this, ROUTE_POLL_MS)
@@ -86,6 +150,7 @@ internal class NoHookNavMapTracker(
         navigating = active
         if (!active) {
             stopLocationUpdates()
+            resetFallbackState()
             routeExecutor.execute { routeReader.reset() }
             if (F410sNavMapState.route != null) {
                 F410sNavMapState.updateRoute(null)
@@ -130,6 +195,7 @@ internal class NoHookNavMapTracker(
         started = false
         ioHandler.removeCallbacks(routePollRunnable)
         stopLocationUpdates()
+        resetFallbackState()
         F410sNavMapState.onInvalidate = null
         F410sNavMapState.clear()
         if (!closed) {
@@ -184,6 +250,7 @@ internal class NoHookNavMapTracker(
                 if (closed || !started || !navigating) return@execute
                 if (forceReset || changed) {
                     F410sNavMapState.updateRoute(snap)
+                    maybeEmitRouteFallback()
                     onChanged()
                 }
             } finally {
@@ -195,6 +262,7 @@ internal class NoHookNavMapTracker(
     override fun onLocationChanged(location: Location) {
         if (!started || !navigating || closed || !isUsable(location)) return
         acceptLocation(location, false)
+        maybeEmitRouteFallback()
         onChanged()
     }
 
@@ -285,6 +353,159 @@ internal class NoHookNavMapTracker(
         F410sNavMapState.updateFix(fix)
     }
 
+    private fun resetFallbackState() {
+        synchronized(lock) {
+            lastGuideSig = ""
+            lastGuideEmitElapsedMs = 0L
+            lastCameraSig = ""
+            lastCameraActive = false
+            lastCameraEmitElapsedMs = 0L
+            fallbackGuideActive = false
+        }
+    }
+
+    /**
+     * 0-Hook 导航指引兜底：
+     * 仅当近期未收到实时高德/HUD `GuideUpdate` 或 `CameraUpdate` 时，
+     * 将 `NaviPlanningRoute.bin` 计算出的转向箭头、下一路口、段剩距、剩余里程、估算 ETA、限速与静态电子眼
+     * 推入官方 `NAVIGATION` 状态机，确保无 Root/无 HUD 用户也能显示完整基础导航指引。
+     */
+    private fun maybeEmitRouteFallback() {
+        if (!started || !navigating || closed) return
+        val liveGuide = hasLiveGuide()
+        val liveCamera = hasLiveCamera()
+        if (liveGuide && fallbackGuideActive) {
+            fallbackGuideActive = false
+            onLog("info", "已检测到实时导航源，0-Hook 路线兜底让位")
+        }
+        if (liveGuide && liveCamera) return
+        val route = F410sNavMapState.route ?: return
+        val fix = F410sNavMapState.fix ?: return
+        val elapsedNow = SystemClock.elapsedRealtime()
+        if (!fix.isFresh(elapsedNow)) return
+
+        val progress = F410sGlobalRouteData.computeProgress(
+            route,
+            fix.gcjLat,
+            fix.gcjLon,
+            fix.speedMps,
+            fix.smoothedSpeedMps,
+            fix.hasMovingSpeed,
+            fix.bearingDeg,
+            fix.hasBearing,
+            -1,
+        ) ?: return
+        // 偏离路线超过 120m 时停止推送静态兜底，避免显示过期转向
+        if (NoHookNavMapFallbackLogic.isOffRoute(progress.matched, progress.distToRouteM)) return
+
+        val nowWallMs = System.currentTimeMillis()
+        if (!liveGuide) {
+            val sig = buildString {
+                append(progress.stepIdx).append('|')
+                append(progress.nextTurnIcon).append('|')
+                append(progress.nextRoadName).append('|')
+                append(progress.distToNextTurnM / 10).append('|')
+                append(progress.remainingDistM / 50).append('|')
+                append(progress.currentSpeedLimit).append('|')
+                append(if (progress.arrived) 1 else 0)
+            }
+            val shouldEmit = synchronized(lock) {
+                if (sig != lastGuideSig || (elapsedNow - lastGuideEmitElapsedMs) >= FALLBACK_EMIT_INTERVAL_MS) {
+                    lastGuideSig = sig
+                    lastGuideEmitElapsedMs = elapsedNow
+                    true
+                } else false
+            }
+            if (shouldEmit) {
+                if (!fallbackGuideActive) {
+                    fallbackGuideActive = true
+                    onLog("info", "0-Hook 路线兜底已接管导航指引（source=NaviPlanningRoute.bin）")
+                }
+                val guide = NavGuideData(
+                    curRoadName = progress.currentRoadName,
+                    nextRoadName = progress.nextRoadName,
+                    turnIcon = progress.nextTurnIcon,
+                    segRemainDis = progress.distToNextTurnM.coerceAtLeast(0),
+                    routeRemainDis = progress.remainingDistM.coerceAtLeast(0),
+                    routeRemainTime = progress.etaSec.coerceAtLeast(0),
+                    etaText = NoHookNavMapFallbackLogic.formatEtaText(progress.etaSec, nowWallMs),
+                    limitedSpeed = progress.currentSpeedLimit.coerceAtLeast(0),
+                    source = NavChannelSource.BROADCAST,
+                )
+                onNavEvent(
+                    ParsedNavEvent.GuideUpdate(
+                        source = NavChannelSource.BROADCAST,
+                        protocolId = PROTO_NOHOOK_ROUTE_GUIDE,
+                        guide = guide,
+                        isNavigationPacket = true,
+                        hasTurnFields = progress.nextTurnIcon > 0,
+                        hasRoundabout = false,
+                        hasNextRoad = progress.nextRoadName.isNotEmpty(),
+                        hasSegmentDistance = progress.distToNextTurnM > 0,
+                    ),
+                )
+            }
+        }
+
+        if (!liveCamera) {
+            val cam = progress.nextCamera
+            val dist = progress.nextCameraDistM
+            if (cam != null && dist in 1..NoHookNavMapFallbackLogic.MAX_CAMERA_DIST_M) {
+                val mappedType = NoHookNavMapFallbackLogic.mapBreakRuleSubTypeToCameraType(cam.type)
+                val limit = cam.value1.coerceAtLeast(0)
+                val sig = "$mappedType|${cam.type}|$limit|${dist / 10}"
+                val shouldEmit = synchronized(lock) {
+                    if (sig != lastCameraSig || !lastCameraActive ||
+                        (elapsedNow - lastCameraEmitElapsedMs) >= FALLBACK_EMIT_INTERVAL_MS
+                    ) {
+                        lastCameraSig = sig
+                        lastCameraActive = true
+                        lastCameraEmitElapsedMs = elapsedNow
+                        true
+                    } else false
+                }
+                if (shouldEmit) {
+                    onNavEvent(
+                        ParsedNavEvent.CameraUpdate(
+                            source = NavChannelSource.BROADCAST,
+                            protocolId = PROTO_NOHOOK_ROUTE_CAMERA,
+                            camera = NavCameraAlertData(
+                                active = true,
+                                cameraType = mappedType,
+                                distanceMeters = dist,
+                                limitSpeed = limit,
+                                source = NavChannelSource.BROADCAST,
+                                cameraName = cam.label(),
+                                breakRuleSubTypes = if (cam.type > 0) listOf(cam.type) else emptyList(),
+                            ),
+                        ),
+                    )
+                }
+            } else {
+                val needClear = synchronized(lock) {
+                    if (lastCameraActive) {
+                        lastCameraActive = false
+                        lastCameraSig = ""
+                        lastCameraEmitElapsedMs = elapsedNow
+                        true
+                    } else false
+                }
+                if (needClear) {
+                    onNavEvent(
+                        ParsedNavEvent.CameraUpdate(
+                            source = NavChannelSource.BROADCAST,
+                            protocolId = PROTO_NOHOOK_ROUTE_CAMERA,
+                            camera = NavCameraAlertData(
+                                active = false,
+                                source = NavChannelSource.BROADCAST,
+                            ),
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
     private fun smoothBearing(curDeg: Float, targetDeg: Float, alpha: Float): Float {
         var diff = targetDeg - curDeg
         while (diff > 180f) diff -= 360f
@@ -293,6 +514,9 @@ internal class NoHookNavMapTracker(
     }
 
     companion object {
+        const val PROTO_NOHOOK_ROUTE_GUIDE = 1941201
+        const val PROTO_NOHOOK_ROUTE_CAMERA = 1941202
         private const val ROUTE_POLL_MS = 2000L
+        private const val FALLBACK_EMIT_INTERVAL_MS = 1000L
     }
 }

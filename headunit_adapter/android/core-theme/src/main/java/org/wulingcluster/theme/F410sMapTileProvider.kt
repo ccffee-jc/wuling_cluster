@@ -196,8 +196,14 @@ internal class F410sMapTileProvider(
                 px[i] = (alpha shl 24) or roadDarkRgb
             }
         }
-        bmp.setPixels(px, 0, w, 0, 0, w, h)
-        return bmp
+        // AutoNavi ltype=10 PNG 无 alpha 通道，decodeByteArray 返回 hasAlpha=false 的 Bitmap，
+        // 若直接 setPixels 会跳过预乘导致 R/G/B > A 产生黄/红噪点；新建 ARGB_8888 + hasAlpha=true 再写入。
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        out.setHasAlpha(true)
+        out.setPremultiplied(true)
+        out.setPixels(px, 0, w, 0, 0, w, h)
+        bmp.recycle()
+        return out
     }
 
     private fun readRawFromDisk(dk: String): ByteArray? {

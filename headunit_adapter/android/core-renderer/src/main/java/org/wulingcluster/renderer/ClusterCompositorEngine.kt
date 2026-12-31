@@ -25,6 +25,7 @@ import org.wulingcluster.sdk.ClusterNavDataSource
 import org.wulingcluster.sdk.ClusterNavSnapshot
 import org.wulingcluster.sdk.ClusterThemeCapabilities
 import org.wulingcluster.sdk.DriverAssistState
+import org.wulingcluster.theme.F410sNavMapState
 import org.wulingcluster.sdk.L31MusicDataSource
 import org.wulingcluster.sdk.L31MusicRenderState
 import org.wulingcluster.theme.L31AuroraWingLogic
@@ -217,10 +218,12 @@ class ClusterCompositorEngine(
 
     fun notifyNavStateChanged(previous: ClusterNavSnapshot, next: ClusterNavSnapshot) {
         val caps = themePages?.capabilities
+        val usesNavMap = theme?.widgets?.any { it.component == ClusterComponent.NAV_MAP } == true
         if (!previewVisible && mode == ClusterOutputMode.FULL_THEME &&
             caps?.usesL31SafetyTopBar == true && caps.usesNavProtocol &&
             adapter.currentLink().sessionReady && !allowSimulationNavOnCluster &&
-            sameRoadDisplay(previous, next)
+            sameRoadDisplay(previous, next) &&
+            (!usesNavMap || lastObservedNavMapVersion == F410sNavMapState.version)
         ) return
         wake()
     }
@@ -505,6 +508,7 @@ class ClusterCompositorEngine(
         val navSetSpeedKmh: Int? = null,
         val panelAlerts: Long = 0L,
         val tireReadingsUnavailable: Boolean = false,
+        val navMapVersion: Long = 0L,
         val yunhaiBatteryLow: Boolean? = null,
     )
 
@@ -570,6 +574,7 @@ class ClusterCompositorEngine(
             l31Prefs = l31Prefs,
             navSnapshot = navSnapshot,
             nowMs = nowMs,
+            usesNavMap = activeTheme?.widgets?.any { it.component == ClusterComponent.NAV_MAP } == true,
         )
     }
 
@@ -1979,6 +1984,7 @@ class ClusterCompositorEngine(
     )
 
     companion object {
+        @Volatile private var lastObservedNavMapVersion = -1L
         const val AUTO_JPEG_QUALITY = 0
         const val DEFAULT_SHOW_SAFETY_OVERLAY = false
         const val DEFAULT_DYNAMIC_FPS = 30
@@ -2178,6 +2184,7 @@ class ClusterCompositorEngine(
             l31Prefs: L31VisualPrefs,
             navSnapshot: ClusterNavSnapshot,
             nowMs: Long,
+            usesNavMap: Boolean = false,
         ): VisibleFingerprint {
             val useNav = caps.usesNavProtocol
             val navCarModelId = if (useNav) state.modelId else ""
@@ -2251,6 +2258,9 @@ class ClusterCompositorEngine(
                 navWorkingIndicator = NavDriverAssist.visibleIndicator(assist),
                 navSetSpeedStyle = speedStyle,
                 navSetSpeedKmh = if (speedStyle != 0) assist?.setSpeedKmh else null,
+                navMapVersion = if (usesNavMap) {
+                    F410sNavMapState.version.also { lastObservedNavMapVersion = it }
+                } else 0L,
             )
         }
 

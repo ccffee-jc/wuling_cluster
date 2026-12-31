@@ -53,6 +53,7 @@ internal fun partialRegion(
             navCarBodyWord = b.navCarBodyWord, navWorkingIndicator = b.navWorkingIndicator,
             navSetSpeedStyle = b.navSetSpeedStyle, navSetSpeedKmh = b.navSetSpeedKmh,
             musicStateVersion = b.musicStateVersion,
+            navMapVersion = b.navMapVersion,
         )
         if (known != b) return ALL
         if (a.speedKmh != b.speedKmh ||
@@ -64,6 +65,9 @@ internal fun partialRegion(
             a.evRangeKm != b.evRangeKm || a.fuelRangeKm != b.fuelRangeKm ||
             a.fuelBars != b.fuelBars || a.hybridMode != b.hybridMode || a.fuelIndicator != b.fuelIndicator
         ) mask = mask or ENERGY
+        if (a.navMapVersion != b.navMapVersion) {
+            mask = mask or CENTER
+        }
         if (a.odoKm != b.odoKm || a.tripTenths != b.tripTenths || a.hevOdoKm != b.hevOdoKm)
             mask = mask or ODO or BAY
         if (a.clockText != b.clockText) mask = mask or TOP

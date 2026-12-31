@@ -70,6 +70,13 @@ internal object F410sNavMapArtwork {
     private val dstRect = RectF()
     private val placedLabels = ArrayList<RectF>(12)
     private val drawnNames = HashSet<String>(8)
+    private var cachedFadeW = -1
+    private var cachedFadeH = -1
+    private var cachedFadeSafeTop = -1f
+    private var topFadeShader: LinearGradient? = null
+    private var leftFadeShader: LinearGradient? = null
+    private var rightFadeShader: LinearGradient? = null
+    private var bottomFadeShader: LinearGradient? = null
 
     private fun ensureTileProvider(): F410sMapTileProvider {
         F410sNavMapState.onRelease = ::releaseResources
@@ -144,14 +151,50 @@ internal object F410sNavMapArtwork {
                 } else {
                     renderEditorPreview(off, width.toFloat(), height.toFloat(), isDay)
                 }
-                if (safeTopLocal > 0f && hasRoute) {
-                    val fadeStart = (safeTopLocal - 12f).coerceAtLeast(0f)
-                    val fadeEnd = (safeTopLocal + 22f).coerceAtMost(height.toFloat())
-                    topFadePaint.shader = LinearGradient(
-                        0f, fadeStart, 0f, fadeEnd,
-                        Color.TRANSPARENT, Color.BLACK, Shader.TileMode.CLAMP,
-                    )
-                    off.drawRect(0f, 0f, width.toFloat(), fadeEnd, topFadePaint)
+                if (hasRoute) {
+                    val wf = width.toFloat()
+                    val hf = height.toFloat()
+                    val topEnd = if (safeTopLocal > 0f) {
+                        (safeTopLocal + 22f).coerceAtMost(hf)
+                    } else {
+                        24f.coerceAtMost(hf * 0.16f)
+                    }
+                    val topStart = if (safeTopLocal > 0f) {
+                        (safeTopLocal - 12f).coerceAtLeast(0f)
+                    } else {
+                        0f
+                    }
+                    val sideFade = 46f.coerceAtMost(wf * 0.16f)
+                    val bottomFade = 58f.coerceAtMost(hf * 0.24f)
+                    if (cachedFadeW != width || cachedFadeH != height || cachedFadeSafeTop != safeTopLocal) {
+                        topFadeShader = LinearGradient(
+                            0f, topStart, 0f, topEnd,
+                            Color.TRANSPARENT, Color.BLACK, Shader.TileMode.CLAMP,
+                        )
+                        leftFadeShader = LinearGradient(
+                            0f, 0f, sideFade, 0f,
+                            Color.TRANSPARENT, Color.BLACK, Shader.TileMode.CLAMP,
+                        )
+                        rightFadeShader = LinearGradient(
+                            wf - sideFade, 0f, wf, 0f,
+                            Color.BLACK, Color.TRANSPARENT, Shader.TileMode.CLAMP,
+                        )
+                        bottomFadeShader = LinearGradient(
+                            0f, hf - bottomFade, 0f, hf,
+                            Color.BLACK, Color.TRANSPARENT, Shader.TileMode.CLAMP,
+                        )
+                        cachedFadeW = width
+                        cachedFadeH = height
+                        cachedFadeSafeTop = safeTopLocal
+                    }
+                    topFadePaint.shader = topFadeShader
+                    off.drawRect(0f, 0f, wf, topEnd, topFadePaint)
+                    topFadePaint.shader = leftFadeShader
+                    off.drawRect(0f, 0f, sideFade, hf, topFadePaint)
+                    topFadePaint.shader = rightFadeShader
+                    off.drawRect(wf - sideFade, 0f, wf, hf, topFadePaint)
+                    topFadePaint.shader = bottomFadeShader
+                    off.drawRect(0f, hf - bottomFade, wf, hf, topFadePaint)
                 }
                 cachedTopY = widgetTopY
                 cachedIsDay = isDay
@@ -246,7 +289,8 @@ internal object F410sNavMapArtwork {
             refWX = F410sMapTileProvider.lonToWorldX(egoDrawLon, zoom)
             refWY = F410sMapTileProvider.latToWorldY(egoDrawLat, zoom)
             anchorX = w * 0.5f
-            anchorY = if (rotated) h * 0.72f else h * 0.55f
+            // 定位锚点适当上移，避免 zIndex=5 位于官方导航下层时蓝色自车箭头被 3D 路面梯形遮挡
+            anchorY = if (rotated) h * 0.54f else h * 0.48f
             rotateDeg = if (rotated) -bearing else 0f
             renderScale = (0.95f * dp).coerceIn(0.75f, 1.05f)
         } else {
