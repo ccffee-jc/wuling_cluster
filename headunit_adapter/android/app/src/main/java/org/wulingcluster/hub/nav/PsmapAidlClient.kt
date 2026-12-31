@@ -12,6 +12,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Parcel
 import android.os.SystemClock
+import org.wulingcluster.hub.nav.PsmapCallback.*
 
 /**
  * 每次尝试使用独立客户端。连接对象由发现层提供，描述符匹配以后才能发送 PSMap 事务。
@@ -30,7 +31,9 @@ internal class PsmapAidlClient(
     @Volatile private var io: Handler? = null
     private var bound = false
     private var remote: IBinder? = null
-    private val registered = mutableSetOf<Int>()
+    private lateinit var protocol: PsmapProtocol
+    private val registered = mutableSetOf<PsmapCallback>()
+    private var lastSkin: Boolean? = null
     private val session = PsmapNavSession(SystemClock::elapsedRealtime) { if (!stopped && isConnected) onEvent(it) }
 
     private val connection = object : ServiceConnection {
@@ -63,31 +66,29 @@ internal class PsmapAidlClient(
 
     private fun connected(service: IBinder) {
         if (remote != null) return
-        if (runCatching { service.interfaceDescriptor }.getOrNull() != SERVICE) {
-            unavailable("服务协议不匹配")
-            return
-        }
+        val descriptor = runCatching { service.interfaceDescriptor }.getOrNull()
+        protocol = PsmapProtocol.find(descriptor) ?: return unavailable("服务协议不匹配")
         remote = service
-        // 不支持的可选回调不能阻止基础导航。两个基础订阅都失败则交给发现层尝试下一项。
-        register(service, INFO, INFO_CB)
-        register(service, WIDGET, WIDGET_CB)
-        if (INFO !in registered && WIDGET !in registered) {
-            unavailable("引导回调未获支持")
-            return
-        }
-        register(service, SAPA, SAPA_CB)
-        register(service, EXIT, EXIT_CB)
+        for (callback in protocol.base) register(service, callback)
+        if (registered.isEmpty()) return unavailable("引导回调未获支持")
+        for (callback in protocol.optional) register(service, callback)
         if (stopped) return
         isConnected = true
-        onLog("info", "原车导航服务已订阅（${registered.size} 类回调）")
-        if (refreshGuidingState() && WIDGET in registered) transact(service, RETRY_WIDGET)
+        onLog("info", "原车导航服务已订阅（${protocol.name}，${registered.size} 类回调）")
+        when (protocol) {
+            PsmapProtocol.SGMW -> if (refreshGuidingState() && WIDGET in registered) {
+                transact(service, SGMW_RETRY_WIDGET)
+            }
+            // 这个查询只返回道路类型和导航页面是否存在，不用它判断正在引导。
+            PsmapProtocol.DESAY -> transact(service, DESAY_NAVIGATION_INFO)
+        }
     }
 
-    private fun register(service: IBinder, code: Int, descriptor: String) {
+    private fun register(service: IBinder, callback: PsmapCallback) {
         if (stopped) return
-        val callback = Callback(code, descriptor)
-        if (transact(service, code, callback) == true) registered.add(code)
-        else onLog("warn", "原车导航订阅未成功，事务号 $code")
+        val binder = Callback(callback)
+        if (transact(service, callback.subscribe, binder) == true) registered.add(callback)
+        else onLog("warn", "原车导航订阅未成功，${protocol.name} / ${callback.name}")
     }
 
     /** 查询仅确认状态变化，禁止定期重发缓存引导或路况。 */
@@ -102,7 +103,9 @@ internal class PsmapAidlClient(
             unavailable("服务连接已失效")
             return false
         }
-        val active = transact(binder, IS_GUIDING)
+        // 德赛以回调 1/3 驱动状态。SGMW 的 20、30 在该协议下没有相同含义。
+        if (protocol == PsmapProtocol.DESAY) return session.guiding
+        val active = transact(binder, SGMW_IS_GUIDING)
         if (stopped) return false
         session.state(active)
         return session.guiding
@@ -127,8 +130,7 @@ internal class PsmapAidlClient(
         remote = null
         session.reset()
         if (binder != null && binder.isBinderAlive) {
-            // 各注册事务的下一个号是对应注销，仅撤销本连接成功订阅的回调。
-            for (code in registered) transact(binder, code + 1)
+            for (callback in registered) transact(binder, callback.unsubscribe)
         }
         registered.clear()
         if (bound) {
@@ -143,12 +145,22 @@ internal class PsmapAidlClient(
         val data = Parcel.obtain()
         val reply = Parcel.obtain()
         return try {
-            data.writeInterfaceToken(SERVICE)
+            data.writeInterfaceToken(protocol.descriptor)
             if (callback != null) data.writeStrongBinder(callback)
             if (!service.transact(code, data, reply, 0) || reply.dataAvail() < 4) return null
             reply.readException()
-            if (code != IS_GUIDING) true
-            else if (reply.dataAvail() == 4) reply.flag() else null
+            when {
+                protocol == PsmapProtocol.SGMW && code == SGMW_IS_GUIDING ->
+                    if (reply.dataAvail() == 4) reply.flag() else null
+                protocol == PsmapProtocol.DESAY && code == DESAY_NAVIGATION_INFO -> {
+                    if (!reply.flag() || reply.dataAvail() != 8) return null
+                    val highway = reply.int()
+                    val page = reply.flag()
+                    onLog("info", "德赛导航页面=$page，高速标记=$highway")
+                    true
+                }
+                else -> true
+            }
         } catch (_: Exception) {
             null
         } finally {
@@ -157,7 +169,8 @@ internal class PsmapAidlClient(
         }
     }
 
-    private inner class Callback(private val registration: Int, private val token: String) : Binder() {
+    private inner class Callback(private val registration: PsmapCallback) : Binder() {
+        private val token = registration.descriptor
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
             if (code == INTERFACE_TRANSACTION) {
                 reply?.writeString(token)
@@ -165,15 +178,17 @@ internal class PsmapAidlClient(
             }
             if (code !in FIRST_CALL_TRANSACTION..LAST_CALL_TRANSACTION) return super.onTransact(code, data, reply, flags)
             if (stopped) return false
-            data.enforceInterface(token)
             // 先解包，再检查已知事务是否读完，避免截断或不同版本的参数触发撤销事件。
             try {
-                val action = when (registration) {
+                data.enforceInterface(token)
+                val action: (PsmapNavSession.() -> Unit)? = when (registration) {
                     INFO -> readInfo(code, data, reply)
                     WIDGET -> readWidget(code, data)
-                    SAPA -> if (code == 1) readArea(data) else return false
-                    EXIT -> if (code == 1) readExit(data) else return false
-                    else -> return false
+                    SAPA, DESAY_AREA -> if (code == 1) readArea(data) else return false
+                    EXIT, DESAY_EXIT -> if (code == 1) readExit(data) else return false
+                    DESAY_INFO -> readDesayInfo(code, data)
+                    DESAY_TMC -> if (code == 1) readDesayTraffic(data) else return false
+                    DESAY_SKIN -> if (code == 1) readSkin(data) else return false
                 }
                 if (action != null) {
                     require(data.dataAvail() == 0)
@@ -183,6 +198,17 @@ internal class PsmapAidlClient(
                 return true
             } catch (_: RuntimeException) {
                 return false
+            }
+        }
+    }
+
+    // 地图皮肤仅用于诊断，不覆盖用户的显示偏好或触发仪表重绘。
+    private fun readSkin(data: Parcel): PsmapNavSession.() -> Unit {
+        val skin = data.flag()
+        return {
+            if (lastSkin != skin) {
+                lastSkin = skin
+                onLog("info", "德赛地图皮肤标记=$skin")
             }
         }
     }
@@ -279,43 +305,9 @@ internal class PsmapAidlClient(
         }
     }
 
-    private fun Parcel.int(): Int {
-        require(dataAvail() >= 4)
-        return readInt()
-    }
-
-    private fun Parcel.long(): Long {
-        require(dataAvail() >= 8)
-        return readLong()
-    }
-
-    private fun Parcel.flag(): Boolean = when (int()) {
-        0 -> false
-        1 -> true
-        else -> throw IllegalArgumentException()
-    }
-
-    private fun Parcel.text(): String? {
-        val start = dataPosition()
-        val size = int()
-        require(size in -1..AmapNavProtocolParser.MAX_JSON_LENGTH)
-        if (size < 0) return null
-        require(dataAvail() >= (size + 1) * 2)
-        setDataPosition(start)
-        return requireNotNull(readString())
-    }
-
     private companion object {
-        const val SERVICE = "com.sgmw.navigation.NavigationService"
-        const val INFO_CB = "com.sgmw.navigation.NavigationInfoCallback"
-        const val SAPA_CB = "com.sgmw.navigation.NavigationServiceAreaCallback"
-        const val EXIT_CB = "com.sgmw.navigation.NavigationExportCallback"
-        const val WIDGET_CB = "com.sgmw.navigation.NaviWidgetInfoCallback"
-        const val SAPA = 2
-        const val EXIT = 4
-        const val INFO = 10
-        const val IS_GUIDING = 20
-        const val WIDGET = 28
-        const val RETRY_WIDGET = 30
+        const val SGMW_IS_GUIDING = 20
+        const val SGMW_RETRY_WIDGET = 30
+        const val DESAY_NAVIGATION_INFO = 2
     }
 }

@@ -85,6 +85,8 @@ class AmapNavStateReducer(
 
     private var isNavigating = false
     private var isCruising = false
+    private var oemBroadcastCruise = false
+    private var broadcastHasEta = false
     private var cruiseStartedAfterNavEnd = false
     // 普通巡航的路名不设超时。仅在疑似退出、数据源更换或空巡航时等待新的巡航证据。
     private var cruiseRecheckAtMs = Long.MAX_VALUE
@@ -281,8 +283,15 @@ class AmapNavStateReducer(
         // 这四个内部编号只由已校验的原车 Binder 产生，普通广播不能伪装此通道。
         if (event.source == NavChannelSource.AIDL && event.protocolId in PsmapNavSession.PROTO_STATE..PsmapNavSession.PROTO_TMC) {
             if (!inEndBarrier && nowElapsedMs > aidlGuidePreferredUntilMs &&
-                guides.current?.source != NavChannelSource.AIDL && (!isCruising || isNavigating) && !isSimulation) {
-                oemRoute.accept(event, nowElapsedMs, vehicleStopped, ::arrivalText)
+                guides.current?.source != NavChannelSource.AIDL && !isSimulation) {
+                // 部分原车地图从广播巡航切到 Binder 引导时不再发送巡航结束。
+                // 只有完整的路线帧可接替原车巡航，单独的状态、附件或其它地图不能抢占。
+                if (isCruising && !isNavigating && oemBroadcastCruise && curRoadSource != NavChannelSource.AIDL &&
+                    event is ParsedNavEvent.GuideUpdate && !event.partialGuide && event.isNavigationPacket &&
+                    event.guide.routeRemainDis > 0) {
+                    stopCruise(enteringRoute = true)
+                }
+                if (!isCruising || isNavigating) oemRoute.accept(event, nowElapsedMs, vehicleStopped, ::arrivalText)
             }
             val result = rebuildSnapshot(nowElapsedMs)
             lastEventChangedVisible = result.second
@@ -318,7 +327,7 @@ class AmapNavStateReducer(
                 if ((!inEndBarrier || event.guideType == 2) && !conflictingBroadcast && !staleCruise) {
                     if (event.guideType == 2) {
                         if (isNavigating) leaveNavigation()
-                        confirmCruise(nowElapsedMs)
+                        confirmCruise(nowElapsedMs, event.oemBroadcast)
                     } else if (effectiveNavPacket) {
                         // 两次明确终点不同，即便退出通知丢失或仍在确认期，也不能续用原路线。
                         if (changedDestination) clearRoadFallback()
@@ -338,7 +347,7 @@ class AmapNavStateReducer(
                         (event.guide.limitedSpeed > 0 || event.camera?.active == true)
                     ) {
                         // 旧版冷接入可能没有 type；只有路名的普通定位不能启动或恢复巡航。
-                        confirmCruise(nowElapsedMs)
+                        confirmCruise(nowElapsedMs, event.oemBroadcast)
                     }
                     if (event.source == NavChannelSource.AIDL && (effectiveNavPacket || event.guideType == 2)) {
                         oemRoute.clear()
@@ -363,6 +372,9 @@ class AmapNavStateReducer(
                             expiresAtElapsedMs = nowElapsedMs + TTL_GUIDE_MS,
                             source = event.source,
                         )
+                        if (event.source == NavChannelSource.BROADCAST) {
+                            broadcastHasEta = event.guide.etaText.isNotBlank()
+                        }
                         guides.put(event, g)
                     }
                     event.camera?.let { putCameraCandidate(event.source, it, nowElapsedMs, fromGuide = true) }
@@ -488,7 +500,7 @@ class AmapNavStateReducer(
                 endBarrierUntilElapsedMs = nowElapsedMs + END_BARRIER_MS
                 autoEndBarrierUntilMs = 0L
             }
-            NavStateKind.CRUISE_START -> confirmCruise(nowElapsedMs)
+            NavStateKind.CRUISE_START -> confirmCruise(nowElapsedMs, event.oemBroadcast)
             NavStateKind.CRUISE_STOP -> {
                 stopCruise()
                 cruiseStopBarrierUntilMs = nowElapsedMs + END_BARRIER_MS
@@ -498,7 +510,8 @@ class AmapNavStateReducer(
         }
     }
 
-    private fun confirmCruise(nowElapsedMs: Long) {
+    private fun confirmCruise(nowElapsedMs: Long, oemBroadcast: Boolean = false) {
+        oemBroadcastCruise = oemBroadcast
         oemRoute.clear()
         resumeEmptyCruiseOnLight = false
         isCruising = true
@@ -508,11 +521,12 @@ class AmapNavStateReducer(
         emptyCruiseExpiresAtMs = nowElapsedMs + TTL_GUIDE_MS
     }
 
-    private fun stopCruise(allowLightResume: Boolean = false) {
+    private fun stopCruise(allowLightResume: Boolean = false, enteringRoute: Boolean = false) {
+        oemBroadcastCruise = false
         resumeEmptyCruiseOnLight = allowLightResume
         isCruising = false
         cruiseStartedAfterNavEnd = false
-        if (!isNavigating) clearNavSubdomains()
+        if (!isNavigating) clearNavSubdomains(enteringRoute)
     }
 
     private fun expireSessions(nowElapsedMs: Long) {
@@ -592,8 +606,7 @@ class AmapNavStateReducer(
         if (isNavigating) clearCameras() // 导航中切换目的地，旧线路拍照不能沿用。
         if (isCruising) {
             clearRoadFallback()
-            lightSlot.aidl = lightSlot.aidl?.withoutUntimedGreen()
-            lightSlot.broadcast = lightSlot.broadcast?.withoutUntimedGreen()
+            clearCruiseGreen()
         }
         resumeEmptyCruiseOnLight = false
         cruiseRecheckAtMs = Long.MAX_VALUE
@@ -753,13 +766,19 @@ class AmapNavStateReducer(
         curRoadExpiresAtMs = 0L
     }
 
-    private fun clearNavSubdomains() {
+    private fun clearCruiseGreen() {
+        lightSlot.aidl = lightSlot.aidl?.withoutUntimedGreen()
+        lightSlot.broadcast = lightSlot.broadcast?.withoutUntimedGreen()
+    }
+
+    private fun clearNavSubdomains(enteringRoute: Boolean = false) {
         cruiseRecheckAtMs = Long.MAX_VALUE
         emptyCruiseExpiresAtMs = Long.MAX_VALUE
         cruiseStartedAfterNavEnd = false
         clearRouteSubdomains()
         clearRoadFallback()
-        clearPerceptionSubdomains()
+        // 接入新路线时保留尚未过期的真实灯态和预警。
+        if (enteringRoute) clearCruiseGreen() else clearPerceptionSubdomains()
     }
 
     /** 仅清理导航路线域（guide / lanes / maneuver / tmc / overview 及路口/撤销状态）。 */
@@ -769,6 +788,7 @@ class AmapNavStateReducer(
         routeDestination = ""
         aidlGuidePreferredUntilMs = -1L
         clearExitHints()
+        broadcastHasEta = false
         guides.clear()
         lanesSlot.clear()
         maneuverSlot.clear()
@@ -1312,7 +1332,7 @@ class AmapNavStateReducer(
             roadVisibleVersion = cachedSnapshot.roadVisibleVersion ?: 0L,
             diagnostics = buildDiagnostics(),
             safetyAlert = safety,
-        ))
+        ), broadcastHasEta)
 
         val roadChanged = hasRoadChange(cachedSnapshot, candidate, lastCommittedLightSignature, lightSigNow)
         val visibleChanged = roadChanged || !sameLocationVisible(cachedSnapshot.location, candidate.location)

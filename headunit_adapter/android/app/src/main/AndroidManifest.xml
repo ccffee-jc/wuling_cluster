@@ -26,11 +26,19 @@
         <package android:name="com.zzh.launcher50s" />
         <package android:name="com.sgmw.local.media" />
         <package android:name="com.autonavi.amapauto" />
+        <!-- Android 11+ 上让无 intent-filter 的原车地图可见。发现服务时不限制包名。 -->
+        <package android:name="com.desaysv.psmap" />
         <intent>
             <action android:name="com.sgmw.navigation.NavigationService" />
         </intent>
         <intent>
             <action android:name="com.sgmw.navigation.NavigationAidlService" />
+        </intent>
+        <intent>
+            <action android:name="com.desaysv.navigation.NavigationService" />
+        </intent>
+        <intent>
+            <action android:name="com.desaysv.navigation.NavigationAidlService" />
         </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />

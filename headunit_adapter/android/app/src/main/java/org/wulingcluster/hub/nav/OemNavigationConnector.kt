@@ -15,17 +15,23 @@ internal data class NavigationEndpoint(
     val permitted: Boolean, val system: Boolean, val advertised: Boolean,
 ) {
     val eligible: Boolean get() = enabled && exported && permitted && pkg.isNotBlank() &&
-        service.isNotBlank() && (service == SERVICE || advertised ||
-        (system && service.endsWith(".NavigationAidlService")))
+        service.isNotBlank() && (service == SERVICE || service == DESAY_SERVICE || advertised ||
+            (system && service.endsWith(".NavigationAidlService")))
 
     companion object {
         const val SERVICE = "com.sgmw.navigation.NavigationAidlService"
         const val CONTRACT = "com.sgmw.navigation.NavigationService"
+        // 德赛西威原车地图允许显式绑定，部分版本既非系统应用也没有 intent-filter。
+        const val DESAY_SERVICE = "com.desaysv.navigation.NavigationAidlService"
+        const val DESAY_CONTRACT = "com.desaysv.navigation.NavigationService"
+        val actions = listOf(CONTRACT, SERVICE, DESAY_CONTRACT, DESAY_SERVICE)
 
         fun candidates(endpoints: List<NavigationEndpoint>): List<NavigationEndpoint> =
             endpoints.filter { it.eligible }.distinctBy { it.pkg to it.service }
                 .sortedWith(compareByDescending<NavigationEndpoint> { it.system }
-                    .thenByDescending { it.service == SERVICE }.thenBy { it.pkg }.thenBy { it.service })
+                    .thenByDescending { it.service == SERVICE }
+                    .thenByDescending { it.service == DESAY_SERVICE }
+                    .thenBy { it.pkg }.thenBy { it.service })
     }
 }
 
@@ -79,7 +85,7 @@ internal class OemNavigationConnector(
                 permission.isNullOrBlank() || context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED,
                 system, advertised)
         }
-        for (action in listOf(NavigationEndpoint.CONTRACT, NavigationEndpoint.SERVICE)) {
+        for (action in NavigationEndpoint.actions) {
             runCatching {
                 pm.queryIntentServices(Intent(action), 0).forEach { it.serviceInfo?.let { s -> add(s, true) } }
             }

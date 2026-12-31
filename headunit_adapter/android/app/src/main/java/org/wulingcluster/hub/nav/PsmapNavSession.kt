@@ -20,6 +20,8 @@ internal class PsmapNavSession(
     private var guide = NavGuideData(source = AIDL)
     private var hasTbt = false
     private var iconUntil = 0L
+    private var nearUntil = 0L
+    private var desayStopped = false
     private var areaUntil = 0L
     private var exitUntil = 0L
     private var total = 0
@@ -29,6 +31,8 @@ internal class PsmapNavSession(
         guide = NavGuideData(source = AIDL)
         hasTbt = false
         iconUntil = 0L
+        nearUntil = 0L
+        desayStopped = false
         areaUntil = 0L
         exitUntil = 0L
         total = 0
@@ -46,6 +50,42 @@ internal class PsmapNavSession(
         ))
     }
 
+    fun desayState(active: Boolean) {
+        state(active)
+        // 明确结束后，忽略异步队列中迟到的详情，直至服务发来下一次开始。
+        desayStopped = !active
+    }
+
+    fun desayGuide(value: DesayGuide) {
+        when (value.type) {
+            DesayGuide.MAIN -> {
+                if (desayStopped || (value.road?.length ?: 0) > 128 ||
+                    value.segment < 0 || value.remaining < 0 || value.seconds < 0 ||
+                    (value.road.isNullOrBlank() && value.segment == 0 && value.remaining == 0)) return
+                // 中途绑定可能收不到已发过的开始回调。仅完整引导可启动，重复开始不丢首帧。
+                if (!guiding) state(true)
+                total = value.total.takeIf { it >= value.remaining } ?: 0
+                updateTbt(value.road, value.segment, value.remaining, value.seconds, value)
+            }
+            DesayGuide.NEAR, DesayGuide.CLEAR_NEAR -> {
+                if (!guiding) return
+                val clear = value.type == DesayGuide.CLEAR_NEAR
+                if (!clear && (value.nearIcon !in 0..999 || value.nearDistance < 0)) return
+                val now = elapsed()
+                val expiredTurn = prune(now)
+                nearUntil = if (clear) 0L else now + ATTACHMENT_MS
+                patch(guide.copy(
+                    nextNextTurnIcon = if (clear) 0 else value.nearIcon,
+                    nextSegRemainDis = if (clear) 0 else value.nearDistance,
+                ), turn = expiredTurn)
+            }
+        }
+    }
+
+    fun desayTraffic(data: NavTmcData) {
+        if (guiding) emit(ParsedNavEvent.TmcUpdate(AIDL, PROTO_TMC, data))
+    }
+
     fun routeLength(length: Long) {
         if (guiding && length in 0L..Int.MAX_VALUE.toLong()) total = length.toInt()
     }
@@ -56,6 +96,12 @@ internal class PsmapNavSession(
         if (switched || now >= iconUntil) {
             iconUntil = 0
             if (guide.turnIcon != 0) guide = guide.copy(turnIcon = 0)
+        }
+        if (switched || now >= nearUntil) {
+            nearUntil = 0L
+            if (guide.nextNextTurnIcon != 0 || guide.nextSegRemainDis != 0) {
+                guide = guide.copy(nextNextTurnIcon = 0, nextSegRemainDis = 0)
+            }
         }
         if (switched || now >= areaUntil) {
             areaUntil = 0
@@ -79,7 +125,10 @@ internal class PsmapNavSession(
         tbt(name, segment, distance, time)
     }
 
-    fun tbt(name: String?, segment: Int?, distance: Int?, seconds: Int?) {
+    fun tbt(name: String?, segment: Int?, distance: Int?, seconds: Int?) =
+        updateTbt(name, segment, distance, seconds, null)
+
+    private fun updateTbt(name: String?, segment: Int?, distance: Int?, seconds: Int?, details: DesayGuide?) {
         if (!guiding || (name?.length ?: 0) > 128 ||
             (segment ?: 0) < 0 || (distance ?: 0) < 0 || (seconds ?: 0) < 0) return
         if (name.isNullOrBlank() && (segment ?: 0) == 0 && (distance ?: 0) == 0) return
@@ -87,9 +136,13 @@ internal class PsmapNavSession(
         val changed = hasTbt && (road != guide.nextRoadName ||
             (segment != null && segment > guide.segRemainDis) || (road.isEmpty() && segment == null))
         val hadIcon = guide.turnIcon > 0
-        prune(elapsed(), changed)
+        val now = elapsed()
+        prune(now, changed)
+        if (details != null) iconUntil = now + ATTACHMENT_MS
         guide = guide.copy(
             nextRoadName = road,
+            turnIcon = if (details == null) guide.turnIcon else details.icon.takeIf { it in 1..999 } ?: 0,
+            etaText = desayEta(details?.eta),
             segRemainDis = segment ?: 0,
             routeRemainDis = distance ?: 0,
             routeRemainTime = seconds ?: 0,
