@@ -20,6 +20,7 @@ enum class ClusterComponent(
     CAR(ComponentGroup.VEHICLE, "车型车模与门灯联动", 200, 272),
     POWER_STATE(ComponentGroup.VEHICLE, "行驶就绪与动力状态", 264, 76),
     ENERGY(ComponentGroup.VEHICLE, "电量与燃油信息", 320, 132),
+    ENERGY_FLOW(ComponentGroup.VEHICLE, "混动能量流", 900, 30),
     RANGE(ComponentGroup.VEHICLE, "综合续航", 220, 66),
     CHARGING(ComponentGroup.VEHICLE, "充电状态", 260, 76),
     NAVIGATION(ComponentGroup.NAV, "官方导航全景", 520, 314),
@@ -100,6 +101,7 @@ enum class ClusterComponent(
         }
         val y = when {
             isSafetyTopBar -> 0
+            native && this == ENERGY_FLOW -> 57
             native && (this == NAV_LEFT_WING || this == NAV_RIGHT_WING || this == NAVIGATION) -> 104
             native && this == NAV_ODO -> 418
             native && this == NAV_BAY -> 230
@@ -114,6 +116,7 @@ enum class ClusterComponent(
                 NAV_BACKDROP -> 0
                 ALERTS, ROAD_MESSAGES, TAKEOVER, REAR_WARNING, LANE_DEPARTURE, LANE_CHANGE -> 100
                 SAFETY_BAR, NAV_TOP_BAR -> 40
+                ENERGY_FLOW -> 38
                 else -> 10
             },
             lampKey = if (this == INDICATOR) "brake_system" else "",

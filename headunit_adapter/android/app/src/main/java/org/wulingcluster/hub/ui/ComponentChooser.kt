@@ -73,6 +73,7 @@ private data class ComponentChoice(
         ClusterComponent.CAR -> "F510C F510S F410S EQ100 宝骏 云海 云朵 星光 自定义车模 车模换肤 车门 车灯 刹车 转向 远光 近光 雾灯"
         ClusterComponent.POWER_STATE -> "READY HV 经济+ 运动 模式"
         ClusterComponent.ENERGY -> "能源 电池 能源卡片 SOC"
+        ClusterComponent.ENERGY_FLOW -> "能量流 混动 PHEV 发动机 车轮 电池 回收 发电 F410S 宝骏 云海"
         ClusterComponent.MUSIC -> "音乐卡片 歌词 封面"
         ClusterComponent.TIRE_STATUS -> "胎压卡片 轮胎 胎温"
         ClusterComponent.TRACK -> "歌曲名称 歌名 歌手"

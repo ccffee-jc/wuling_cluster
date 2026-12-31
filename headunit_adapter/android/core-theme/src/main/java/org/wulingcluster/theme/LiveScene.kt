@@ -102,6 +102,8 @@ class LiveScene(val theme: ThemePackage) {
     private var powerAnimated = false
     private val blinking = ArrayList<Int>()
     private val instruments = ArrayList<Int>()
+    private val energyFlowNodes = nodes.indices.filter { nodes[it].widget.component == ClusterComponent.ENERGY_FLOW }
+    private var nextEnergyFlowTick = 0L
     // Only visible wallpaper nodes participate. The decoded pixels belong to the current
     // frame, never to the baked layout or the immutable theme shared with the editor.
     private val backgrounds = nodes.indices.filter { nodes[it].widget.wallpaper != null }
@@ -498,6 +500,24 @@ class LiveScene(val theme: ThemePackage) {
         }
         val dateChanged = oldDate != dateText
         if (overlayNeedsDate && dateChanged) changed = true
+        val flowCode = s.energyFlowCode ?: -1
+        var energyFlowVisible = false
+        if (energyFlowNodes.isNotEmpty()) {
+            for (i in energyFlowNodes) {
+                if (drawable[i]) { energyFlowVisible = true; break }
+            }
+        }
+        if (energyFlowVisible && flowCode in 1..13) {
+            if (repaintAll || nextEnergyFlowTick == 0L || now >= nextEnergyFlowTick) {
+                for (i in energyFlowNodes) {
+                    if (drawable[i]) dirty.set(i)
+                }
+                nextEnergyFlowTick = now + 66L
+            }
+            nextBlink = min(nextBlink, nextEnergyFlowTick)
+        } else {
+            nextEnergyFlowTick = 0L
+        }
         if (instruments.isNotEmpty()) {
             updateInstruments(s, now, nav, oldMedia, advanceRoad, navDue, musicChanged, progressDue,
                 paletteChanged, oldBayMode != bayMode || reminderChanged, dateChanged, inspectionChanged)
