@@ -63,7 +63,8 @@ data class NavAssistDisplay(
             val target = NavFrontTarget.fromCode(a.targetType)?.takeIf { it.icon(a.targetColor) != null }
 
             // 13 是明确的记忆领航退出弹窗。无信号时直接清空，不根据颜色变化推断退出。
-            val memory = if (state.adasPopupId != 13 && a.memoryDriving in 1..2) a.memoryDriving else 0
+            val pilot = InstrumentSignals.pilotCode(a, state.modelId, state.adasPopupId)
+            val memory = pilot?.takeIf { state.adasPopupId != 13 && it in 1..2 } ?: 0
             // 车道线只表示原车识别结果。左右分别取 pkt10[0x64] 的线型和颜色，辅助开关与领航状态独立显示。
             val left = if (isValidLaneLine(a.leftLineType, a.leftLineColor)) a.leftLineType else 0
             val right = if (isValidLaneLine(a.rightLineType, a.rightLineColor)) a.rightLineType else 0

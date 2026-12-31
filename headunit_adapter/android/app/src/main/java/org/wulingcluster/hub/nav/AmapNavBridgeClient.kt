@@ -75,7 +75,8 @@ class AmapNavBridgeClient(
     private val connLock = Any()
 
     @Volatile private var protocolVersionMode: AmapProtocolVersion = initialProtocolVersion
-    @Volatile private var installedAmapVersion: String = detectInstalledVersion()
+    @Volatile private var installedAmapVersion: String? = detectInstalledVersion()
+    @Volatile private var vehicleStopped = false
 
     @Volatile private var pump: NavReducerPump? = null
     internal val timings = NavTiming()
@@ -98,33 +99,23 @@ class AmapNavBridgeClient(
     private var activeServiceConn: ServiceConnection? = null
     private var broadcastReceiver: BroadcastReceiver? = null
     private var receiverRegistered = false
-    private var psmapAidlClient: PsmapAidlClient? = null
+    private var oem: OemNavigationConnector? = null
 
     private val reconnectRunnable = Runnable {
         if (!started) return@Runnable
         attemptBindOnIo()
     }
 
-    private val naviKeepaliveRunnable = object : Runnable {
-        override fun run() {
-            val io: Handler
-            val aidl: PsmapAidlClient?
-            synchronized(connLock) {
-                if (!started) return
-                io = ioHandler ?: return
-                aidl = psmapAidlClient
-            }
-            if (aidl?.refreshGuidingState() == true) {
-                aidl.emitCachedGuideKeepaliveIfNeeded()
-                aidl.emitCachedTmcKeepaliveIfNeeded()
-            }
-            io.postDelayed(this, 5_000L)
-        }
-    }
-
     override fun snapshot(): ClusterNavSnapshot = cachedSnapshot
 
-    fun detectedVersionName(): String = installedAmapVersion
+    fun detectedVersionName(): String? = installedAmapVersion
+
+    internal fun setVehicleStopped(stopped: Boolean) {
+        if (vehicleStopped == stopped) return
+        vehicleStopped = stopped
+        val at = SystemClock.elapsedRealtime()
+        pump?.connection { it.setVehicleStopped(stopped, at) }
+    }
 
     fun activeQueryVersionName(): String =
         AmapProtocolVersion.resolveQueryVersionName(protocolVersionMode, installedAmapVersion)
@@ -135,16 +126,18 @@ class AmapNavBridgeClient(
         val active = activeQueryVersionName()
         onLog(
             "info",
-            "高德协议版本已切换为：${mode.label}（本机版本=${installedAmapVersion.ifBlank { "未检测到" }}，查询 versionName=$active）",
+            "高德协议版本已切换为：${mode.label}（本机版本=${installedAmapVersion ?: "未检测到"}，查询 versionName=$active）",
         )
         lastManualSyncElapsedMs = 0L
         requestInitialSync()
     }
 
+    // 仅官方版需要探测安装状态和版本。标准广播与发送方的包名、车型无关。
     @Suppress("DEPRECATION")
-    private fun detectInstalledVersion(): String = runCatching {
-        appContext.packageManager.getPackageInfo(AMAP_PACKAGE, 0).versionName.orEmpty()
-    }.getOrDefault("")
+    private fun detectInstalledVersion(): String? = runCatching {
+        val info = appContext.packageManager.getPackageInfo(AMAP_PACKAGE, 0)
+        if (info.applicationInfo?.enabled == false) null else info.versionName.orEmpty()
+    }.getOrNull()
 
     fun start() {
         val io: Handler
@@ -175,30 +168,36 @@ class AmapNavBridgeClient(
                         cachedSnapshot = snapshot
                         if (changed) {
                             onSnapshotChanged(snapshot)
-                        } else if (previous.trafficLight?.anchorElapsedMs != snapshot.trafficLight?.anchorElapsedMs ||
+                        } else if ((snapshot.diagnostics.connectionState == NavConnectionState.READY &&
+                                !snapshot.diagnostics.aidlBound &&
+                                previous.diagnostics.broadcastPackets != snapshot.diagnostics.broadcastPackets) ||
+                            (snapshot.guide != null &&
+                                previous.guide?.expiresAtElapsedMs != snapshot.guide?.expiresAtElapsedMs) ||
+                            previous.trafficLight?.anchorElapsedMs != snapshot.trafficLight?.anchorElapsedMs ||
                             previous.lanes?.expiresAtElapsedMs != snapshot.lanes?.expiresAtElapsedMs
                         ) {
-                            // 同色心跳只续期。车况页也需要新时间戳，不额外唤醒仪表合成线程。
+                            // 相同内容只续期，车况页同步时间戳，不额外唤醒仪表合成线程。
                             onDeadlineRenewed(snapshot)
                         }
                     }
                 }
             }
             pump?.connection { reducer ->
+                reducer.setVehicleStopped(vehicleStopped, SystemClock.elapsedRealtime())
                 reducer.updateConnectionState(NavConnectionState.STOPPED, aidlBound = false, lastError = "")
                 true
             }
         }
 
         io.post {
-            val session = synchronized(connLock) { if (io === ioHandler) pump else null } ?: return@post
-            registerBroadcastReceiverOnIo(session)
-            startPsmapAidlClientOnIo(session)
-            io.postDelayed(naviKeepaliveRunnable, 5_000L)
             attemptBindOnIo()
+            synchronized(connLock) {
+                if (started && ioHandler === io && oem == null) {
+                    pump?.let { oem = OemNavigationConnector(appContext, it, onLog).also { client -> client.start() } }
+                }
+            }
         }
-        installedAmapVersion = detectInstalledVersion()
-        onLog("info", "高德双通道导航客户端已启动（模式=${protocolVersionMode.label}，本机=${installedAmapVersion.ifBlank { "未检测到" }}，查询=${activeQueryVersionName()}）")
+        onLog("info", "高德导航客户端已启动（官方版查询模式=${protocolVersionMode.label}）")
     }
 
     fun stop() {
@@ -212,7 +211,6 @@ class AmapNavBridgeClient(
         val oldConn: ServiceConnection?
         val oldReceiver: BroadcastReceiver?
         val wasRegistered: Boolean
-        val oldAidlClient: PsmapAidlClient?
 
         synchronized(connLock) {
             if (!started) return
@@ -228,12 +226,13 @@ class AmapNavBridgeClient(
             oldConn = activeServiceConn
             oldReceiver = broadcastReceiver
             wasRegistered = receiverRegistered
-            oldAidlClient = psmapAidlClient
 
             ioHandler = null
             ioThread = null
             reducerHandler = null
             reducerThread = null
+            oem?.stop()
+            oem = null
             pump?.close()
             pump = null
             activeBinder = null
@@ -242,11 +241,9 @@ class AmapNavBridgeClient(
             activeServiceConn = null
             broadcastReceiver = null
             receiverRegistered = false
-            psmapAidlClient = null
             cachedSnapshot = ClusterNavSnapshot.EMPTY
             onSnapshotChanged(cachedSnapshot)
         }
-        oldAidlClient?.stop()
 
         oldIoHandler?.removeCallbacksAndMessages(null)
         oldReducerHandler?.removeCallbacksAndMessages(null)
@@ -266,7 +263,7 @@ class AmapNavBridgeClient(
         oldIoThread?.quitSafely()
 
         oldReducerThread?.quitSafely()
-        onLog("info", "高德双通道导航客户端已停止")
+        onLog("info", "高德导航客户端已停止")
     }
 
     /** 主动触发一次轻查询；若未处于 READY 则立即复位退避并尝试重连。 */
@@ -279,6 +276,7 @@ class AmapNavBridgeClient(
             io = ioHandler ?: return
             epoch = connectionEpoch
             binder = activeBinder
+            oem?.refresh()
         }
         io.post {
             if (!isEpochActive(epoch)) return@post
@@ -353,29 +351,31 @@ class AmapNavBridgeClient(
         return if (map.isEmpty()) null else MapNavExtraReader(map)
     }
 
-    private fun startPsmapAidlClientOnIo(session: NavReducerPump) {
-        val client = PsmapAidlClient(
-            context = appContext,
-            onEvent = { ev ->
-                if (pump === session) {
-                    session.event { ev }
-                }
-            },
-            onGuidingChanged = { },
-            onLog = onLog,
-        )
-        synchronized(connLock) {
-            if (pump !== session) return
-            psmapAidlClient = client
-        }
-        client.start()
-    }
-
     private fun attemptBindOnIo() {
+        val register = synchronized(connLock) {
+            if (!started || Thread.currentThread() !== ioThread) return
+            if (!receiverRegistered) pump else null
+        }
+        // 先监听，再决定是否绑定官方服务。注册失败时随重试或手动刷新重新注册。
+        if (register != null) registerBroadcastReceiverOnIo(register)
+        val official = detectInstalledVersion()
         val epoch: Long
         synchronized(connLock) {
             if (!started || Thread.currentThread() !== ioThread) return
+            installedAmapVersion = official
             epoch = ++connectionEpoch
+            if (official == null) {
+                // READY 仅表示监听已就绪。后装官方版由低频复查自动接入。
+                postConnectionState(
+                    epoch,
+                    if (receiverRegistered) NavConnectionState.READY else NavConnectionState.BACKOFF,
+                    aidlBound = false,
+                    lastError = if (receiverRegistered) "" else "broadcast_registration_failed",
+                )
+                ioHandler?.removeCallbacks(reconnectRunnable)
+                ioHandler?.postDelayed(reconnectRunnable, BACKOFF_MS.last())
+                return
+            }
         }
         postConnectionState(epoch, NavConnectionState.BINDING, aidlBound = false, lastError = "")
 

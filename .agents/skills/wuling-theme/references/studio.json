@@ -1,12 +1,13 @@
 {
   "aliases": {
     "ALERTS": "故障弹窗 告警 ADAS",
-    "ASSIST_ROAD": "官方导航 智驾 ADAS ACC 车道 变道 前方目标 路面 记忆领航",
+    "ASSIST_ROAD": "官方导航 智驾 ADAS ACC 车道 变道 前方目标 路面 记忆领航 城市领航 云海",
     "BACKGROUND": "壁纸 图片 MP4 动态视频 渐变 压暗 裁剪",
     "CAR": "F510C F510S F410S EQ100 宝骏 云海 云朵 星光 自定义车模 车模换肤 车门 车灯 刹车 转向 远光 近光 雾灯",
     "CRUISE": "定速 ACC",
-    "DRIVER_ASSIST": "智驾 ADAS 车道 前车 跟车",
+    "DRIVER_ASSIST": "智驾 ADAS 车道 前车 跟车 记忆领航 城市领航 云海",
     "ENERGY": "能源 SOC",
+    "ENERGY_FLOW": "能量流 混动 PHEV 发动机 车轮 电池 回收 发电 F510C F510S F410S 宝骏 云海 星光",
     "FRONT_TARGET": "智驾 ADAS 前车 非机动车 骑行者 自行车 行人 锥桶 小车 大车 货车 客车",
     "INDICATOR": "READY HV 灯光",
     "LANE_CHANGE": "智驾 ADAS 换道 左变道 右变道",
@@ -26,7 +27,7 @@
     "POWER_RAIL": "能量回收",
     "POWER_STATE": "READY HV 经济+ 运动 模式",
     "REAR_WARNING": "智驾 ADAS 后车 后方碰撞 告警",
-    "ROAD_MESSAGES": "智驾 ADAS 地面 告警 弹窗 故障 接管 记忆领航 充电中",
+    "ROAD_MESSAGES": "智驾 ADAS 地面 告警 弹窗 故障 接管 记忆领航 城市领航 云海 充电中",
     "STATE_IMAGE": "状态图 条件图片",
     "TAKEOVER": "智驾 ADAS 接管告警 方向盘图标"
   },

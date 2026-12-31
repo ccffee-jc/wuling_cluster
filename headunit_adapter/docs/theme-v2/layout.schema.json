@@ -526,6 +526,7 @@
             "CAR",
             "POWER_STATE",
             "ENERGY",
+            "ENERGY_FLOW",
             "RANGE",
             "CHARGING",
             "NAVIGATION",

@@ -11,7 +11,7 @@
 | 编辑主题中现有原生组件 | `expand work/demo 原生节点ID`。保持位置、层级、分页和已有子项。先从副本开始，避免反复转换。 |
 | 自建组件 | 用 `GROUP`、基础节点、图形和模板组合。`group`、`fit`、`resize`、`save-component` 和 `insert` 支持跨主题复用。 |
 
-`list components` 列出 97 个固定入口。`list templates` 查 32 个原生对应模板及纯布局 `TPL_ALERT_SUMMARY`。`list shapes` 查 7 个图形。`list basic` 含 9 个基础节点及 `STATE_IMAGE`。`list instruments` 查 46 个原生仪表。`list presets` 查车速组。用户的「我的组件」随本机变化，不计入固定入口。`node` 可先输出 JSON，成组的节点返回数组。
+`list components` 列出 98 个固定入口。`list templates` 查 32 个原生对应模板及纯布局 `TPL_ALERT_SUMMARY`。`list shapes` 查 7 个图形。`list basic` 含 9 个基础节点及 `STATE_IMAGE`。`list instruments` 查 47 个原生仪表。`list presets` 查车速组。用户的「我的组件」随本机变化，不计入固定入口。`node` 可先输出 JSON，成组的节点返回数组。
 
 ### 例一，从空白新增音乐卡和告警摘要
 

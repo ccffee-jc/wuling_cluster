@@ -50,7 +50,7 @@ def layout_runtime(doc):
     runtime = 2
     for node in doc["nodes"]:
         for part in node["components"]:
-            if part.get("overflow") == "ellipsis":
+            if part.get("overflow") == "ellipsis" or part.get("component") == "ENERGY_FLOW":
                 return 5
             params = part.get("params") or {}
             if isinstance(params,str):

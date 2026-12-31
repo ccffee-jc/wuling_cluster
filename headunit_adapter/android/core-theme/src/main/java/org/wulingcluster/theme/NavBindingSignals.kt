@@ -176,6 +176,10 @@ internal object NavBindingSignals {
             label("segRemainText", "当前路段剩余距离（含单位）") { segRemainDis.distanceText() }
             value("segRemainTime", "当前路段剩余时间（秒）") { segRemainTime.positive() }
             value("nextSegRemainDis", "下个路段距离（米）") { nextSegRemainDis.positive() }
+            value("nextSegRemainTime", "下个路段剩余时间（秒）") { nextSegRemainTime }
+            value("curSegNum", "当前路段编号") { curSegNum }
+            value("mapSpeed", "地图速度原始值") { mapSpeed }
+            value("roadSpeedRaw", "地图道路速度原始值") { roadSpeedRaw }
             value("nextRoadProgressPercent", "下一道路进度（%）") { nextRoadProgressPercent.takeIf { it in 0..100 } }
             value("routeRemainDis", "路线剩余距离（米）") { routeRemainDis.positive() }
             label("routeRemainText", "路线剩余距离（含单位）") { routeRemainDis.distanceText() }
@@ -184,6 +188,7 @@ internal object NavBindingSignals {
                 routeRemainTime.positive()?.let(F510sAmapNavVectorLogic::formatRemainTime)
             }
             value("routeAllDis", "路线总长（米）") { routeAllDis.positive() }
+            value("routeAllTime", "路线总时间（秒）") { routeAllTime }
             label("etaText", "预计到达时间") { etaText }
             value("routeRemainTrafficLightNum", "剩余红绿灯数") { routeRemainTrafficLightNum }
             label("exitNameInfo", "出口名称") { exitNameInfo }
@@ -337,7 +342,7 @@ internal object NavBindingSignals {
                     NavConnectionState.STOPPED -> "已停止"
                     NavConnectionState.BINDING -> "绑定中"
                     NavConnectionState.REGISTERING -> "注册中"
-                    NavConnectionState.READY -> "已连接"
+                    NavConnectionState.READY -> if (aidlBound) "已连接" else "广播监听中"
                     NavConnectionState.BACKOFF -> "重连中"
                 }
             }

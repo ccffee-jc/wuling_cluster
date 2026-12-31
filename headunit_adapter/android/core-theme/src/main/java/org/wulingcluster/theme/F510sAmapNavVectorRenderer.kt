@@ -260,7 +260,6 @@ object F510sAmapNavVectorLogic {
     const val NEXT_TURN_MAX_NEXT_SEG_REMAIN_M = 300
 
     // 巡航/待机顶区固定坐标
-    const val CRUISE_SUBTITLE_BASELINE = 134f
     const val CRUISE_ROAD_BASELINE = 179f
     const val CRUISE_ROAD_MAX_WIDTH = 480f
     const val CRUISE_ROAD_TEXT_SIZE = 28f
@@ -1259,10 +1258,6 @@ internal class F510sAmapNavVectorRenderer(showRoadMessages: Boolean = false) {
         val count = cruiseLights.resolve(snap.trafficLight, nowElapsedMs)
         val roadName = snap.guide?.curRoadName.orEmpty()
         val hasRoad = roadName.isNotBlank()
-        if (count == 0) {
-            val y = if (hasRoad) logic.CRUISE_SUBTITLE_BASELINE else 164f
-            canvas.drawText("道路巡航", logic.STAGE_CX, y, style.text(NavMaterial.BODY, p.sub, align = Paint.Align.CENTER))
-        }
         if (hasRoad) {
             val title = style.text(logic.CRUISE_ROAD_TEXT_SIZE, p.ink, true, Paint.Align.CENTER)
             val y = if (count > 0) 136f else logic.CRUISE_ROAD_BASELINE

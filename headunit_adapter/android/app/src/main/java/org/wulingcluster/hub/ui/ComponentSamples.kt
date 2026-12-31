@@ -158,6 +158,13 @@ internal object ComponentSamples {
             vehicleFresh = true, allowDisp = true, dispMode = 2, animDone = true,
             uptimeMs = PREVIEW_TIME_MS, frameSequence = 1200L, frameFlags = 0,
             powerRaw = if (yunhai && charging) 1086 else ((if (eq100) 4100 else 1020) + 10 * kw).coerceIn(0, 0x7FFF),
+            // 仅限编辑器模拟工况。实际仪表直接读取 SDK，不能按功率推算工况。
+            energyFlowRaw = when {
+                !hybrid -> null
+                charging || parking || base.gear == "P" || base.speedKmh == 0 -> 0
+                kw < 0 -> 3
+                else -> 8
+            },
             avgFuelRaw = if (hybrid) 52 else null,
             avgElectricRaw = when { eq100 -> null; yunhai -> 643; else -> 143 },
             combinedFuelRaw = if (yunhai && hybrid) 47 else null,

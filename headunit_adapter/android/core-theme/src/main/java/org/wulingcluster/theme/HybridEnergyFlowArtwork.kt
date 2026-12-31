@@ -8,15 +8,8 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 
-/**
- * 宝骏云海 F410S 紧凑 3 节点混动能量流图（发动机 — 车轮 — 动力电池），
- * 视觉语言对齐「官方右翼能源与续航」：无外框底板、细长发光轨道（同 energyBar）、简约图标 + 标签。
- * 供独立可拖拽组件 [ClusterComponent.ENERGY_FLOW] 渲染复用。
- */
-internal object F410sEnergyFlowArtwork {
-    const val DEFAULT_WIDTH = 296f
-    const val DEFAULT_HEIGHT = 30f
-
+/** 用同一份混动车况绘制发动机、车轮和动力电池。编辑器和仪表各自持有画笔。 */
+internal class HybridEnergyFlowArtwork {
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -31,31 +24,19 @@ internal object F410sEnergyFlowArtwork {
     private val bypassPath = Path()
 
     fun draw(
-        canvas: Canvas,
-        left: Float,
-        top: Float,
-        isDay: Boolean,
-        subColor: Int,
-        elapsedMs: Long,
-        frozen: Boolean,
-        width: Float = DEFAULT_WIDTH,
-        inkColor: Int = if (isDay) 0xFF0F172A.toInt() else 0xFFF2F6FA.toInt(),
-        emptyColor: Int = if (isDay) 0x1F0F172A else 0x26FFFFFF,
-        nativeFlowCode: Int? = null,
+        canvas: Canvas, isDay: Boolean, subColor: Int, elapsedMs: Long,
+        width: Float, inkColor: Int, emptyColor: Int, raw: Int, engOn: Boolean,
     ) {
-        val w = width.coerceAtLeast(220f)
-        val right = left + w
-        val bottom = top + DEFAULT_HEIGHT
-        val midY = (top + bottom) * 0.5f
+        val w = width
+        val left = 0f
+        val top = 0f
+        val right = width
+        val midY = 15f
 
-        // 使用原车 10011 零 Hook 解码的 pkt10[0x3D]（energyFlowCode）
-        val raw = nativeFlowCode ?: -1
-        val engOn = raw in setOf(6, 7, 8, 9, 11, 13)
-
-        val engToWheel = raw in setOf(7, 8, 9, 13)
-        val clutchEngaged = engToWheel
-        val batToWheel = raw in setOf(1, 2, 5, 8, 12, 13)
-        val wheelToBat = raw in setOf(3, 4, 10, 11)
+        // 箭头沿用图形组件的工况分组，发动机指示单独取 SDK 的 energyFlowEngineActive。
+        val engToWheel = raw in 7..9 || raw == 13
+        val batToWheel = raw == 1 || raw == 2 || raw == 5 || raw == 8 || raw == 12 || raw == 13
+        val wheelToBat = raw == 3 || raw == 4 || raw == 10 || raw == 11
         val engToBat = raw == 6 || raw == 9
 
         // 对齐官方右翼能源条色系（EV 青绿 / 回收极光蓝 / 燃油与发电琥珀橙）
@@ -66,6 +47,7 @@ internal object F410sEnergyFlowArtwork {
 
         val labelSize = if (w >= 480f) 14f else 12f
         val iconGap = if (w >= 480f) 24f else 20f
+        textPaint.typeface = Typeface.DEFAULT_BOLD
         textPaint.textSize = labelSize
 
         val engLabel = "发动机"
@@ -151,7 +133,6 @@ internal object F410sEnergyFlowArtwork {
             xEnd: Float,
             dirRight: Boolean,
             activeColor: Int?,
-            drawIdleTicks: Boolean = true,
         ) {
             val span = xEnd - xStart
             if (span < 12f) return
@@ -168,24 +149,11 @@ internal object F410sEnergyFlowArtwork {
             fillPaint.color = L31AuroraWingPalette.withAlpha(subColor, 0.14f)
             canvas.drawRect(xStart + 2f, yTop + 0.8f, xEnd - 2f, yTop + 1.6f, fillPaint)
 
-            if (activeColor == null) {
-                if (drawIdleTicks) {
-                    // 待机态仅保留极淡方向小刻度，干净克制
-                    val ticks = (span / 60f).toInt().coerceIn(1, 3)
-                    strokePaint.color = L31AuroraWingPalette.withAlpha(subColor, 0.28f)
-                    strokePaint.strokeWidth = 1.2f
-                    val dx = if (dirRight) 2.8f else -2.8f
-                    for (i in 1..ticks) {
-                        val cx = xStart + span * i / (ticks + 1)
-                        canvas.drawLine(cx - dx, midY - 3.2f, cx + dx, midY, strokePaint)
-                        canvas.drawLine(cx + dx, midY, cx - dx, midY + 3.2f, strokePaint)
-                    }
-                }
-                return
-            }
+            // 静止和非活动通道仅画底轨，不显示方向箭头。
+            if (activeColor == null) return
 
             // 激活态：双脉冲流动光带 + 多箭头波动流（提高频率，突出能量方向与波动感）
-            val basePhase = if (frozen) 0.35f else ((elapsedMs % 720L).toFloat() / 720f)
+            val basePhase = ((elapsedMs % 720L).toFloat() / 720f)
 
             // 淡色基底满轨
             fillPaint.color = L31AuroraWingPalette.withAlpha(activeColor, if (isDay) 0.20f else 0.24f)
@@ -201,18 +169,10 @@ internal object F410sEnergyFlowArtwork {
                 if (segEnd - segStart > 2f) {
                     val env = kotlin.math.sin(p * kotlin.math.PI).toFloat().coerceIn(0f, 1f)
                     val peakAlpha = (0.35f + 0.55f * env).coerceIn(0f, 0.92f)
-                    val gradColors = if (dirRight) {
-                        intArrayOf(
-                            L31AuroraWingPalette.withAlpha(activeColor, 0.04f),
-                            L31AuroraWingPalette.withAlpha(activeColor, peakAlpha),
-                        )
-                    } else {
-                        intArrayOf(
-                            L31AuroraWingPalette.withAlpha(activeColor, peakAlpha),
-                            L31AuroraWingPalette.withAlpha(activeColor, 0.04f),
-                        )
-                    }
-                    fillPaint.shader = LinearGradient(segStart, midY, segEnd, midY, gradColors, null, Shader.TileMode.CLAMP)
+                    val faint = L31AuroraWingPalette.withAlpha(activeColor, 0.04f)
+                    val peak = L31AuroraWingPalette.withAlpha(activeColor, peakAlpha)
+                    fillPaint.shader = LinearGradient(segStart, midY, segEnd, midY,
+                        if (dirRight) faint else peak, if (dirRight) peak else faint, Shader.TileMode.CLAMP)
                     trackRect.set(segStart, yTop, segEnd, yBot)
                     canvas.drawRoundRect(trackRect, r, r, fillPaint)
                     fillPaint.shader = null
@@ -325,7 +285,7 @@ internal object F410sEnergyFlowArtwork {
         }
 
         val railGap = if (w >= 480f) 14f else 10f
-        drawEngineClutchRail(engRight + railGap, whlLeft - railGap, engaged = clutchEngaged, engineRunning = engOn)
+        drawEngineClutchRail(engRight + railGap, whlLeft - railGap, engaged = engToWheel, engineRunning = engOn)
         when {
             wheelToBat -> drawFlowRail(whlRight + railGap, batLeft - railGap, dirRight = true, activeColor = regenColor)
             batToWheel -> drawFlowRail(whlRight + railGap, batLeft - railGap, dirRight = false, activeColor = evColor)
@@ -354,7 +314,7 @@ internal object F410sEnergyFlowArtwork {
             // 顶部发电脉冲光点（高频 3 点连续流动）
             val spanTop = (ex - corner) - (sx + corner)
             if (spanTop > 16f) {
-                val baseP = if (frozen) 0.5f else ((elapsedMs % 850L).toFloat() / 850f)
+                val baseP = ((elapsedMs % 850L).toFloat() / 850f)
                 fillPaint.shader = null
                 for (i in 0..2) {
                     val p = (baseP + i / 3f) % 1f

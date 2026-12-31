@@ -121,7 +121,8 @@ internal fun ThemePackage.portableManifest(): ThemeManifest {
             inspectSignal(widget.binding)
             if (widget.condition.isNotEmpty()) inspectSignal(VisibilityRule(widget).key)
             widget.effects?.sources?.forEach(::inspectSignal)
-            if (widget.overflow == "ellipsis") runtime = maxOf(runtime, 5)
+            if (widget.overflow == "ellipsis" || widget.component == ClusterComponent.ENERGY_FLOW)
+                runtime = maxOf(runtime, 5)
             if (widget.effects != null || widget.colorRole != null || widget.visual.startsWith("native.") ||
                 widget.condition == "state:tire_warning" ||
                 widget.condition == "state:flow_engine_on" || widget.condition == "state:flow_engine_off" ||

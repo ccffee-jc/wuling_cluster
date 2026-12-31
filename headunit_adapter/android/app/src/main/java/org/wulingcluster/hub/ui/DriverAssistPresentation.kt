@@ -45,9 +45,8 @@ internal fun DriverAssistState.assistReadings() = InstrumentSignals.assistReadin
 internal fun StandardVehicleState.instrumentReadings() = InstrumentSignals.instrumentReadings(this)
 
 // 未连接时保留所有项目的位置，但不用模拟车况填充数值。
-internal val emptyInstrumentReadings: List<Pair<String, String>> by lazy {
-    (DriverAssistState(0, 0).assistReadings() + StandardVehicleState().instrumentReadings())
+internal fun emptyInstrumentReadings(modelId: String): List<Pair<String, String>> =
+    (InstrumentSignals.assistReadings(DriverAssistState(0, 0), modelId) + StandardVehicleState().instrumentReadings())
         .map { it.first to "—" }
-}
 
 internal val bodyBits = InstrumentSignals.bodyBits

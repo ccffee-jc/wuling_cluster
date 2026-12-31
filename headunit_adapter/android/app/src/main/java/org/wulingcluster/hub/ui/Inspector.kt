@@ -463,7 +463,7 @@ internal fun Inspector(s: StudioState, modifier: Modifier) {
                         ClusterComponent.FRONT_TARGET, ClusterComponent.LANE_CHANGE -> "智驾、前方目标与变道"
                         ClusterComponent.TAKEOVER, ClusterComponent.REAR_WARNING,
                         ClusterComponent.LANE_DEPARTURE -> "接管与预警"
-                        ClusterComponent.ROAD_MESSAGES -> "充电、告警与记忆领航"
+                        ClusterComponent.ROAD_MESSAGES -> "充电、告警与领航辅助"
                         ClusterComponent.SAFETY_BAR, ClusterComponent.NAV_TOP_BAR -> "指示灯与告警"
                         ClusterComponent.NAV_RIGHT_WING -> "动力与电量"
                         ClusterComponent.ALERTS, ClusterComponent.TIRE_STATUS -> "告警"

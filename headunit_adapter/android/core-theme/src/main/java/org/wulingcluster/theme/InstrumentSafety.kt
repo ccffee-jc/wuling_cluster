@@ -26,6 +26,7 @@ internal class InstrumentSafety {
     private val targetPainter = NavTargetPainter()
     private val carStyle by lazy { F510sNavVisualStyle() }
     private val carAssets by lazy { F510sNavVectorAssets(carStyle) }
+    private val energyFlow by lazy { HybridEnergyFlowArtwork() }
     private val wheels = arrayOf("左前", "右前", "左后", "右后")
     private lateinit var p: M5Tokens
 
@@ -43,26 +44,18 @@ internal class InstrumentSafety {
             return
         }
         if (kind == ClusterComponent.ENERGY_FLOW) {
-            val palette = L31AuroraWingPalette.resolve(L31ColorTone.BLUE, !state.themeDark)
-            val hScale = minOf(1f, widget.height.toFloat() / F410sEnergyFlowArtwork.DEFAULT_HEIGHT)
-            val drawWidth = (widget.width.toFloat() / hScale.coerceAtLeast(0.01f))
+            val code = state.energyFlowCode ?: return
+            val engineOn = state.energyFlowEngineActive ?: return
+            val day = !state.themeDark
+            val m5 = L31AuroraWingPalette.resolve(L31ColorTone.BLUE, day).m5
+            val scale = minOf(widget.height / 30f, widget.width / 260f)
+            if (scale <= 0f) return
             val saved = canvas.save()
             try {
-                canvas.translate(0f, (widget.height - F410sEnergyFlowArtwork.DEFAULT_HEIGHT * hScale) * 0.5f)
-                canvas.scale(hScale, hScale)
-                F410sEnergyFlowArtwork.draw(
-                    canvas = canvas,
-                    left = 0f,
-                    top = 0f,
-                    isDay = !state.themeDark,
-                    subColor = palette.m5.sub,
-                    elapsedMs = elapsedMs,
-                    frozen = false,
-                    width = drawWidth,
-                    inkColor = palette.m5.ink,
-                    emptyColor = palette.m5.empty,
-                    nativeFlowCode = state.energyFlowCode,
-                )
+                canvas.translate(0f, (widget.height - 30f * scale) * 0.5f)
+                canvas.scale(scale, scale)
+                energyFlow.draw(canvas, day, m5.sub, elapsedMs, widget.width / scale, m5.ink, m5.empty,
+                    code, engineOn)
             } finally {
                 canvas.restoreToCount(saved)
             }
@@ -275,7 +268,8 @@ internal class InstrumentSafety {
             else -> p.sub
         })
         reading(336f, 2, "变道指示", "lane_change")
-        reading(336f, 3, "记忆领航", "memory_driving", if (a.memoryDriving == 2) blue else p.sub)
+        reading(336f, 3, InstrumentSignals.pilotTitle(s.modelId), "memory_driving",
+            if (InstrumentSignals.pilotCode(a, s.modelId, s.adasPopupId) == 2) blue else p.sub)
 
         // 只显示仪表提供的线型、颜色和间距档位，不推算实际距离、角度或轨迹。
         fun lane(x: Float, shape: Int, color: Int) {

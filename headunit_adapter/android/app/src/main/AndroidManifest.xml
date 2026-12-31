@@ -26,6 +26,20 @@
         <package android:name="com.zzh.launcher50s" />
         <package android:name="com.sgmw.local.media" />
         <package android:name="com.autonavi.amapauto" />
+        <intent>
+            <action android:name="com.sgmw.navigation.NavigationService" />
+        </intent>
+        <intent>
+            <action android:name="com.sgmw.navigation.NavigationAidlService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="geo" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.APP_MAPS" />
+        </intent>
     </queries>
 
     <application

@@ -138,9 +138,10 @@ internal fun DriverAssistPanel(vehicle: StandardVehicleState, link: ClusterLinkS
             val details = remember(a, vehicle.lampWord1, vehicle.lampWord2, vehicle.modelId,
                 vehicle.adasPopupId, vehicle.soundWord, vehicle.soundWordHigh, vehicle.soundWordExtra,
                 vehicle.soundProcessingSkipped, vehicle.powertrainCode, vehicle.autoHighBeamMode) {
-                if (a != null) InstrumentSignals.assistReadings(a, vehicle.modelId) + vehicle.instrumentReadings() else null
+                if (a != null) InstrumentSignals.assistReadings(a, vehicle.modelId, vehicle.adasPopupId) + vehicle.instrumentReadings()
+                else emptyInstrumentReadings(vehicle.modelId)
             }
-            ReadoutGrid(details ?: emptyInstrumentReadings)
+            ReadoutGrid(details)
             if (!ParkingRadar.supports(vehicle.modelId)) {
                 Text("泊车雷达仅显示仪表提示。", color = BizColors.TextSecondary, fontSize = 13.sp)
             }

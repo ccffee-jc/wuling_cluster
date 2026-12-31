@@ -80,27 +80,11 @@
       ]
     },
     {
-      "id": "cruise_label", "label": "道路巡航", "parentId": "road_known", "zIndex": 10, "locked": false,
-      "transform": {"x": 20, "y": 12, "width": 480, "height": 26},
-      "components": [
-        {"type": "TEXT", "format": "道路巡航", "fontSize": 14, "colorDark": "#A6BFD4", "colorLight": "#405B70", "max": 100, "min": 0, "overflow": "fit"},
-        {"condition": "eq:nav.light.count:0", "page": -1, "type": "Visibility"}
-      ]
-    },
-    {
       "id": "road_only", "label": "当前道路", "parentId": "road_known", "zIndex": 10, "locked": false,
       "transform": {"x": 20, "y": 42, "width": 480, "height": 46},
       "components": [
         {"type": "TEXT", "fontSize": 28, "bold": true, "colorDark": "#F1F8FF", "colorLight": "#112A3F", "max": 100, "min": 0, "overflow": "fit"},
         {"source": "nav.curRoadName", "type": "Binding"},
-        {"condition": "eq:nav.light.count:0", "page": -1, "type": "Visibility"}
-      ]
-    },
-    {
-      "id": "unnamed", "label": "道路巡航", "parentId": "road_missing", "zIndex": 10, "locked": false,
-      "transform": {"x": 12, "y": 8, "width": 496, "height": 94},
-      "components": [
-        {"type": "TEXT", "format": "道路巡航", "fontSize": 14, "colorDark": "#A6BFD4", "colorLight": "#405B70", "max": 100, "min": 0, "overflow": "fit"},
         {"condition": "eq:nav.light.count:0", "page": -1, "type": "Visibility"}
       ]
     },

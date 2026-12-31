@@ -11,6 +11,7 @@
 | 分拆导航 | `NAV_TURN`、`NAV_LANES`、`NAV_LIMIT`、`NAV_LIGHT`、`NAV_EVENTS`、`NAV_TRIP`、`NAV_TRAFFIC`、`NAV_SERVICE`、`NAV_ROAD` 按需放置。全幅地图 `MAP_FULLBLEED` 依赖 App 注册对应绘制模块，须留意与置顶信息的关系。 |
 | 智驾与安全 | 按需要安排 `CRUISE`、`ALERTS`、`ROAD_MESSAGES`、`TAKEOVER`、`REAR_WARNING`、`LANE_DEPARTURE`、`LANE_CHANGE`、`DRIVER_ASSIST`、`TIRE_STATUS`。用 `NAV_TOP_BAR` 或 `SAFETY_BAR` 留出固定安全区。选用基础灯带时，给 `LAMP` 指定 `--set lampKey=ALL_STRIP --box 0 0 1280 104 --set topSafety=true`，自身及父级保持常显。单灯用 `INDICATOR` 指定 `lampKey`，READY 用 `hv_ready`，高压指示用特殊键 `hv`。 |
 | 动力与能源 | `POWER_STATE`、`ENERGY`、`RANGE`、`CHARGING`、`NAV_RIGHT_WING`。油量原始值 `fuel.bars` 有效范围 0–100，油表指示采用分段映射，不能直接当升数。燃油行可用 `powertrain:PHEV` 条件，功率与功率百分比分别用 `vehicle.power`、`vehicle.power_pct`。 |
+| 混动能量流 | 原生组件 `ENERGY_FLOW` 可单独拖拽和缩放，默认 900×30，使用运行时 5。混动 F510S、F510C、F410S 有效时自动显示，纯电、无效值和失联时隐藏。预留区域可用 `missing:vehicle.energy_flow_code` 显示替代内容。发动机图标采用原厂工作指示，箭头为工况示意。 |
 | 音乐、行程和翻页 | 智能副舱 `NAV_BAY` 复用音乐、行程和胎压。独立卡片有 `MUSIC`、`TRIP`，也可用 `COVER`、`TRACK`、`LYRICS`、`MUSIC_PROGRESS`。可用[相对句绑定](signals.md#多行歌词)单独排版前后各四句。实际可用句数取决于歌曲的同步歌词。 |
 | 自制仪表 | `NEEDLE`、`TRAIL`、`SEGMENTS` 和基础弧表、进度条都要数值源和合理量程。`POWER_RAIL` 仅使用功率百分比。`modeTint` 用于支持模式配色的组件。 |
 

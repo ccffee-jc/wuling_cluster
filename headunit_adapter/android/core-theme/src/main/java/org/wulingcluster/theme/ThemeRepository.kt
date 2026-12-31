@@ -391,7 +391,7 @@ class ThemeRepository(context: Context, private val target: TargetProfile? = nul
             ThemeMediaState.reset()
             val sample = StandardVehicleState(
                 modelId = pkg.manifest.supportedModels.firstOrNull() ?: pkg.manifest.modelId,
-                speedKmh = 86, powertrainCode = 1, themeDark = dark, gear = "D",
+                speedKmh = 86, powertrainCode = 1, themeDark = dark, gear = "D", energyFlowRaw = 8,
                 clockText = if (dark) "20:18" else "09:21", powerPct = 32, odoKm = 12648, tripKm = 34.2,
             )
             renderer.preview(Canvas(bmp), pkg, sample)

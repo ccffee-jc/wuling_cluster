@@ -333,7 +333,7 @@ fun SettingsScreen() {
                     )
                     Spacer(Modifier.height(4.dp))
                     val amapMode by ClusterHubRuntime.amapProtocolMode.collectAsState()
-                    Text("高德协议版本（9.1 / 9.5 兼容）", color = BizColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text("官方高德 AIDL 版本（标准广播自动识别）", color = BizColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         org.wulingcluster.hub.nav.AmapProtocolVersion.entries.forEach { v ->
                             BizOutlineButton(
@@ -343,8 +343,11 @@ fun SettingsScreen() {
                             )
                         }
                     }
+                    val nav by ClusterHubRuntime.navSnapshot.collectWhileStarted { a, b ->
+                        a.navChannelLabel == b.navChannelLabel
+                    }
                     Text(
-                        ClusterHubRuntime.amapVersionHint(),
+                        "${ClusterHubRuntime.amapVersionHint()} · ${nav.navChannelLabel}",
                         color = BizColors.TextSecondary,
                         fontSize = 11.sp,
                         lineHeight = 16.sp,

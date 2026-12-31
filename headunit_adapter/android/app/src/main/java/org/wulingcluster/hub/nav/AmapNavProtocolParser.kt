@@ -116,6 +116,9 @@ sealed interface ParsedNavEvent {
         val hasRoundabout: Boolean = guide.roundAboutNum > 0,
         val hasNextRoad: Boolean = true,
         val hasSegmentDistance: Boolean = true,
+        val oemBroadcast: Boolean = false,
+        // PSMap 附加回调只补充当前引导，不续期，也不能启动导航。
+        val partialGuide: Boolean = false,
     ) : ParsedNavEvent
 
     data class StateUpdate(
@@ -126,6 +129,8 @@ sealed interface ParsedNavEvent {
         val isSimulation: Boolean = false,
         val curRoadName: String = "",
         val location: NavLocationData? = null,
+        val oemBroadcast: Boolean = false,
+        val crossMapFlag: Int? = null,
     ) : ParsedNavEvent
 
     data class LanesUpdate(
@@ -253,11 +258,25 @@ object AmapNavProtocolParser {
         depth: Int = 0,
     ): ParsedNavEvent? {
         if (depth > 1 || rawJson.isBlank() || rawJson.length > MAX_JSON_LENGTH) return null
+        if (source == NavChannelSource.BROADCAST && !boundedJson(rawJson)) return null
         val root = runCatching { JSONObject(rawJson) }.getOrNull() ?: return null
-        val protocolId = optIntFlex(root, "protocolId", "protocol_id", "requestProtocolId")
-        if (protocolId <= 0) return null
+        val protocolId = if (source == NavChannelSource.BROADCAST) root.protocolId() ?: return null
+        else optIntFlex(root, "protocolId", "protocol_id", "requestProtocolId").takeIf { it > 0 } ?: return null
+        return parseJsonProtocol(root, source, protocolId)
+    }
 
-        val dataObj = extractDataObject(root) ?: root
+    private fun JSONObject.hasProtocolId() = has("protocolId") || has("protocol_id") || has("requestProtocolId")
+
+    private fun JSONObject.protocolId() =
+        (strictInt("protocolId") ?: strictInt("protocol_id") ?: strictInt("requestProtocolId"))?.takeIf { it > 0 }
+
+    private fun parseJsonProtocol(root: JSONObject, source: NavChannelSource, protocolId: Int): ParsedNavEvent {
+        val dataObj = extractDataObject(root) ?: run {
+            if (source == NavChannelSource.BROADCAST && root.has("data")) {
+                return ParsedNavEvent.UnhandledPacket(source, protocolId)
+            }
+            root
+        }
         return when (protocolId) {
             PROTO_GUIDE -> parseAidlGuide(dataObj, source, protocolId)
             PROTO_STATE -> parseAidlState(root, dataObj, source, protocolId)
@@ -278,23 +297,39 @@ object AmapNavProtocolParser {
         reader: NavExtraReader,
         source: NavChannelSource = NavChannelSource.BROADCAST,
     ): ParsedNavEvent? {
-        val keyType = reader.getInt(KEY_TYPE) ?: return null
+        val keyType = reader.getDouble(KEY_TYPE).exactInt() ?: return null
         if (keyType <= 0) return null
+        val raw = reader.getValue("DATA_JSON") as? String
+        val body = raw?.let { broadcastObject(it, keyType) }
+        val fields = BroadcastFields(reader, body)
         return when (keyType) {
-            BC_GUIDE -> parseBroadcastGuide(reader, source, keyType)
-            BC_STATE -> parseBroadcastState(reader, source, keyType)
-            BC_TRAFFIC_LIGHT -> if (isBroadcastLanePayload(reader)) {
-                parseBroadcastLanes(reader, source, keyType)
+            BC_GUIDE -> parseBroadcastGuide(fields, source, keyType)
+            BC_STATE -> parseBroadcastState(fields, source, keyType)
+            BC_TRAFFIC_LIGHT -> if (isBroadcastLanePayload(fields)) {
+                parseBroadcastLanes(fields, source, keyType)
             } else {
-                parseBroadcastTrafficLight(reader, source, keyType)
+                parseBroadcastTrafficLight(fields.lightFields(), source, keyType)
             }
-            BC_LANES -> parseBroadcastLanes(reader, source, keyType)
-            BC_CUR_ROAD -> roadEvent(source, keyType, reader.currentRoad())
-            BC_ROUTE_OR_TMC -> parseBroadcastRouteOrTmc(reader, source, keyType)
-            BC_LOCATION -> parseBroadcastLocation(reader, source, keyType)
-            BC_CAMERA -> parseBroadcastCamera(reader, source, keyType)
-            BC_CRUISE_INFO -> parseBroadcastLocation(reader, source, keyType)
-            BC_EXT_CONFIG -> parseBroadcastExt(reader, source, keyType)
+            BC_LANES -> parseBroadcastLanes(fields, source, keyType)
+            BC_CUR_ROAD -> roadEvent(source, keyType, fields.currentRoad())
+            BC_ROUTE_OR_TMC -> parseBroadcastRouteOrTmc(fields, source, keyType)
+            BC_LOCATION, BC_CRUISE_INFO -> parseBroadcastLocation(fields, source, keyType)
+            BC_CAMERA -> parseBroadcastCamera(fields, source, keyType)
+            BC_EXT_CONFIG -> parseBroadcastExt(fields, source, keyType)
+            // 若外层本身就是已知 JSON 协议号，按该编号分派；不接受任意内层协议改写 KEY_TYPE。
+            PROTO_GUIDE, PROTO_STATE, PROTO_LANES, PROTO_MANEUVER_VECTOR, PROTO_TMC, PROTO_ROUTE_OVERVIEW,
+            PROTO_TRAFFIC_LIGHT, PROTO_CAMERA, PROTO_SAFETY_FACILITY, PROTO_LOCATION, PROTO_LOC_ALT, PROTO_CUR_ROAD -> {
+                when {
+                    body != null && (!body.hasProtocolId() || body.protocolId() == keyType) ->
+                        parseJsonProtocol(body, source, keyType)
+                    raw != null -> ParsedNavEvent.UnhandledPacket(source, keyType)
+                    keyType == PROTO_STATE -> parseBroadcastState(fields, source, keyType)
+                    keyType == PROTO_GUIDE && (fields.contains("CUR_ROAD_NAME") || fields.contains("NEXT_ROAD_NAME") ||
+                        fields.contains("SEG_REMAIN_DIS") || fields.contains("ROUTE_REMAIN_DIS")) ->
+                        parseBroadcastGuide(fields, source, keyType)
+                    else -> ParsedNavEvent.UnhandledPacket(source, keyType)
+                }
+            }
             else -> ParsedNavEvent.UnhandledPacket(source, keyType)
         }
     }
@@ -303,7 +338,7 @@ object AmapNavProtocolParser {
         val raw = root.opt("data") ?: return null
         return when (raw) {
             is JSONObject -> raw
-            is String -> raw.takeIf { it.isNotBlank() && it.length <= MAX_JSON_LENGTH }
+            is String -> raw.takeIf { boundedJson(it, MAX_JSON_LENGTH) }
                 ?.let { str -> runCatching { JSONObject(str) }.getOrNull() }
             else -> null
         }
@@ -356,6 +391,11 @@ object AmapNavProtocolParser {
             endPoiName = optCleanString(d, "endPOIName", "endPoiName"),
             limitedSpeed = optIntFlex(d, "limitedSpeed").coerceAtLeast(0),
             roadType = optIntFlex(d, "roadType").coerceAtLeast(0),
+            routeAllTime = d.strictInt("routeAllTime")?.takeIf { it >= 0 },
+            nextSegRemainTime = d.strictInt("nextSegRemainTime")?.takeIf { it >= 0 },
+            curSegNum = d.strictInt("curSegNum")?.takeIf { it >= 0 },
+            mapSpeed = d.strictInt("curSpeed")?.takeIf { it >= 0 },
+            roadSpeedRaw = d.strictInt("curRoadSpeed")?.takeIf { it >= 0 },
             source = source,
         )
 
@@ -393,6 +433,7 @@ object AmapNavProtocolParser {
             hasRoundabout = d.has("roundAboutNum"),
             hasNextRoad = d.has("nextRoadName"),
             hasSegmentDistance = d.has("segRemainDis"),
+            oemBroadcast = source == NavChannelSource.BROADCAST,
         )
     }
 
@@ -402,9 +443,13 @@ object AmapNavProtocolParser {
         source: NavChannelSource,
         protocolId: Int,
     ): ParsedNavEvent {
-        val rawState = optIntFlex(d, "EXTRA_STATE", "state", "extraState", defaultValue = Int.MIN_VALUE)
+        val rawState = if (source == NavChannelSource.BROADCAST) {
+            d.strictInt("EXTRA_STATE") ?: d.strictInt("state") ?: d.strictInt("extraState") ?: Int.MIN_VALUE
+        } else optIntFlex(d, "EXTRA_STATE", "state", "extraState", defaultValue = Int.MIN_VALUE)
         if (rawState != Int.MIN_VALUE) {
-            return mapStateEvent(source, protocolId, rawState).copy(curRoadName = d.currentRoad())
+            return mapStateEvent(source, protocolId, rawState).copy(
+                curRoadName = d.currentRoad(), oemBroadcast = source == NavChannelSource.BROADCAST,
+            )
         }
 
         // 9.5 正常导航也周期发送 autoStatus=12，不能按旧版 state=12 结束导航。
@@ -446,18 +491,34 @@ object AmapNavProtocolParser {
         d: JSONObject,
         source: NavChannelSource,
         protocolId: Int,
-    ): ParsedNavEvent.LanesUpdate {
+    ): ParsedNavEvent {
         val array = d.optJSONArray("trafficLaneInfos")
             ?: d.optJSONArray("laneInfos")
             ?: d.optJSONArray("lanes")
             ?: d.optJSONArray("drive_way_info")
-        val parsed = parseLaneArray(array)
-        val hasEnabled = d.has("trafficLaneEnabled") || d.has("enabled") || d.has("drive_way_enabled")
-        val enabled = if (hasEnabled) {
-            optBoolFlex(d, "trafficLaneEnabled", "enabled", "drive_way_enabled")
-        } else {
-            parsed.items.isNotEmpty()
+        val flag = when {
+            source == NavChannelSource.BROADCAST -> optExplicitBoolOrNull(d, "trafficLaneEnabled", "enabled", "drive_way_enabled")
+            d.has("trafficLaneEnabled") || d.has("enabled") || d.has("drive_way_enabled") ->
+                optBoolFlex(d, "trafficLaneEnabled", "enabled", "drive_way_enabled")
+            else -> null
         }
+        return laneEvent(array, flag, source, protocolId)
+    }
+
+    private fun laneEvent(
+        array: JSONArray?,
+        flag: Boolean?,
+        source: NavChannelSource,
+        protocolId: Int,
+    ): ParsedNavEvent {
+        val broadcast = source == NavChannelSource.BROADCAST
+        val parsed = parseLaneArray(if (flag == false) null else array, strictIcons = broadcast)
+        // 未携带车道、格式错误或整组无有效图标均不得清除旧提示。混合数组保留未知图标占位。
+        if (broadcast && flag != false && (array == null ||
+                (array.length() != 0 && parsed.items.none { it.icon >= 0 }))) {
+            return ParsedNavEvent.UnhandledPacket(source, protocolId)
+        }
+        val enabled = flag ?: parsed.items.isNotEmpty()
         val effectiveEnabled = enabled && parsed.items.isNotEmpty()
         return ParsedNavEvent.LanesUpdate(
             source = source,
@@ -472,7 +533,7 @@ object AmapNavProtocolParser {
         )
     }
 
-    private fun parseLaneArray(array: JSONArray?): ParsedLaneArray {
+    private fun parseLaneArray(array: JSONArray?, strictIcons: Boolean): ParsedLaneArray {
         if (array == null || array.length() == 0) {
             return ParsedLaneArray(emptyList(), singleDirAdvisedMask = 0, hasNaviLaneSignature = false)
         }
@@ -485,7 +546,7 @@ object AmapNavProtocolParser {
             val laneNo = optIntFlex(obj, "trafficLaneNo", "laneNo", "drive_way_number", defaultValue = i)
             // 保留未知图标标识 -1，严禁 coerceAtLeast(0) 误转成直行(0)；0..89 合成码按真值表规范化，>89 原样透传交由渲染层降级
             val rawIcon = optLaneIcon(
-                obj,
+                obj, strictIcons,
                 "trafficLaneIcon",
                 "icon",
                 "laneIcon",
@@ -664,9 +725,10 @@ object AmapNavProtocolParser {
         )
     }
 
-    private fun optLaneIcon(obj: JSONObject, vararg keys: String): Int {
+    private fun optLaneIcon(obj: JSONObject, strict: Boolean, vararg keys: String): Int {
         for (k in keys) {
-            val parsed = optIntFlex(obj, k, defaultValue = Int.MIN_VALUE)
+            val parsed = if (strict) optDoubleFlex(obj, k).exactInt() ?: continue
+                else optIntFlex(obj, k, defaultValue = Int.MIN_VALUE)
             if (parsed >= 0) return parsed
         }
         return UNKNOWN_LANE_ICON
@@ -770,14 +832,35 @@ object AmapNavProtocolParser {
         d: JSONObject,
         source: NavChannelSource,
         protocolId: Int,
-    ): ParsedNavEvent.TmcUpdate {
-        val totalDistance = optIntFlex(d, "totalDistance", "totalDis").coerceAtLeast(0)
-        val remainDistance = optIntFlex(d, "remainDistance", "remainDis").coerceAtLeast(0)
-        val finishDistance = optIntFlex(d, "finishDistance", "finishDis").coerceAtLeast(0)
-        val array = d.optJSONArray("tmcInfoList") ?: d.optJSONArray("tmcList")
-        val items = parseTmcArray(array, totalDistance)
-        val hasEnabled = d.has("tmcEnabled") || d.has("enabled")
-        val enabled = if (hasEnabled) optBoolFlex(d, "tmcEnabled", "enabled") else items.isNotEmpty()
+    ): ParsedNavEvent {
+        val flag = when {
+            source == NavChannelSource.BROADCAST -> optExplicitBoolOrNull(d, "tmcEnabled", "enabled")
+            d.has("tmcEnabled") || d.has("enabled") -> optBoolFlex(d, "tmcEnabled", "enabled")
+            else -> null
+        }
+        return tmcEvent(
+            d.optJSONArray("tmcInfoList") ?: d.optJSONArray("tmcList"), flag, source, protocolId,
+            optIntFlex(d, "totalDistance", "totalDis").coerceAtLeast(0),
+            optIntFlex(d, "remainDistance", "remainDis").coerceAtLeast(0),
+            optIntFlex(d, "finishDistance", "finishDis").coerceAtLeast(0),
+        )
+    }
+
+    private fun tmcEvent(
+        array: JSONArray?,
+        flag: Boolean?,
+        source: NavChannelSource,
+        protocolId: Int,
+        totalDistance: Int = 0,
+        remainDistance: Int = 0,
+        finishDistance: Int = 0,
+    ): ParsedNavEvent {
+        val broadcast = source == NavChannelSource.BROADCAST
+        val items = if (flag == false) emptyList() else parseTmcArray(array, totalDistance, strict = broadcast)
+        if (broadcast && flag != false && (array == null || (array.length() != 0 && items.isEmpty()))) {
+            return ParsedNavEvent.UnhandledPacket(source, protocolId)
+        }
+        val enabled = if (broadcast) items.isNotEmpty() else flag ?: items.isNotEmpty()
         return ParsedNavEvent.TmcUpdate(
             source = source,
             protocolId = protocolId,
@@ -786,21 +869,24 @@ object AmapNavProtocolParser {
                 totalDistance = totalDistance,
                 remainDistance = remainDistance,
                 finishDistance = finishDistance,
-                items = if (enabled) items else emptyList(),
+                items = items,
                 source = source,
             ),
         )
     }
 
-    private fun parseTmcArray(array: JSONArray?, totalDistance: Int): List<NavTmcItem> {
+    private fun parseTmcArray(array: JSONArray?, totalDistance: Int, strict: Boolean = false): List<NavTmcItem> {
         if (array == null || array.length() == 0) return emptyList()
         val count = array.length().coerceAtMost(MAX_TMC_ITEMS)
         val items = ArrayList<NavTmcItem>(count)
         for (i in 0 until count) {
             val obj = array.optJSONObject(i) ?: continue
-            val status = optIntFlex(obj, "status", "tmcStatus", "tmc_status").coerceAtLeast(0)
+            val status = if (strict) {
+                optDoubleFlex(obj, "status", "tmcStatus", "tmc_status").exactInt()?.takeIf { it >= 0 } ?: continue
+            } else optIntFlex(obj, "status", "tmcStatus", "tmc_status").coerceAtLeast(0)
             val dist = optIntFlex(obj, "distance", "tmcDis", "tmcDistance", "tmc_distance", "length").coerceAtLeast(0)
             val rawPct = optDoubleFlex(obj, "percent", "tmcPercent", "tmc_percent", "ratio")
+            if (strict && dist <= 0 && (rawPct == null || rawPct <= 0.0)) continue
             val pct = when {
                 rawPct != null && rawPct > 1.0 -> (rawPct / 100.0).coerceIn(0.0, 1.0).toFloat()
                 rawPct != null && rawPct > 0.0 -> rawPct.coerceIn(0.0, 1.0).toFloat()
@@ -862,7 +948,7 @@ object AmapNavProtocolParser {
             is JSONObject, is JSONArray -> raw
             is String -> {
                 val s = raw.trim()
-                if (s.isEmpty() || s.length > MAX_JSON_LENGTH) return null
+                if (!boundedJson(s, MAX_JSON_LENGTH)) return null
                 when {
                     s.startsWith("{") -> runCatching { JSONObject(s) }.getOrNull()
                     s.startsWith("[") -> runCatching { JSONArray(s) }.getOrNull()
@@ -929,13 +1015,13 @@ object AmapNavProtocolParser {
         if (list != null) {
             // 空列表明确撤灯。非空列表全部解析失败时忽略坏包，不撤销当前的有效灯组。
             if (list.length() == 0) return NavTrafficLightItem().update(source, protocolId)
-            val items = parseTrafficLightItems(list)
+            val items = parseTrafficLightItems(list, protocolId == PROTO_TRAFFIC_LIGHT)
             val primary = items.firstOrNull { it.dir == 2 } ?: items.firstOrNull()
                 ?: return ParsedNavEvent.UnhandledPacket(source, protocolId)
             // 整组只有撤销时，沿用单灯灭灯事件；其它情况保留完整的有效方向列表。
             return primary.update(source, protocolId, if (primary.hasSignal()) items else emptyList())
         }
-        val item = d.lightItem() ?: return ParsedNavEvent.UnhandledPacket(source, protocolId)
+        val item = d.lightItem(protocolId == PROTO_TRAFFIC_LIGHT) ?: return ParsedNavEvent.UnhandledPacket(source, protocolId)
         return item.update(source, protocolId)
     }
 
@@ -952,21 +1038,21 @@ object AmapNavProtocolParser {
     private fun NavTrafficLightItem.hasSignal() =
         status == 3 || redCountDownSec > 0 || greenLastSec > 0 || isUntimedGreen()
 
-    // 缺失与明确写入 0 含义不同。非法数值不得经 toInt 截断后成为灭灯或黄灯。
-    private fun Double?.lightInt(): Int? =
+    // 缺失与明确写入 0 含义不同。协议编号、状态码和灯态都不能通过截断小数得出。
+    private fun Double?.exactInt(): Int? =
         if (this != null && this == toInt().toDouble()) toInt() else null
 
-    private fun JSONObject.lightItem(): NavTrafficLightItem? {
+    private fun JSONObject.lightItem(from80189: Boolean): NavTrafficLightItem? {
         fun field(vararg keys: String): Int? {
             val key = keys.firstOrNull { has(it) } ?: return null
-            return optDoubleFlex(this, key).lightInt() ?: return INVALID_LIGHT_FIELD
+            return optDoubleFlex(this, key).exactInt() ?: return INVALID_LIGHT_FIELD
         }
         return checkedLightItem(
-            rawLightDir(), field("trafficLightStatus", "status"),
-            field("redLightCountDownSeconds", "redCountDownSec", "redLightCountDown"),
-            field("greenLightLastSecond", "greenLastSec", "greenLightCountDown"),
-            optIntFlex(this, "waitRound"),
-            from80189 = true,
+            rawLightDir(), field("trafficLightStatus", "status", "TRAFFIC_LIGHT_STATUS", "STATUS"),
+            field("redLightCountDownSeconds", "redCountDownSec", "redLightCountDown", "RED_LIGHT_COUNT_DOWN_SECONDS", "RED_COUNT_DOWN"),
+            field("greenLightLastSecond", "greenLastSec", "greenLightCountDown", "GREEN_LIGHT_LAST_SECOND", "GREEN_LAST_SECOND"),
+            optIntFlex(this, "waitRound", "WAIT_ROUND"),
+            from80189 = from80189,
         )
     }
 
@@ -995,13 +1081,13 @@ object AmapNavProtocolParser {
      * - 按稳定规范键排序（已知方向 1..4 优先、dir 升序、实际灯色组升序、倒计时降序、waitRound 升序），防数组重排抖动；
      * - 同 (dir, 实际灯色组) 去重保留规范首项；同 dir 异色冲突（含未知 status 推导出的红/绿冲突）予以保留，交由渲染层拒放行。
      */
-    private fun parseTrafficLightItems(list: JSONArray): List<NavTrafficLightItem> {
+    private fun parseTrafficLightItems(list: JSONArray, from80189: Boolean): List<NavTrafficLightItem> {
         val rawCount = list.length().coerceAtMost(MAX_RAW_TRAFFIC_LIGHTS)
         val parsed = ArrayList<NavTrafficLightItem>(rawCount)
         var off: NavTrafficLightItem? = null
         var blockedGreenDirs = 0
         for (i in 0 until rawCount) {
-            val item = list.optJSONObject(i)?.lightItem() ?: continue
+            val item = list.optJSONObject(i)?.lightItem(from80189) ?: continue
             // 同向同时收到红、黄或撤灯时，不能等它们过期后重新亮起本帧的无秒绿灯。
             if (item.status != 2 || !item.hasSignal()) blockedGreenDirs = blockedGreenDirs or (1 shl item.dir)
             if (item.hasSignal()) parsed.add(item)
@@ -1096,7 +1182,7 @@ object AmapNavProtocolParser {
     private fun rawLightDir(value: Double?): Int =
         if (value != null && value in 0.0..8.0 && value == value.toInt().toDouble()) value.toInt() else -1
 
-    private fun JSONObject.rawLightDir(): Int = rawLightDir(optDoubleFlex(this, "dir", "direction"))
+    private fun JSONObject.rawLightDir(): Int = rawLightDir(optDoubleFlex(this, "dir", "direction", "DIR", "DIRECTION"))
 
     /**
      * 高德原始方向枚举 → 规范方向（1=左、2=直行、3=右、4=掉头、0=未知）：
@@ -1189,7 +1275,8 @@ object AmapNavProtocolParser {
             nested != null && (conflicts(innerType, it.opt("cameraType")) ||
                 conflicts(innerDist, it.opt("cameraDist") ?: it.opt("cameraDistance")))
         }
-        fun field(key: String, extra: String): Any? = nested?.opt(key) ?: outer?.opt(key) ?: extras?.getValue(extra)
+        fun field(key: String, extra: String): Any? =
+            nested?.opt(key) ?: outer?.opt(key) ?: extras?.getValue(extra) ?: extras?.getValue(key)
         fun cameraField(key: String, extra: String) =
             if (nested != null) nested.opt(key) else if (dedicated) field(key, extra) else null
         val type = cameraInt(innerType ?: field("cameraType", "CAMERA_TYPE") ?: cameraField("type", "TYPE"))
@@ -1416,6 +1503,167 @@ object AmapNavProtocolParser {
         if (road.isNotEmpty()) ParsedNavEvent.RoadNameUpdate(source, protocolId, road)
         else ParsedNavEvent.UnhandledPacket(source, protocolId)
 
+    // 仅解析已支持的字段。内外层同名或同义时外层优先，0、false、空串和显式清除均不可被覆盖。
+    private class BroadcastFields(val outer: NavExtraReader, val body: JSONObject?) : NavExtraReader {
+        private fun outerKey(key: String): String? {
+            if (outer.contains(key)) return key
+            return broadcastAliases[key]?.firstOrNull { outer.contains(it) }
+        }
+
+        private fun innerKey(key: String): String? {
+            val json = body ?: return null
+            if (json.has(key)) return key
+            return broadcastAliases[key]?.firstOrNull { json.has(it) }
+        }
+
+        override fun contains(key: String) = outerKey(key) != null || innerKey(key) != null
+        override fun getValue(key: String): Any? {
+            outerKey(key)?.let { return outer.getValue(it) }
+            return innerKey(key)?.let { body?.opt(it) }
+        }
+
+        override fun getString(key: String): String? {
+            outerKey(key)?.let { return outer.getString(it) }
+            return innerKey(key)?.let { body?.opt(it) as? String }
+        }
+
+        override fun getInt(key: String): Int? {
+            outerKey(key)?.let { return outer.getInt(it) }
+            return innerKey(key)?.let { body?.strictInt(it) }?.takeIf { it >= 0 }
+        }
+
+        override fun getLong(key: String): Long? {
+            outerKey(key)?.let { return outer.getLong(it) }
+            return getInt(key)?.toLong()
+        }
+
+        override fun getDouble(key: String): Double? {
+            outerKey(key)?.let { return outer.getDouble(it) }
+            val json = body ?: return null
+            return innerKey(key)?.let { optDoubleFlex(json, it) }
+        }
+
+        override fun getBoolean(key: String) = cameraFlag(getValue(key))
+
+        // 允许灯色在外层、方向与倒计时在内层。外层撤灯或两层灯色相冲突时，不拼接另一盏灯的秒数。
+        fun lightFields(): BroadcastFields {
+            val json = body ?: return this
+            val outerName = outerKey("TRAFFIC_LIGHT_STATUS") ?: return this
+            val status = outer.getDouble(outerName).exactInt()
+            val inside = innerKey("TRAFFIC_LIGHT_STATUS")
+            return if (status == 0 || (inside != null && optDoubleFlex(json, inside).exactInt() != status)) {
+                BroadcastFields(outer, null)
+            } else this
+        }
+    }
+
+    private val NavExtraReader.packed: Boolean get() = this is BroadcastFields && body != null
+
+    // 避免把已解析的数组或对象重新拼成字符串再解一次。
+    private fun packetContainer(raw: Any?): Any? {
+        if (raw is JSONArray || raw is JSONObject) return raw
+        if (raw !is String || !boundedJson(raw)) return null
+        return runCatching {
+            if (raw.trimStart().startsWith("[")) JSONArray(raw) else JSONObject(raw)
+        }.getOrNull()
+    }
+
+    private val broadcastAliases = buildMap<String, List<String>> {
+        fun group(vararg keys: String) {
+            val names = keys.toList()
+            put(keys.first(), names)
+        }
+        group("EXTRA_STATE", "STATE", "state", "extraState")
+        group("EXTRA_CROSS_MAP", "extraCrossMap")
+        group("CUR_ROAD_NAME", "CURRENT_ROAD_NAME", "ROAD_NAME", "curRoadName", "currentRoadName", "roadName")
+        group("NEXT_ROAD_NAME", "nextRoadName")
+        group("NEXT_NEXT_ROAD_NAME", "nextNextRoadName")
+        group("TYPE", "type")
+        group("ICON", "icon")
+        group("NEW_ICON", "newIcon")
+        group("NEXT_NEXT_TURN_ICON", "nextNextTurnIcon")
+        group("ROUND_ABOUT_NUM", "roundAboutNum")
+        group("ROUNG_ALL_NUM", "ROUND_ALL_NUM", "roundAllNum")
+        group("ROUNDABOUT_OUT_ANGLE", "roundaboutOutAngle")
+        group("NEXT_ROAD_PROGRESS_PERCENT", "nextRoadProgressPrecent", "nextRoadProgressPercent")
+        group("ROUTE_REMAIN_TRAFFIC_LIGHT_NUM", "TRAFFIC_LIGHT_NUM", "routeRemainTrafficLightNum")
+        group("SEG_REMAIN_DIS", "segRemainDis")
+        group("SEG_REMAIN_TIME", "segRemainTime")
+        group("NEXT_SEG_REMAIN_DIS", "nextSegRemainDis")
+        group("NEXT_SEG_REMAIN_TIME", "nextSegRemainTime")
+        group("ROUTE_ALL_TIME", "routeAllTime")
+        group("ROUTE_ALL_DIS", "routeAllDis", "totalDistance")
+        group("ROUTE_REMAIN_TIME", "routeRemainTime")
+        group("ROUTE_REMAIN_DIS", "routeRemainDis", "remainDistance")
+        group("FINISH_DISTANCE", "finishDistance")
+        group("CUR_SEG_NUM", "curSegNum")
+        group("CUR_ROAD_SPEED", "curRoadSpeed")
+        group("ROAD_TYPE", "roadType")
+        group("LIMITED_SPEED", "limitedSpeed")
+        group("ETA_TEXT", "etaText")
+        group("END_POI_NAME", "endPOIName", "endPoiName")
+        group("EXIT_NAME_INFO", "exitNameInfo")
+        group("EXIT_DIRECTION_INFO", "exitDirectionInfo")
+        group("SAPA_NAME", "sapaName")
+        group("SAPA_TYPE", "sapaType")
+        group("SAPA_DIST", "sapaDist")
+        group("LAT", "LATITUDE", "CAR_LATITUDE", "lat", "latitude", "carLatitude")
+        group("LON", "LONGITUDE", "CAR_LONGITUDE", "lon", "lng", "longitude", "carLongitude")
+        group("CAR_LATITUDE", "LAT", "LATITUDE", "carLatitude", "lat", "latitude")
+        group("CAR_LONGITUDE", "LON", "LONGITUDE", "carLongitude", "lon", "lng", "longitude")
+        group("CAR_DIRECTION", "BEARING", "bearing", "course", "direction", "carDirection", "angle")
+        group("BEARING", "CAR_DIRECTION", "bearing", "course", "direction", "carDirection", "angle")
+        group("CUR_SPEED", "curSpeed")
+        group("SPEED", "speed", "gpsSpeed")
+        group("TRAFFIC_LIGHT_STATUS", "STATUS", "trafficLightStatus", "status")
+        group("DIR", "DIRECTION", "dir", "direction")
+        group("RED_LIGHT_COUNT_DOWN_SECONDS", "RED_COUNT_DOWN", "redLightCountDownSeconds", "redCountDownSec", "redLightCountDown")
+        group("GREEN_LIGHT_LAST_SECOND", "GREEN_LAST_SECOND", "greenLightLastSecond", "greenLastSec", "greenLightCountDown")
+        group("WAIT_ROUND", "waitRound")
+        group("TRAFFIC_LIGHT_INFOS", "trafficLightInfos", "lights")
+        group("TRAFFIC_LANE_INFOS", "EXTRA_DRIVE_WAY", "LANE_INFO", "trafficLaneInfos", "laneInfos", "lanes", "drive_way_info")
+        group("TRAFFIC_LANE_ENABLED", "drive_way_enabled", "trafficLaneEnabled", "enabled")
+        group("TMC_INFO", "tmcInfoList", "tmcList")
+        group("TMC_ENABLED", "tmcEnabled")
+        group("CAMERA_DIST", "cameraDist", "CAMERA_DISTANCE", "cameraDistance")
+        group("CAMERA_TYPE", "cameraType")
+        group("STREET_NAMES", "streetNames")
+        group("TOLLS", "tolls", "tollCost")
+        group("EXT_DATA", "EXTRA_JSON", "extData", "extraJson")
+    }
+
+    // Android JSONTokener 递归解析且允许注释。先限制容器深度、体积和键数，不递归展开 DATA_JSON。
+    private fun boundedJson(raw: String, maxLength: Int = 64 * 1024, maxDepth: Int = 8): Boolean {
+        if (raw.length !in 2..maxLength) return false
+        var quoted = false
+        var escaped = false
+        var depth = 0
+        var complete = false
+        for (c in raw) {
+            when {
+                escaped -> escaped = false
+                quoted && c == '\\' -> escaped = true
+                quoted -> if (c == '"') quoted = false
+                c.isWhitespace() -> Unit
+                complete -> return false
+                c == '{' || c == '[' -> if (++depth > maxDepth) return false
+                depth == 0 -> return false
+                c == '}' || c == ']' -> complete = --depth == 0
+                c == '"' -> quoted = true
+                c in "/'#;" -> return false
+            }
+        }
+        return complete && !quoted
+    }
+
+    private fun broadcastObject(raw: String, keyType: Int): JSONObject? {
+        val state = keyType == BC_STATE || keyType == BC_CRUISE_INFO
+        val maxSize = if (state || keyType == BC_GUIDE) 8 * 1024 else 64 * 1024
+        if (!boundedJson(raw, maxSize, maxDepth = if (state) 1 else 8)) return null
+        val body = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+        return body.takeIf { it.length() in 1..64 && !it.has("DATA_JSON") }
+    }
+
     private fun parseBroadcastGuide(
         r: NavExtraReader,
         source: NavChannelSource,
@@ -1435,8 +1683,12 @@ object AmapNavProtocolParser {
         val guide = NavGuideData(
             curRoadName = curRoad,
             nextRoadName = nextRoad,
+            nextNextRoadName = cleanString(r.getString("NEXT_NEXT_ROAD_NAME")),
+            roundaboutOutAngle = (r.getInt("ROUNDABOUT_OUT_ANGLE") ?: 0).coerceAtLeast(0),
+            nextRoadProgressPercent = (r.getInt("NEXT_ROAD_PROGRESS_PERCENT") ?: 0).coerceIn(0, 100),
             turnIcon = icon,
             newTurnIcon = newIcon,
+            nextNextTurnIcon = (r.getInt("NEXT_NEXT_TURN_ICON") ?: 0).coerceAtLeast(0),
             roundAboutNum = (r.getInt("ROUND_ABOUT_NUM") ?: 0).coerceAtLeast(0),
             // 高德标准广播历史拼写为 ROUNG_ALL_NUM
             roundAllNum = (r.getInt("ROUNG_ALL_NUM") ?: r.getInt("ROUND_ALL_NUM") ?: 0).coerceAtLeast(0),
@@ -1446,6 +1698,11 @@ object AmapNavProtocolParser {
             routeRemainDis = routeRemainDis,
             routeRemainTime = routeRemainTime,
             routeAllDis = routeAllDis,
+            routeAllTime = r.getInt("ROUTE_ALL_TIME")?.takeIf { it >= 0 },
+            nextSegRemainTime = r.getInt("NEXT_SEG_REMAIN_TIME")?.takeIf { it >= 0 },
+            curSegNum = r.getInt("CUR_SEG_NUM")?.takeIf { it >= 0 },
+            mapSpeed = r.getInt("CUR_SPEED")?.takeIf { it >= 0 },
+            roadSpeedRaw = r.getInt("CUR_ROAD_SPEED")?.takeIf { it >= 0 },
             etaText = cleanString(r.getString("ETA_TEXT")),
             routeRemainTrafficLightNum = (r.getInt("ROUTE_REMAIN_TRAFFIC_LIGHT_NUM") ?: r.getInt("TRAFFIC_LIGHT_NUM") ?: 0).coerceAtLeast(0),
             exitNameInfo = cleanString(r.getString("EXIT_NAME_INFO")),
@@ -1474,7 +1731,7 @@ object AmapNavProtocolParser {
             null
         }
 
-        val camera = readCamera(source, extras = r)
+        val camera = broadcastCamera(source, r, dedicated = false)
 
         val guideType = r.getInt("TYPE") ?: -1
         val isNavPacket = guideType != 2 &&
@@ -1491,7 +1748,17 @@ object AmapNavProtocolParser {
             hasRoundabout = r.contains("ROUND_ABOUT_NUM"),
             hasNextRoad = r.contains("NEXT_ROAD_NAME"),
             hasSegmentDistance = r.contains("SEG_REMAIN_DIS"),
+            oemBroadcast = r.packed || keyType == PROTO_GUIDE,
         )
+    }
+
+    private fun NavExtraReader.broadcastState(): Int? {
+        val key = if (contains("EXTRA_STATE")) "EXTRA_STATE" else "STATE"
+        return when (val raw = getValue(key)) {
+            is Int -> raw
+            is Long, is Byte, is Short, is String -> raw.toString().trim().toIntOrNull()
+            else -> null
+        }
     }
 
     private fun parseBroadcastState(
@@ -1499,19 +1766,32 @@ object AmapNavProtocolParser {
         source: NavChannelSource,
         keyType: Int,
     ): ParsedNavEvent {
-        val rawState = r.getInt("EXTRA_STATE") ?: r.getInt("STATE")
-            ?: return ParsedNavEvent.UnhandledPacket(source, keyType)
-        return mapStateEvent(source, keyType, rawState).copy(curRoadName = r.currentRoad())
+        val rawState = r.broadcastState() ?: return ParsedNavEvent.UnhandledPacket(source, keyType)
+        return mapStateEvent(source, keyType, rawState).copy(
+            curRoadName = r.currentRoad(),
+            oemBroadcast = r.packed || keyType == PROTO_STATE,
+            crossMapFlag = r.getInt("EXTRA_CROSS_MAP"),
+        )
     }
+
+    private fun NavExtraReader.hasLightStatus() = contains("TRAFFIC_LIGHT_STATUS") || contains("STATUS")
 
     private fun parseBroadcastTrafficLight(
         r: NavExtraReader,
         source: NavChannelSource,
         keyType: Int,
     ): ParsedNavEvent {
+        if (!r.hasLightStatus()) {
+            val lights = r.getValue("TRAFFIC_LIGHT_INFOS") ?: r.getValue("trafficLightInfos") ?: r.getValue("lights")
+            if (lights != null) {
+                val array = packetContainer(lights) as? JSONArray
+                    ?: return ParsedNavEvent.UnhandledPacket(source, keyType)
+                return parseAidlTrafficLight(JSONObject().put("trafficLightInfos", array), source, keyType)
+            }
+        }
         fun field(key: String, alias: String): Int? {
             val name = if (r.contains(key)) key else if (r.contains(alias)) alias else return null
-            return r.getDouble(name).lightInt() ?: INVALID_LIGHT_FIELD
+            return r.getDouble(name).exactInt() ?: INVALID_LIGHT_FIELD
         }
         val item = checkedLightItem(
             rawLightDir(r.getDouble("DIR") ?: r.getDouble("DIRECTION")),
@@ -1530,7 +1810,8 @@ object AmapNavProtocolParser {
             r.contains("TRAFFIC_LANE_ENABLED") ||
             r.contains("drive_way_enabled")
         if (!hasLaneKey) return false
-        val hasTrafficLightKey = r.contains("TRAFFIC_LIGHT_STATUS") ||
+        val hasTrafficLightKey = r.contains("TRAFFIC_LIGHT_INFOS") || r.contains("trafficLightInfos") ||
+            r.contains("lights") || r.contains("TRAFFIC_LIGHT_STATUS") ||
             r.contains("STATUS") ||
             r.contains("RED_LIGHT_COUNT_DOWN_SECONDS") ||
             r.contains("RED_COUNT_DOWN") ||
@@ -1547,43 +1828,13 @@ object AmapNavProtocolParser {
         keyType: Int,
     ): ParsedNavEvent {
         // 广播外层显式关闭标志优先级最高，避免被 JSON 对象内部数组存在覆盖复活
-        val outerEnabled = r.getBoolean("TRAFFIC_LANE_ENABLED") ?: r.getBoolean("drive_way_enabled")
-        if (outerEnabled == false) {
-            return ParsedNavEvent.LanesUpdate(
-                source = source,
-                protocolId = keyType,
-                lanes = NavLaneData(enabled = false, items = emptyList(), source = source),
-            )
+        val outerEnabled = r.getBoolean("TRAFFIC_LANE_ENABLED")
+        if (outerEnabled == false) return laneEvent(null, false, source, keyType)
+        return when (val data = packetContainer(r.getValue("TRAFFIC_LANE_INFOS"))) {
+            is JSONArray -> laneEvent(data, outerEnabled, source, keyType)
+            is JSONObject -> parseAidlLanes(data, source, keyType)
+            else -> ParsedNavEvent.UnhandledPacket(source, keyType)
         }
-        val rawJson = r.getString("TRAFFIC_LANE_INFOS")
-            ?: r.getString("EXTRA_DRIVE_WAY")
-            ?: r.getString("LANE_INFO")
-        if (rawJson.isNullOrBlank()) {
-            return ParsedNavEvent.UnhandledPacket(source, keyType)
-        }
-        val trimmed = rawJson.trimStart()
-        val parsed = if (trimmed.startsWith("[")) {
-            val array = runCatching { JSONArray(rawJson) }.getOrNull()
-                ?: return ParsedNavEvent.UnhandledPacket(source, keyType)
-            parseLaneArray(array)
-        } else {
-            val obj = runCatching { JSONObject(rawJson) }.getOrNull()
-                ?: return ParsedNavEvent.UnhandledPacket(source, keyType)
-            return parseAidlLanes(obj, source, keyType)
-        }
-        val enabled = outerEnabled ?: parsed.items.isNotEmpty()
-        val effectiveEnabled = enabled && parsed.items.isNotEmpty()
-        return ParsedNavEvent.LanesUpdate(
-            source = source,
-            protocolId = keyType,
-            lanes = NavLaneData(
-                enabled = effectiveEnabled,
-                items = if (enabled) parsed.items else emptyList(),
-                source = source,
-            ),
-            singleDirAdvisedMask = if (effectiveEnabled) parsed.singleDirAdvisedMask else 0,
-            hasNaviLaneSignature = if (effectiveEnabled) parsed.hasNaviLaneSignature else false,
-        )
     }
 
     private fun parseBroadcastRouteOrTmc(
@@ -1591,39 +1842,26 @@ object AmapNavProtocolParser {
         source: NavChannelSource,
         keyType: Int,
     ): ParsedNavEvent {
-        val tmcJson = r.getString("TMC_INFO") ?: r.getString("tmcInfoList")
-        if (!tmcJson.isNullOrBlank()) {
-            val trimmed = tmcJson.trimStart()
-            if (trimmed.startsWith("{")) {
-                val obj = runCatching { JSONObject(tmcJson) }.getOrNull()
-                if (obj != null) return parseAidlTmc(obj, source, keyType)
-            } else if (trimmed.startsWith("[")) {
-                val totalDis = (r.getInt("ROUTE_ALL_DIS") ?: r.getInt("totalDistance") ?: 0).coerceAtLeast(0)
-                val items = runCatching { parseTmcArray(JSONArray(tmcJson), totalDis) }.getOrDefault(emptyList())
-                if (items.isNotEmpty()) {
-                    return ParsedNavEvent.TmcUpdate(
-                        source = source,
-                        protocolId = keyType,
-                        tmc = NavTmcData(
-                            enabled = true,
-                            totalDistance = totalDis,
-                            remainDistance = (r.getInt("ROUTE_REMAIN_DIS") ?: 0).coerceAtLeast(0),
-                            finishDistance = (r.getInt("FINISH_DISTANCE") ?: 0).coerceAtLeast(0),
-                            items = items,
-                            source = source,
-                        ),
-                    )
-                }
-            }
+        val tmcEnabled = r.getBoolean("TMC_ENABLED")
+        if (tmcEnabled == false) return tmcEvent(null, false, source, keyType)
+        when (val data = packetContainer(r.getValue("TMC_INFO"))) {
+            is JSONObject -> return parseAidlTmc(data, source, keyType)
+            is JSONArray -> return tmcEvent(
+                data, tmcEnabled, source, keyType,
+                (r.getInt("ROUTE_ALL_DIS") ?: 0).coerceAtLeast(0),
+                (r.getInt("ROUTE_REMAIN_DIS") ?: 0).coerceAtLeast(0),
+                (r.getInt("FINISH_DISTANCE") ?: 0).coerceAtLeast(0),
+            )
         }
-        val routeJson = r.getString("protocolRouteInfos") ?: r.getString("STREET_NAMES")
-        if (!routeJson.isNullOrBlank()) {
-            val trimmed = routeJson.trimStart()
-            if (trimmed.startsWith("{")) {
-                val obj = runCatching { JSONObject(routeJson) }.getOrNull()
-                if (obj != null) return parseAidlRouteOverview(obj, source, keyType)
-            } else if (trimmed.startsWith("[")) {
-                val streets = runCatching { parseStreetNames(JSONArray(routeJson)) }.getOrDefault(emptyList())
+        when (val routes = packetContainer(r.getValue("protocolRouteInfos") ?: r.getValue("STREET_NAMES"))) {
+            is JSONObject -> return parseAidlRouteOverview(routes, source, keyType)
+            is JSONArray -> {
+                if (routes.optJSONObject(0) != null) {
+                    val overview = if (r is BroadcastFields && r.body?.opt("protocolRouteInfos") === routes) r.body
+                        else JSONObject().put("protocolRouteInfos", routes)
+                    return parseAidlRouteOverview(overview, source, keyType)
+                }
+                val streets = parseStreetNames(routes)
                 if (streets.isNotEmpty()) {
                     return ParsedNavEvent.RouteOverviewUpdate(
                         source = source,
@@ -1631,7 +1869,9 @@ object AmapNavProtocolParser {
                         overview = NavRouteOverviewData(
                             streetNames = streets,
                             totalDistance = (r.getInt("ROUTE_ALL_DIS") ?: 0).coerceAtLeast(0),
-                            totalTime = (r.getInt("ROUTE_REMAIN_TIME") ?: 0).coerceAtLeast(0),
+                            totalTime = (r.getInt("ROUTE_ALL_TIME") ?: r.getInt("ROUTE_REMAIN_TIME") ?: 0).coerceAtLeast(0),
+                            trafficLights = (r.getInt("TRAFFIC_LIGHT_NUM") ?: 0).coerceAtLeast(0),
+                            tolls = (r.getInt("TOLLS") ?: 0).coerceAtLeast(0),
                             endPoiName = cleanString(r.getString("END_POI_NAME")),
                             source = source,
                         ),
@@ -1665,11 +1905,22 @@ object AmapNavProtocolParser {
         } else null
         // 10065 可在同一包内携带巡航启停、路名与定位，按一个事件归并，避免先后覆盖。
         if (keyType == BC_CRUISE_INFO) {
-            val state = r.getInt("EXTRA_STATE") ?: r.getInt("STATE")
-            if (state != null) return mapStateEvent(source, keyType, state).copy(curRoadName = road, location = location)
+            val state = r.broadcastState()
+            if (state != null) return mapStateEvent(source, keyType, state).copy(
+                curRoadName = road, location = location, oemBroadcast = r.packed,
+            )
         }
         return if (location != null) ParsedNavEvent.LocationUpdate(source, keyType, location, road)
         else roadEvent(source, keyType, road)
+    }
+
+    private fun broadcastCamera(source: NavChannelSource, r: NavExtraReader, dedicated: Boolean): NavCameraAlertData? {
+        if (r is BroadcastFields && r.body != null) {
+            // 外层明确给出电子眼时不附加内层另一处抓拍点的名称、细类或距离。
+            readCamera(source, extras = r.outer, dedicated = dedicated)?.let { return it }
+            return readCamera(source, json = r.body, extras = r, dedicated = dedicated)
+        }
+        return readCamera(source, extras = r, dedicated = dedicated)
     }
 
     private fun parseBroadcastCamera(
@@ -1677,7 +1928,7 @@ object AmapNavProtocolParser {
         source: NavChannelSource,
         keyType: Int,
     ): ParsedNavEvent {
-        val camera = readCamera(source, extras = r, dedicated = keyType == BC_CAMERA)
+        val camera = broadcastCamera(source, r, dedicated = keyType == BC_CAMERA)
             ?: return ParsedNavEvent.UnhandledPacket(source, keyType)
         return ParsedNavEvent.CameraUpdate(source, keyType, camera)
     }
@@ -1687,14 +1938,17 @@ object AmapNavProtocolParser {
         source: NavChannelSource,
         keyType: Int,
     ): ParsedNavEvent {
-        val extJson = r.getString("EXT_DATA") ?: r.getString("EXTRA_JSON")
-        if (!extJson.isNullOrBlank()) {
-            parseAidlJson(extJson, source = source, depth = 1)?.let { return it }
+        val raw = r.getValue("EXT_DATA") ?: r.getValue("EXTRA_JSON")
+        val envelope = if (raw != null) packetContainer(raw) as? JSONObject
+            else (r as? BroadcastFields)?.body
+        if (envelope != null && envelope.hasProtocolId()) {
+            val protocol = envelope.protocolId() ?: return ParsedNavEvent.UnhandledPacket(source, keyType)
+            return parseJsonProtocol(envelope, source, protocol)
         }
         if (r.contains("TRAFFIC_LANE_INFOS") || r.contains("EXTRA_DRIVE_WAY")) {
             return parseBroadcastLanes(r, source, keyType)
         }
-        if (r.contains("TMC_INFO") || r.contains("tmcInfoList")) {
+        if (r.contains("TMC_INFO") || r.contains("TMC_ENABLED")) {
             return parseBroadcastRouteOrTmc(r, source, keyType)
         }
         if (r.contains("CAMERA_DIST") || r.contains("CAMERA_TYPE")) {

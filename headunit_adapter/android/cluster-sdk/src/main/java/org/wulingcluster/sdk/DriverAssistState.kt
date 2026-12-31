@@ -35,9 +35,15 @@ data class DriverAssistState(
      * - 城市领航 NOHD 激活：`accState=1, workingIndicator=4, memoryDriving=2` ↔ `[2,1,0,0,0,2]`
      * - 城市领航 NOHD 待命：`accState=0, workingIndicator=5, memoryDriving=1` ↔ `[1,0,0,0,0,1]`
      * - 定速巡航 ACC 激活：`accState=1, workingIndicator=0, memoryDriving=0` ↔ `[0,1,0,0,0,0]`
-     * 因此 F410S 的 `memoryDriving`（bits[29..31]）已零 Hook 覆盖城市领航，MOD/高速领航仍保留 VHAL 回退。
+     * 仅供 F410S。0 表示指示位未亮，未核实的组合不推断领航状态，原码仍由 memoryDriving 提供。
      */
-    val f410sPilotState get() = memoryDriving
+    val f410sPilotState: Int?
+        get() = when {
+            memoryDriving == 0 -> 0
+            memoryDriving == 1 && accState == 0 && workingIndicator == 5 -> 1
+            memoryDriving == 2 && accState == 1 && workingIndicator == 4 -> 2
+            else -> null
+        }
 
     // 原厂显示优先级。0 隐藏，1 蓝，2 灰，3 深蓝（Lv01）。
     val setSpeedStyle: Int

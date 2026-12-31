@@ -130,7 +130,7 @@ object Verify {
             powertrain = "EV", powertrainCode = 0, fuelBars = 0, fuelRangeKm = 0, evRangeKm = 318,
             avgFuelRaw = null, avgElectricRaw = null, powerRaw = 4220, powerPct = 12,
             soundWord = null, soundWordHigh = null, mcuVersionMajor = null, mcuVersionMinor = null,
-        ) else sample
+        ) else sample.copy(energyFlowRaw = 8)
         fun shot(
             name: String, state: StandardVehicleState, nav: ClusterNavSnapshot = route,
             mode: L31SubPanelMode = L31SubPanelMode.MUSIC, music: Boolean = true,
@@ -187,7 +187,8 @@ object Verify {
         shot("ev", base.copy(
             themeDark = false, powertrain = "EV", powertrainCode = 0, avgFuelRaw = null, fuelBars = 0, fuelRangeKm = 0, evRangeKm = 318
         ), mode = L31SubPanelMode.TRIP)
-        val parked = base.copy(gear = "P", speedKmh = 0, powerKw = 0, powerRaw = if (eq100) 4100 else 1020, powerPct = 0)
+        val parked = base.copy(gear = "P", speedKmh = 0, powerKw = 0, powerRaw = if (eq100) 4100 else 1020,
+            powerPct = 0, energyFlowRaw = if (eq100) null else 0)
         shot("idle", parked, ClusterNavSnapshot.EMPTY, L31SubPanelMode.TPMS)
         shot("door", parked.copy(
             carBodyWord = NavCarSignals.LEFT_FRONT or NavCarSignals.LOW_BEAM,

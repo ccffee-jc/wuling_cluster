@@ -239,7 +239,7 @@
     "state:lane_left": "变道指示 · 左",
     "state:lane_right": "变道指示 · 右",
     "state:left_line": "左车道线显示",
-    "state:memory_driving": "记忆领航图标显示",
+    "state:memory_driving": "记忆领航 / 云海城市领航指示有效",
     "state:parking_assist": "有泊车辅助提示",
     "state:parking_radar": "泊车雷达 · 页面请求",
     "state:ready": "READY 就绪灯亮",
@@ -346,7 +346,7 @@
     "state:lane_left": "变道指示 · 左",
     "state:lane_right": "变道指示 · 右",
     "state:left_line": "左车道线显示",
-    "state:memory_driving": "记忆领航图标显示",
+    "state:memory_driving": "记忆领航 / 云海城市领航指示有效",
     "state:parking_assist": "有泊车辅助提示",
     "state:parking_radar": "泊车雷达 · 页面请求",
     "state:ready": "READY 就绪灯亮",
@@ -583,10 +583,15 @@
     "nav.segRemainDis",
     "nav.segRemainTime",
     "nav.nextSegRemainDis",
+    "nav.nextSegRemainTime",
+    "nav.curSegNum",
+    "nav.mapSpeed",
+    "nav.roadSpeedRaw",
     "nav.nextRoadProgressPercent",
     "nav.routeRemainDis",
     "nav.routeRemainTime",
     "nav.routeAllDis",
+    "nav.routeAllTime",
     "nav.routeRemainTrafficLightNum",
     "nav.sapaDist",
     "nav.sapaType",
@@ -1308,7 +1313,7 @@
     {
       "id": "vehicle.memory_driving_code",
       "legacy": "memory_driving_code",
-      "title": "记忆领航码"
+      "title": "记忆领航 / 云海城市领航原码"
     },
     {
       "id": "vehicle.set_speed_style",
@@ -1813,7 +1818,7 @@
     {
       "id": "vehicle.memory_driving",
       "legacy": "memory_driving",
-      "title": "记忆领航"
+      "title": "记忆领航 / 云海城市领航"
     },
     {
       "id": "vehicle.charging_page",
@@ -2246,6 +2251,26 @@
       "title": "高德 · 下个路段距离（米）"
     },
     {
+      "id": "nav.nextSegRemainTime",
+      "legacy": "nav.nextSegRemainTime",
+      "title": "高德 · 下个路段剩余时间（秒）"
+    },
+    {
+      "id": "nav.curSegNum",
+      "legacy": "nav.curSegNum",
+      "title": "高德 · 当前路段编号"
+    },
+    {
+      "id": "nav.mapSpeed",
+      "legacy": "nav.mapSpeed",
+      "title": "高德 · 地图速度原始值"
+    },
+    {
+      "id": "nav.roadSpeedRaw",
+      "legacy": "nav.roadSpeedRaw",
+      "title": "高德 · 地图道路速度原始值"
+    },
+    {
       "id": "nav.nextRoadProgressPercent",
       "legacy": "nav.nextRoadProgressPercent",
       "title": "高德 · 下一道路进度（%）"
@@ -2274,6 +2299,11 @@
       "id": "nav.routeAllDis",
       "legacy": "nav.routeAllDis",
       "title": "高德 · 路线总长（米）"
+    },
+    {
+      "id": "nav.routeAllTime",
+      "legacy": "nav.routeAllTime",
+      "title": "高德 · 路线总时间（秒）"
     },
     {
       "id": "nav.etaText",

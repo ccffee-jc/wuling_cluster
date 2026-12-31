@@ -76,7 +76,7 @@ object InstrumentSignals {
         Field<DriverAssistState>("front_target", "前方目标") { targetLabel(this) },
         Field<DriverAssistState>("speed_sign", "仪表限速") { speedSignLabel(this) },
         Field<DriverAssistState>("traffic_light", "交通信号灯") { trafficLight.code("未亮", "红灯", "黄灯", "绿灯") },
-        Field<DriverAssistState>("memory_driving", "记忆领航") { memoryDriving.code("未亮", "灰色", "蓝色") },
+        Field<DriverAssistState>("memory_driving", "记忆领航 / 云海城市领航") { memoryDriving.code("未亮", "灰色", "蓝色") },
         Field<DriverAssistState>("charging_page", "下电充电画面") {
             chargingPage?.code("原值 0", "灰色", "已接线", "充电中", "已充满")
         },
@@ -120,14 +120,27 @@ object InstrumentSignals {
         },
     )
 
-    private fun Field<DriverAssistState>.reading(a: DriverAssistState, model: String): String? = when {
+    internal fun pilotTitle(model: String) = if (model == "F410S") "城市领航" else "记忆领航"
+
+    // 云海仅在信号组合已核实且没有相矛盾的退出提示时确认激活。原车弹窗保留原文。
+    internal fun pilotCode(a: DriverAssistState, model: String, adasPopupId: Int): Int? =
+        if (model == "F410S") a.f410sPilotState?.takeUnless {
+            it == 2 && (adasPopupId == 13 || adasPopupId == 47)
+        } else a.memoryDriving
+
+    private fun Field<DriverAssistState>.reading(a: DriverAssistState, model: String, adasPopupId: Int): String? = when {
+        key == "memory_driving" && model == "F410S" ->
+            pilotCode(a, model, adasPopupId)?.code("未亮", "待命", "已激活")
         key == "lane_departure" && model == "EQ100" -> null // 仅有 #40 偏离文字，未证实独立等级
         key == "speed_sign" -> speedSignLabel(a, model)
         else -> read(a)
     }
 
-    fun assistReadings(a: DriverAssistState, model: String = "") =
-        assistDetails.map { it.title to (it.reading(a, model) ?: UNAVAILABLE) }
+    fun assistReadings(a: DriverAssistState, model: String = "", adasPopupId: Int = 0) =
+        assistDetails.map {
+            val title = if (it.key == "memory_driving") pilotTitle(model) else it.title
+            title to (it.reading(a, model, adasPopupId) ?: UNAVAILABLE)
+        }
     fun instrumentReadings(s: StandardVehicleState) = instrumentDetails.map { it.title to (it.read(s) ?: UNAVAILABLE) }
 
     // 车身字、告警灯字与挡位是互相独立的信号，不能从制动故障或 R 挡反推刹车灯、倒车灯。
@@ -234,7 +247,7 @@ object InstrumentSignals {
         Measure("working_indicator", "巡航工作灯码") { assist?.workingIndicator },
         Measure("takeover_code", "接管提醒码") { assist?.takeover },
         Measure("speed_limit_code", "仪表限速原码") { assist?.speedLimitCode },
-        Measure("memory_driving_code", "记忆领航码") { assist?.memoryDriving },
+        Measure("memory_driving_code", "记忆领航 / 云海城市领航原码") { assist?.memoryDriving },
         Measure("set_speed_style", "巡航速度环样式码") { assist?.setSpeedStyle },
         Measure("lane_change_code", "变道指示码") { assist?.laneChange },
         Measure("left_line_type", "左车道线类型码") { assist?.leftLineType },
@@ -312,7 +325,7 @@ object InstrumentSignals {
         add(Field<StandardVehicleState>("speed_ring", "巡航速度环") { assist?.setSpeedStyle?.code("无", "蓝色", "灰色", "深蓝色") })
         addAll(instrumentDetails)
         for (field in assistDetails) {
-            add(Field<StandardVehicleState>(field.key, field.title) { assist?.let { field.reading(it, modelId) } })
+            add(Field<StandardVehicleState>(field.key, field.title) { assist?.let { field.reading(it, modelId, adasPopupId) } })
         }
         for ((i, title) in wheels.withIndex()) {
             add(Field<StandardVehicleState>("tire_alert_$i", "${title}轮胎告警") {
@@ -425,7 +438,9 @@ object InstrumentSignals {
                 targetType in 1..7 && targetType != NavFrontTarget.CONE.code && targetColor == index
             }
         }
-        driver("memory_driving", "记忆领航图标显示") { memoryDriving in 1..2 }
+        rule("state:memory_driving", "记忆领航 / 云海城市领航指示有效") {
+            assist?.let { pilotCode(it, modelId, adasPopupId) } in 1..2
+        }
         driver("traffic_red", "仪表信号灯 · 红") { trafficLight == 1 }
         driver("traffic_yellow", "仪表信号灯 · 黄") { trafficLight == 2 }
         driver("traffic_green", "仪表信号灯 · 绿") { trafficLight == 3 }

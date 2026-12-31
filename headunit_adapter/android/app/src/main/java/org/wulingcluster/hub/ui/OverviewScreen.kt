@@ -61,11 +61,13 @@ import org.wulingcluster.protocol.ClusterOutputMode
 import org.wulingcluster.protocol.TargetRegistry
 import org.wulingcluster.protocol.Xg10Protocol
 import java.util.Locale
+import org.wulingcluster.sdk.ClusterNavSnapshot
 import org.wulingcluster.sdk.L31ColorTone
 import org.wulingcluster.sdk.L31Constants
 import org.wulingcluster.sdk.L31MusicSnapshot
 import org.wulingcluster.sdk.L31SubPanelMode
 import org.wulingcluster.sdk.L31VisualPrefs
+import org.wulingcluster.sdk.NavChannelSource
 import org.wulingcluster.sdk.NavConnectionState
 import org.wulingcluster.sdk.NavMode
 import org.wulingcluster.sdk.NavPanelSettings
@@ -563,7 +565,10 @@ private fun OverviewScreen(
                 waitingExternalVideo = waitingExternalVideo,
                 onRequestSync = {
                     Hub.requestNavInitialSync()
-                    notice("已请求主动拉取官方高德 9.5 协议")
+                    notice(
+                        if (Hub.navSnapshot.value.broadcastOnly) "正在监听标准广播，导航数据由地图自动推送"
+                        else "已请求刷新高德导航连接"
+                    )
                 },
                 onDumpPng = {
                     scope.launch {
@@ -946,7 +951,7 @@ private fun FullWidthNavPreviewContent(
                     ) {
                         NavPreview.Controls()
                     }
-                    CompactChip("主动拉取协议", click = onRequestSync)
+                    CompactChip("刷新导航连接", click = onRequestSync)
                     CompactChip("存1280×480原图", click = onDumpPng)
                     CompactChip("退出全宽", click = onExit)
                 }
@@ -954,6 +959,31 @@ private fun FullWidthNavPreviewContent(
         }
     }
 }
+
+private val ClusterNavSnapshot.broadcastOnly: Boolean
+    get() = !isDemo && diagnostics.connectionState == NavConnectionState.READY && !diagnostics.aidlBound && !diagnostics.oemAidlBound
+
+// 广播计数包含不支持的协议。只依据归并后尚有效的数据判断是否收到可用导航信息。
+internal val ClusterNavSnapshot.navChannelLabel: String
+    get() {
+        if (isDemo) return "演示数据"
+        val broadcast = NavChannelSource.BROADCAST
+        val hasData = guide?.source == broadcast || location?.source == broadcast ||
+            trafficLight?.source == broadcast || lanes?.source == broadcast ||
+            camera?.source == broadcast || safetyAlert?.source == broadcast ||
+            tmc?.source == broadcast || routeOverview?.source == broadcast || maneuverVector?.source == broadcast
+        return when {
+            diagnostics.oemAidlBound && diagnostics.aidlBound -> "官方 + 原车 AIDL"
+            diagnostics.oemAidlBound -> if (hasData) "原车 AIDL + 广播" else "原车 AIDL 已连接"
+            diagnostics.connectionState == NavConnectionState.STOPPED -> "导航监听未启动"
+            diagnostics.connectionState == NavConnectionState.READY && diagnostics.aidlBound ->
+                if (hasData) "AIDL + 导航广播" else "AIDL 已连接"
+            hasData -> "已收到导航广播"
+            broadcastOnly -> "标准广播监听中"
+            diagnostics.connectionState == NavConnectionState.BACKOFF -> "导航连接重试中"
+            else -> "AIDL 连接中"
+        }
+    }
 
 @Composable
 private fun FullWidthNavSummary() {
@@ -993,8 +1023,13 @@ private fun FullWidthNavSummary() {
     }
     val protoSummaryText = formatCoreProtocolSummary(diag.seenProtocolIds)
 
-    Text("官方高德 9.5", color = BizColors.TextSecondary, fontSize = 13.sp)
-    BizPill("AIDL ${diag.connectionState.name}", fg = connFg, bg = connBg, border = connFg)
+    Text("高德导航", color = BizColors.TextSecondary, fontSize = 13.sp)
+    BizPill(navSnapshot.navChannelLabel, fg = connFg, bg = connBg, border = connFg)
+    when (guide?.source) {
+        NavChannelSource.BROADCAST -> BizPill("广播引导")
+        NavChannelSource.AIDL -> BizPill("AIDL 引导")
+        else -> Unit
+    }
     BizPill("AIDL ${diag.aidlPackets} / 广播 ${diag.broadcastPackets}")
     BizPill(protoSummaryText)
     BizPill(
@@ -1012,7 +1047,10 @@ private fun FullWidthNavSummary() {
     }
 }
 
-private val CORE_NAV_PROTOCOL_IDS = listOf(30407, 30424, 30425, 30426, 30435, 30005, 80189, 80105, 30200)
+private val CORE_NAV_PROTOCOL_IDS = listOf(
+    10001, 10019, 13012, 13011, 13019, 10065, 10056, 12110, 60073, 60021,
+    30407, 30424, 30425, 30426, 30435, 30005, 80189, 80105, 30200, 30201, 80057, 80063,
+)
 
 private fun formatTrafficLightSummary(
     light: NavTrafficLightData?,

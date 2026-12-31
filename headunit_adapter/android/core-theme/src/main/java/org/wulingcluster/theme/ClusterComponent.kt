@@ -187,6 +187,7 @@ internal fun ClusterComponent.changed(
         TIRE_STATUS -> a.tireDataChanged(b) || a.hasLamp("tire_pressure") != b.hasLamp("tire_pressure")
         POWER_STATE -> a.driveMode != b.driveMode || a.powertrain != b.powertrain ||
             a.hybridMode != b.hybridMode || a.driveStatusText() != b.driveStatusText()
+        ENERGY_FLOW -> a.energyFlowCode != b.energyFlowCode
         ENERGY, RANGE -> a.evRangeKm != b.evRangeKm || a.fuelRangeKm != b.fuelRangeKm ||
             a.soc != b.soc || a.fuelBars != b.fuelBars || a.fuelIndicator != b.fuelIndicator ||
             a.powertrain != b.powertrain || a.hybridMode != b.hybridMode || this == ENERGY && a.socStyleChanged(b)

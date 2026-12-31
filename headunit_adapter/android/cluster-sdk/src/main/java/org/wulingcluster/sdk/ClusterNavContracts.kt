@@ -42,6 +42,12 @@ data class NavGuideData(
     val updatedAtElapsedMs: Long = 0L,
     val expiresAtElapsedMs: Long = 0L,
     val source: NavChannelSource = NavChannelSource.NONE,
+    // 原车广播未提供的数值保留 null，避免把缺失速度当成停车或把道路速度当作限速。
+    val routeAllTime: Int? = null,
+    val nextSegRemainTime: Int? = null,
+    val curSegNum: Int? = null,
+    val mapSpeed: Int? = null,
+    val roadSpeedRaw: Int? = null,
 ) {
     /** 30426 可能使用任一代图标编码。没有 ID 时只能检查拓扑，不能拿矢量反推引导。 */
     fun acceptsManeuverIcon(id: Int): Boolean =
@@ -301,6 +307,7 @@ data class NavDiagnostics(
     val lastError: String = "",
     val turnStatus: NavTurnStatus = NavTurnStatus.MISSING,
     val pendingVectorIcon: Int? = null,
+    val oemAidlBound: Boolean = false,
 )
 
 data class ClusterNavSnapshot(

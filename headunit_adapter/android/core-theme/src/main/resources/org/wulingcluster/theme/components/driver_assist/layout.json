@@ -128,17 +128,17 @@
       ]
     },
     {
-      "id": "assist_memory_driving_label", "label": "记忆领航", "parentId": "assist", "zIndex": 10, "locked": false,
+      "id": "assist_memory_driving_label", "label": "领航辅助名称", "parentId": "assist", "zIndex": 10, "locked": false,
       "transform": {"x": 282, "y": 147, "width": 108, "height": 22},
       "components": [
-        {"type": "TEXT", "format": "记忆领航", "fontSize": 13, "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"}
+        {"type": "TEXT", "format": "记忆领航", "effects": {"states": [{"conditions": ["model:F410S"], "format": "城市领航"}]}, "fontSize": 13, "colorDark": "#a6bfd4", "colorLight": "#405b70", "max": 100, "min": 0, "overflow": "fit"}
       ]
     },
     {
-      "id": "assist_memory_driving", "label": "记忆领航状态", "parentId": "assist", "zIndex": 10, "locked": false,
+      "id": "assist_memory_driving", "label": "领航辅助状态", "parentId": "assist", "zIndex": 10, "locked": false,
       "transform": {"x": 282, "y": 166, "width": 108, "height": 24},
       "components": [
-        {"type": "TEXT", "fontSize": 16, "bold": true, "colorDark": "#f1f8ff", "colorLight": "#112a3f", "effects": {"states": [{"colorDark": "#65BCFF", "conditions": ["eq:vehicle.memory_driving_code:2"], "colorLight": "#1166B5"}]}, "max": 100, "min": 0, "overflow": "fit"},
+        {"type": "TEXT", "fontSize": 16, "bold": true, "colorDark": "#f1f8ff", "colorLight": "#112a3f", "effects": {"states": [{"colorDark": "#65BCFF", "conditions": ["state:memory_driving", "eq:vehicle.memory_driving_code:2"], "colorLight": "#1166B5"}]}, "max": 100, "min": 0, "overflow": "fit"},
         {"source": "vehicle.memory_driving", "type": "Binding"}
       ]
     },

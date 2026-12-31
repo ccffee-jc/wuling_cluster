@@ -334,6 +334,7 @@ object ClusterHubRuntime {
                         if (old.vehicleFresh && (!snapshot.vehicleFresh || changedModel)) {
                             val cleared = _vehicle.value.withoutInstrumentSignals()
                             _vehicle.value = cleared
+                            if (initialized) navBridgeClient.setVehicleStopped(false)
                             publishSnapshot(cleared)
                         }
                     }
@@ -349,6 +350,7 @@ object ClusterHubRuntime {
                             publishL31PrefsLocked()
                         }
                         _vehicle.value = state
+                        if (initialized) navBridgeClient.setVehicleStopped(state.vehicleFresh != false && state.speedKmh == 0)
                         compositor.onVehicleSample()
                         publishSnapshot(state)
                     }
@@ -666,8 +668,9 @@ object ClusterHubRuntime {
 
     fun amapVersionHint(): String =
         if (initialized) {
-            val installed = navBridgeClient.detectedVersionName().ifBlank { "未检测到" }
-            "本机高德：$installed · 当前查询 versionName=${navBridgeClient.activeQueryVersionName()}"
+            val installed = navBridgeClient.detectedVersionName()
+            if (installed == null) "未检测到官方版高德，原车服务及广播自动接入"
+            else "官方版 ${installed.ifBlank { "版本未知" }} · 查询 ${navBridgeClient.activeQueryVersionName()}"
         } else {
             "默认自动识别（9.1 / 9.5 双通道兼容）"
         }
@@ -848,7 +851,7 @@ object ClusterHubRuntime {
         }
         if (navBridgeStarted) {
             navBridgeClient.requestInitialSync()
-            addLog("info", "已请求主动拉取高德导航协议")
+            addLog("info", "已请求刷新高德导航连接")
         } else {
             addLog("warn", "高德导航协议桥未激活，无法主动拉取")
         }
