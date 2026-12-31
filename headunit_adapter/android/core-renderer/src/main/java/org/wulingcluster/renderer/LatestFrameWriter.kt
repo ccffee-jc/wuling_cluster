@@ -35,6 +35,18 @@ internal class LatestFrameWriter<T : Any>(
     private var pending: Frame<T>? = null
     private var completed: Completion<T>? = null
 
+    /** A write owns its slot through socket completion and receipt collection. */
+    val inFlight: Boolean
+        get() = lock.withLock { writing || completed != null }
+
+    /** The producer can replace this frame until take() transfers ownership. */
+    val hasPending: Boolean
+        get() = lock.withLock { pending != null }
+
+    val saturated: Boolean
+        get() = lock.withLock { pending != null && (writing || completed != null) }
+
+    // Keep this a single snapshot. take() can move pending to writing between reads.
     val busy: Boolean
         get() = lock.withLock { writing || pending != null || completed != null }
 
@@ -68,12 +80,28 @@ internal class LatestFrameWriter<T : Any>(
     /** The returned payload is valid until the next offer, even if a new write starts now. */
     fun poll(): Completion<T>? = pollWhenSent { true }
 
-    /** Leave a successful write and its borrowed bytes reserved until the receiver responds.
-     * The predicate can only inspect local flags. Failures must always be drained. */
-    fun pollWhenSent(readyToRelease: (T) -> Boolean): Completion<T>? = lock.withLock {
+    fun pollWhenSent(readyToRelease: (T) -> Boolean): Completion<T>? =
+        pollWhenSent(confirmationFailed = { false }, readyToRelease = readyToRelease)
+
+    /**
+     * Both predicates may only inspect local flags. A write and its ACK can complete in
+     * either order. A negative ACK must discard the staged frame under this same lock,
+     * before take() can see a free slot. The result still describes the socket write.
+     * A stale ticket never reached the wire, so its replacement can proceed.
+     */
+    fun pollWhenSent(
+        confirmationFailed: (T) -> Boolean,
+        readyToRelease: (T) -> Boolean,
+    ): Completion<T>? = lock.withLock {
         val done = completed ?: return null
-        if (done.result == Result.SENT && !readyToRelease(done.ticket)) return null
-        if (done.result == Result.FAILED) pending = null
+        when (done.result) {
+            Result.SENT -> {
+                if (!readyToRelease(done.ticket)) return null
+                if (confirmationFailed(done.ticket)) pending = null
+            }
+            Result.FAILED -> pending = null
+            Result.STALE -> Unit
+        }
         completed = null
         ready.signal()
         done

@@ -16,7 +16,7 @@ import org.wulingcluster.protocol.Xg10Protocol
  * - 编码失败时跳过本帧，由合成器重试。这里不管理投屏会话。
  */
 class JpegBudgetController(
-    initialBaseQuality: Int = 78,
+    initialBaseQuality: Int = DEFAULT_QUALITY,
     private val maxJpegBytes: Int = Xg10Protocol.MAX_JPEG_BYTES,
     private val retryBudgetMs: Long = DEFAULT_RETRY_BUDGET_MS,
     private val minQuality: Int = MIN_QUALITY,
@@ -429,6 +429,7 @@ class JpegBudgetController(
         }
 
     companion object {
+        const val DEFAULT_QUALITY = 90
         const val MIN_QUALITY = 50
         const val MAX_QUALITY = 95
         const val MIN_VALID_JPEG_BYTES = 16

@@ -15,7 +15,7 @@ struct StripChanges {
     uint8_t flags[count]{};
 };
 
-// NV21 shares one chroma sample across a 2x2 cell. At an isolated colored stroke
+// 4:2:0 shares one chroma sample across a 2x2 cell. At an isolated colored stroke
 // on a neutral background, attenuate that shared color without touching any Y.
 static inline int edgeLoss(int a, int b, int c, int d) {
     const int lo = std::min(std::min(a, b), std::min(c, d));
@@ -76,9 +76,10 @@ static inline uint8x8_t blendNeutral8(uint8x8_t c, uint8x8_t loss) {
     return vraddhn_u16(scaled, vshll_n_u8(loss, 7));
 }
 
-template<bool compare, bool protectColorEdges>
+template<bool compare, bool protectColorEdges, bool planar>
 static inline bool convert16(const uint8_t* top, const uint8_t* bottom,
-                             uint8_t* y0, uint8_t* y1, uint8_t* vu) {
+                             uint8_t* y0, uint8_t* y1, uint8_t* chroma,
+                             uint8_t* vPlane, int edgeLimit) {
     const uint8x16x4_t a = vld4q_u8(top);
     const uint8x16x4_t b = vld4q_u8(bottom);
     const auto first = luma16(a);
@@ -97,18 +98,24 @@ static inline bool convert16(const uint8_t* top, const uint8_t* bottom,
     auto cr = vrshrn_n_u16(v, 8);
     auto cb = vrshrn_n_u16(u, 8);
     if constexpr (protectColorEdges) {
-        const auto loss = edgeLoss8(colorSpan16(a), colorSpan16(b));
+        const auto loss = vmin_u8(edgeLoss8(colorSpan16(a), colorSpan16(b)), vdup_n_u8(edgeLimit));
         cr = blendNeutral8(cr, loss);
         cb = blendNeutral8(cb, loss);
     }
-    const auto packed = vcombine_u8(vzip1_u8(cr, cb), vzip2_u8(cr, cb));
     if constexpr (compare) {
         const auto diff = vorrq_u8(veorq_u8(vld1q_u8(y0), first), veorq_u8(vld1q_u8(y1), second));
-        if (vmaxvq_u8(vorrq_u8(diff, veorq_u8(vld1q_u8(vu), packed))) == 0) return false;
+        const auto old = planar ? vcombine_u8(vld1_u8(chroma), vld1_u8(vPlane)) : vld1q_u8(chroma);
+        const auto now = planar ? vcombine_u8(cb, cr) : vcombine_u8(vzip1_u8(cr, cb), vzip2_u8(cr, cb));
+        if (vmaxvq_u8(vorrq_u8(diff, veorq_u8(old, now))) == 0) return false;
     }
     vst1q_u8(y0, first);
     vst1q_u8(y1, second);
-    vst1q_u8(vu, packed);
+    if constexpr (planar) {
+        vst1_u8(chroma, cb);
+        vst1_u8(vPlane, cr);
+    } else {
+        vst1q_u8(chroma, vcombine_u8(vzip1_u8(cr, cb), vzip2_u8(cr, cb)));
+    }
     return true;
 }
 #endif
@@ -117,25 +124,35 @@ static inline uint8_t clamp_u8(int v) {
     return static_cast<uint8_t>(v < 0 ? 0 : (v > 255 ? 255 : v));
 }
 
-// One pass over the dirty pixels. The encoder and the system fallback share this
-// exact NV21 buffer. Rectangles are validated and aligned to chroma pairs by JNI.
-template<bool track, bool protectColorEdges = false>
-inline void convertNv21(const uint8_t* base, int stride, int cropX, int cropY,
-                        int cropW, int cropH, uint8_t* nv21, const int32_t* rects,
-                        int rectCount, StripChanges* changes) {
-    auto* yPlane = nv21;
-    auto* vuPlane = nv21 + cropW * cropH;
+// PriorityGrid marks pairs of rows in each 16x16 block. Test just the current
+// pair so activating a lamp never changes the conversion of untouched rows.
+template<bool track, bool protectColorEdges, bool planar>
+inline void convertYuv420(const uint8_t* base, int stride, int cropX, int cropY,
+                          int cropW, int cropH, uint8_t* yPlane, const int32_t* rects,
+                          int rectCount, StripChanges* changes, const uint8_t* priority,
+                          int normalEdgeLimit) {
+    auto* chroma = yPlane + cropW * cropH;
     for (int k = 0; k < rectCount * 4; k += 4) {
         for (int j = rects[k + 1]; j < rects[k + 3]; j += 2) {
             const uint8_t* row0 = base + static_cast<size_t>(cropY + j) * stride + static_cast<size_t>(cropX) * 4;
             const uint8_t* row1 = row0 + stride;
             uint8_t* yOut0 = yPlane + static_cast<size_t>(j) * cropW;
             uint8_t* yOut1 = yOut0 + cropW;
-            uint8_t* vuOut = vuPlane + static_cast<size_t>(j >> 1) * cropW;
+            uint8_t* cRow = chroma + static_cast<size_t>(j >> 1) * (planar ? cropW / 2 : cropW);
+            uint8_t* vRow = planar ? cRow + cropW * cropH / 4 : cRow;
 
             int i = rects[k];
             while (i < rects[k + 2]) {
                 int endX = rects[k + 2];
+                int edgeLimit = normalEdgeLimit;
+                if constexpr (protectColorEdges) {
+                    if (priority) {
+                        const int col = i / 16;
+                        endX = std::min(endX, (col + 1) * 16);
+                        if (priority[(j / 16) * (cropW / 16) + col] & (1u << ((j % 16) / 2)))
+                            edgeLimit = 128;
+                    }
+                }
                 uint8_t* flag = nullptr;
                 if constexpr (track) {
                     const int col = i / StripChanges::stripW;
@@ -147,16 +164,18 @@ inline void convertNv21(const uint8_t* base, int stride, int cropX, int cropY,
                 if constexpr (track) {
                     if (*flag != 2) {
                         while (i + 16 <= endX) {
-                            const bool changed = convert16<true, protectColorEdges>(row0 + i * 4, row1 + i * 4,
-                                    yOut0 + i, yOut1 + i, vuOut + i);
+                            const bool changed = convert16<true, protectColorEdges, planar>(
+                                row0 + i * 4, row1 + i * 4, yOut0 + i, yOut1 + i,
+                                cRow + (planar ? i / 2 : i), vRow + i / 2, edgeLimit);
                             i += 16;
                             if (changed) { *flag = 2; break; }
                         }
                     }
                 }
                 for (; i + 16 <= endX; i += 16)
-                    convert16<false, protectColorEdges>(row0 + i * 4, row1 + i * 4,
-                                                       yOut0 + i, yOut1 + i, vuOut + i);
+                    convert16<false, protectColorEdges, planar>(
+                        row0 + i * 4, row1 + i * 4, yOut0 + i, yOut1 + i,
+                        cRow + (planar ? i / 2 : i), vRow + i / 2, edgeLimit);
 #endif
                 for (; i < endX; i += 2) {
                     const uint8_t* p00 = row0 + i * 4;
@@ -179,25 +198,36 @@ inline void convertNv21(const uint8_t* base, int stride, int cropX, int cropY,
                     auto cr = clamp_u8(v);
                     auto cb = clamp_u8(u);
                     if constexpr (protectColorEdges) {
-                        const int loss = edgeLoss(
+                        const int loss = std::min(edgeLimit, edgeLoss(
                             colorSpan(r00, g00, b00), colorSpan(r01, g01, b01),
-                            colorSpan(r10, g10, b10), colorSpan(r11, g11, b11));
+                            colorSpan(r10, g10, b10), colorSpan(r11, g11, b11)));
                         cr = blendNeutral(cr, loss);
                         cb = blendNeutral(cb, loss);
                     }
+                    auto& outV = vRow[planar ? i / 2 : i];
+                    auto& outU = cRow[planar ? i / 2 : i + 1];
                     if constexpr (track) {
                         if (*flag != 2 && (a != yOut0[i] || b != yOut0[i+1] ||
-                            c != yOut1[i] || d != yOut1[i+1] || cr != vuOut[i] || cb != vuOut[i+1]))
+                            c != yOut1[i] || d != yOut1[i+1] || cr != outV || cb != outU))
                             *flag = 2;
                     }
                     yOut0[i] = a;
                     yOut0[i + 1] = b;
                     yOut1[i] = c;
                     yOut1[i + 1] = d;
-                    vuOut[i] = cr;
-                    vuOut[i + 1] = cb;
+                    outV = cr;
+                    outU = cb;
                 }
             }
         }
     }
+}
+
+// Preserve the NV21 call signature and full-strength edge policy for existing callers.
+template<bool track, bool protectColorEdges = false>
+inline void convertNv21(const uint8_t* base, int stride, int cropX, int cropY,
+                        int cropW, int cropH, uint8_t* nv21, const int32_t* rects,
+                        int rectCount, StripChanges* changes) {
+    convertYuv420<track, protectColorEdges, false>(base, stride, cropX, cropY, cropW, cropH,
+                                                 nv21, rects, rectCount, changes, nullptr, 128);
 }

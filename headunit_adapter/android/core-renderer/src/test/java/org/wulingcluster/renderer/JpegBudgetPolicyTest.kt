@@ -11,6 +11,22 @@ import org.wulingcluster.protocol.Xg10Protocol
 class JpegBudgetPolicyTest {
 
     @Test
+    fun automaticBaseTracksRefinementsButPreservesTheLampOverflowPenalty() {
+        val controller = JpegBudgetController()
+        assertEquals(90, controller.currentEffectiveQuality())
+        controller.syncBaseQuality(95)
+        assertEquals(95, controller.currentEffectiveQuality())
+        controller.syncBaseQuality(90)
+        assertEquals(90, controller.currentEffectiveQuality())
+        controller.priorityOverflow(90)
+        controller.syncBaseQuality(95)
+        assertEquals(78, controller.currentEffectiveQuality())
+        val frame = controller.encodeWithLength(90, { 2L }) { 132_142 }
+        assertTrue(frame.ok)
+        assertEquals(78, frame.qualityUsed)
+    }
+
+    @Test
     fun singleRetrySucceedsWhenWithinTimeBudget() {
         val controller = JpegBudgetController(initialBaseQuality = 78)
         val usedQualities = mutableListOf<Int>()

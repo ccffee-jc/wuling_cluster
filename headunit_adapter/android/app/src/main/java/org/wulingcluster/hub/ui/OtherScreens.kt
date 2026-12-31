@@ -283,7 +283,9 @@ fun SettingsScreen() {
     val targetSelection by ClusterHubRuntime.targetSelection.collectAsState()
     val auto = ClusterCompositorEngine.AUTO_JPEG_QUALITY
     var quality by remember { mutableIntStateOf(ClusterHubRuntime.compositor.jpegQuality) }
-    var manualQuality by remember { mutableIntStateOf(if (quality == auto) 78 else quality) }
+    var manualQuality by remember {
+        mutableIntStateOf(if (quality == auto) JpegBudgetController.DEFAULT_QUALITY else quality)
+    }
     var targetFps by remember { mutableIntStateOf(ClusterHubRuntime.compositor.targetFps) }
 
     Column(
@@ -371,8 +373,8 @@ fun SettingsScreen() {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(
-                            if (quality == auto) "灯区优先 100 · 其余自动"
-                            else "灯区优先 100 · 其余上限 $quality",
+                            if (quality == auto) "灯区优先 Q100 · 其余自动"
+                            else "灯区优先 Q100 · 其余上限 Q$quality",
                             color = BizColors.TextPrimary, fontSize = 13.sp,
                         )
                         BizOutlineButton(
@@ -451,12 +453,14 @@ private fun RenderDiagnostics() {
     fun latency(count: Long, p95: Long, p99: Long) = if (count == 0L) "—" else "$p95/$p99 ms"
     val ack = if (d.ackSamples == 0L) "—" else "${d.ackP95Ms} ms"
     val confirmed = stats.confirmation
+    val ackP75 = if (confirmed.paced && d.ackSamples > 0L) "${stats.ackP75Ms} ms" else "—"
     val tier = when (stats.loadTier) { 0 -> "正常"; 1 -> "减载"; else -> "保留关键动态" }
     Text(
         "车况变化至写出  P95/P99（最近 128 次）  ·  $tier\n" +
             "转向 ${latency(d.turnSamples, d.turnP95Ms, d.turnP99Ms)}  覆盖 ${d.turnMissed} 次    " +
             "关键车况 ${latency(d.criticalSamples, d.criticalP95Ms, d.criticalP99Ms)}  覆盖 ${d.criticalMissed} 次\n" +
-            "视频确认 P95 $ack    发送失败 ${d.sendFailures} 次    输入最大间隔 ${d.inputGapPeakMs} ms",
+            "视频确认 P75（近 16 帧）$ackP75    P95（近 128 帧）$ack\n" +
+            "发送失败 ${d.sendFailures} 次    输入最大间隔 ${d.inputGapPeakMs} ms",
         color = BizColors.TextPrimary, fontSize = 14.sp,
     )
     if (confirmed.paced || confirmed.timeouts > 0 || confirmed.rejects > 0) {
@@ -467,7 +471,7 @@ private fun RenderDiagnostics() {
                 "已等 ${confirmed.waitingMs} ms    上帧 ${confirmed.lastBytes} B    " +
                 "超时 ${confirmed.timeouts} 次    拒绝 ${confirmed.rejects} 次\n" +
                 "确认 ${"%.1f".format(java.util.Locale.ROOT, stats.confirmedHz)} fps    " +
-                "普通帧上限 ${stats.frameLimit} fps    质量上限 ${stats.qualityLimit}    " +
+                "调速档位 ${stats.pacingTier}    普通帧上限 ${stats.frameLimit} fps    质量上限 ${stats.qualityLimit}\n" +
                 "已发基础质量 ${stats.sentQuality.takeIf { it > 0 } ?: "—"}    " +
                     when {
                         stats.protectedBlocks > 0 -> "灯区 100（${stats.protectedBlocks} 块）"
@@ -477,6 +481,16 @@ private fun RenderDiagnostics() {
             color = BizColors.TextPrimary, fontSize = 14.sp,
         )
     }
+    val phase = when {
+        stats.sentQuality <= 0 -> "—"
+        stats.stillRefined -> "静止精修"
+        else -> "常规帧"
+    }
+    Text(
+        "编码路径 ${stats.backend}    画质阶段 $phase    " +
+            "本秒预编 ${stats.preEncodedFrames} 帧    覆写 ${stats.preEncodeOverwrites} 帧",
+        color = BizColors.TextPrimary, fontSize = 14.sp,
+    )
     Text(
         "采样 ${stats.windowMs} ms    合成处理 P95/最大 ${stats.frameP95Ms}/${stats.framePeakMs} ms    " +
             "预览峰值 ${stats.previewPeakMs} ms    Java 堆 ${stats.heapMiB} MiB\n" +

@@ -279,13 +279,13 @@ class NavCompositorPolicyTest {
     }
 
     @Test
-    fun navRoadTickScheduleSupports10fps8fpsGlobalCapAndNoCatchUpBurst() {
-        assertEquals(100L, ClusterCompositorEngine.NAV_ROAD_TICK_INTERVAL_MS)
+    fun navRoadTickScheduleSupports20fps8fpsGlobalCapAndNoCatchUpBurst() {
+        assertEquals(50L, ClusterCompositorEngine.NAV_ROAD_TICK_INTERVAL_MS)
         assertEquals(125L, ClusterCompositorEngine.NAV_ROAD_DEGRADED_INTERVAL_MS)
         assertEquals(384_000, ClusterCompositorEngine.NAV_STRICT_MAX_JPEG_BYTES_EXCLUSIVE)
 
-        // 常态 10fps (100ms)、降档 8fps (125ms)，全局 FPS 更低时服从全局间隔
-        assertEquals(100L, ClusterCompositorEngine.resolveNavRoadTickIntervalMs(targetFps = 20, degraded = false))
+        // 常态 20fps (50ms)、降档 8fps (125ms)，全局 FPS 更低时服从全局间隔
+        assertEquals(50L, ClusterCompositorEngine.resolveNavRoadTickIntervalMs(targetFps = 20, degraded = false))
         assertEquals(125L, ClusterCompositorEngine.resolveNavRoadTickIntervalMs(targetFps = 20, degraded = true))
         assertEquals(100L, ClusterCompositorEngine.resolveNavRoadTickIntervalMs(targetFps = 10, degraded = false))
         assertEquals(125L, ClusterCompositorEngine.resolveNavRoadTickIntervalMs(targetFps = 8, degraded = false))
@@ -553,13 +553,13 @@ class NavCompositorPolicyTest {
         )
         assertTrue(offlineTickActive)
         val intervalMs = ClusterCompositorEngine.resolveNavRoadTickIntervalMs(targetFps = 20, degraded = false)
-        assertEquals(100L, intervalMs)
+        assertEquals(50L, intervalMs)
         val delayMs = ClusterCompositorEngine.computeNavRoadDelayMs(
             navRoadActive = offlineTickActive,
             nextNavRoadTickMs = 1_000L + intervalMs,
             nowMs = 1_000L,
         )
-        assertEquals(100L, delayMs)
+        assertEquals(50L, delayMs)
 
         val previewSleep = ClusterCompositorEngine.evaluateRenderSchedule(
             nowMs = 1_000L,
@@ -576,7 +576,7 @@ class NavCompositorPolicyTest {
             navRoadDelayMs = delayMs,
         )
         assertFalse(previewSleep.mustRender)
-        assertEquals(100L, previewSleep.idleSleepMs)
+        assertEquals(50L, previewSleep.idleSleepMs)
 
         val previewDue = ClusterCompositorEngine.evaluateRenderSchedule(
             nowMs = 1_100L,

@@ -1,85 +1,91 @@
 package org.wulingcluster.renderer
 
-/** Compositor-owned. Only fresh, matched frame receipts are observations. The socket write
- * duration is not a proxy for when the receiver is ready for another frame. */
+/** Compositor-owned. Only successful, matched video ACKs enter the window. */
 internal class ReceiverPacing {
     private var session: Int? = null
-    private var tier = 0
+    private val samples = LongArray(WINDOW)
+    private val sorted = LongArray(WINDOW)
+    private var count = 0
+    private var cursor = 0
     private var slow = 0
     private var fast = 0
     private var detailReady = false
-    private var recovery = 0
+
+    var tier = 0
+        private set
+    var ackP75Ms = 0L
+        private set
 
     fun bind(id: Int?) {
         if (session == id) return
         session = id
+        count = 0
+        cursor = 0
         tier = 0
+        ackP75Ms = 0L
         slow = 0
         fast = 0
         detailReady = false
-        recovery = 0
     }
 
     fun fps(request: Int): Int = minOf(request, fpsCaps[tier])
-    fun quality(request: Int): Int = minOf(request, qualityCaps[tier])
+    fun quality(request: Int): Int =
+        minOf(request, if (tier == 0) JpegBudgetController.MAX_QUALITY else dynamicQuality[tier])
 
-    // A small cluster UI and a full-screen video have very different byte costs.
-    // Fast small receipts allow more chroma precision even at the 20 fps tier.
-    // Keep the manual ceiling, the existing frame rate caps and slow-link limits.
-    fun targetQuality(request: Int, lightweight: Boolean): Int {
-        val auto = request == ClusterCompositorEngine.AUTO_JPEG_QUALITY
-        if (lightweight && detailReady && tier <= 1)
-            return if (auto) JpegBudgetController.MAX_QUALITY else request
-        return quality(if (auto) BASE_QUALITY else request)
+    /** Motion never promotes to a still frame just because one ACK arrived quickly.
+     * Keep manual requests as ceilings, including small UI scenes at the 25 fps tier. */
+    fun targetQuality(request: Int, lightweight: Boolean): Int = when {
+        request == ClusterCompositorEngine.AUTO_JPEG_QUALITY -> dynamicQuality[tier]
+        lightweight && tier == 1 -> minOf(request, REDUCED_STILL_QUALITY)
+        else -> quality(request)
+    }
+
+    /** Caller checks visual stability, video layers and the encoder's failure state. */
+    fun stillTargetQuality(request: Int): Int? {
+        if (request != ClusterCompositorEngine.AUTO_JPEG_QUALITY || !detailReady) return null
+        return when (tier) {
+            0 -> JpegBudgetController.MAX_QUALITY
+            1 -> REDUCED_STILL_QUALITY
+            else -> null
+        }
     }
 
     fun confirmed(id: Int, elapsedMs: Long, bytes: Int = 0, quality: Int = 0) {
-        if (session != id) return
-        val requested = when {
-            elapsedMs >= 200 -> 4
-            elapsedMs >= 120 -> 3
-            elapsedMs >= 70 -> 2
-            elapsedMs >= 40 -> 1
-            else -> 0
+        if (session != id || elapsedMs < 0L) return
+        samples[cursor] = elapsedMs
+        cursor = (cursor + 1) % WINDOW
+        count = minOf(count + 1, WINDOW)
+        samples.copyInto(sorted, endIndex = count)
+        sorted.sort(0, count)
+        ackP75Ms = sorted[(count * 75 - 1) / 100]
+
+        // With fewer than four samples P75 is the maximum. One delayed first ACK
+        // could otherwise count as several consecutive slow observations.
+        if (count >= 4) {
+            slow = if (tier < slowMs.size && ackP75Ms >= slowMs[tier]) slow + 1 else 0
+            fast = if (tier > 0 && ackP75Ms <= recoverMs[tier]) fast + 1 else 0
+            if (slow >= 2) {
+                tier++
+                slow = 0
+            } else if (fast >= 8) {
+                tier--
+                fast = 0
+            }
         }
-        // A delayed single ACK must not cause a quality jump. Recover slowly and
-        // require headroom at the lower threshold to avoid bouncing at a boundary.
-        slow = if (requested > tier) slow + 1 else 0
-        fast = if (tier > 0 && elapsedMs <= recoverMs[tier]) fast + 1 else 0
-        if (slow >= 3) {
-            tier++
-            slow = 0
-        } else if (fast >= 20) {
-            tier--
-            fast = 0
-        }
-        // Allow the first fast receipt to refine even a parked, static screen.
-        // On overload require fresh, smaller frames before attempting it again.
-        // The two byte thresholds account for the larger JPEG at quality 95.
-        if (elapsedMs >= 100 || (detailReady && elapsedMs >= 70) || tier >= 2 || bytes > MAX_DETAIL_BYTES) {
-            detailReady = false
-            recovery = RECOVERY_FRAMES
-        } else if (quality < BASE_QUALITY || (quality == BASE_QUALITY && bytes > MAX_BASE_BYTES)) {
-            // A low manual setting isn't evidence of a slow receiver. Probe at
-            // the regular quality again when the driver goes back to auto.
-            detailReady = false
-            if (recovery > 0) recovery = RECOVERY_FRAMES
-        } else if (!detailReady && elapsedMs < 70 && bytes in 1..MAX_BASE_BYTES &&
-            (recovery == 0 || elapsedMs <= recoverMs[2])) {
-            if (recovery > 0) recovery--
-            detailReady = recovery == 0
-        } else if (recovery > 0) {
-            recovery = RECOVERY_FRAMES
-        }
+
+        // A parked static page may only send one frame. Its first receipt can
+        // authorize a single refinement, even when the base JPEG exceeds 64 KiB.
+        detailReady = tier <= 1 && quality >= dynamicQuality[tier] &&
+            bytes in 1..MAX_DETAIL_BYTES && elapsedMs < slowMs[1] && ackP75Ms < slowMs[1]
     }
 
-    private companion object {
-        const val BASE_QUALITY = 78
-        const val MAX_BASE_BYTES = 64 * 1024
+    companion object {
+        private const val WINDOW = 16
         const val MAX_DETAIL_BYTES = 160 * 1024
-        const val RECOVERY_FRAMES = 20
-        val fpsCaps = intArrayOf(30, 20, 15, 10, 6)
-        val qualityCaps = intArrayOf(JpegBudgetController.MAX_QUALITY, 84, 78, 73, 68)
-        val recoverMs = longArrayOf(0, 32, 55, 95, 160)
+        private const val REDUCED_STILL_QUALITY = 92
+        private val fpsCaps = intArrayOf(30, 25, 20, 15, 10)
+        private val dynamicQuality = intArrayOf(JpegBudgetController.DEFAULT_QUALITY, 86, 82, 78, 72)
+        private val slowMs = longArrayOf(48, 68, 100, 160)
+        private val recoverMs = longArrayOf(0, 38, 52, 75, 115)
     }
 }

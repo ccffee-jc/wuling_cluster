@@ -5,7 +5,7 @@ internal class AdaptiveRenderLoad {
     private var level = 0
     val tier: Int get() = level
 
-    val roadMs: Long get() = interval(100, 125, 200)
+    val roadMs: Long get() = interval(50, 80, 125)
     val musicMs: Long get() = interval(250, 500, 1000)
     val ambientMs: Long get() = interval(100, 250, 1000)
     val previewMs: Long get() = interval(100, 200, 500)
@@ -46,7 +46,7 @@ internal class AdaptiveRenderLoad {
             now < posterUntil -> 0
             stalledWindows > 0 -> minOf(ceiling, 5)
             tier >= 2 || failures > 0 || qualityReduced -> minOf(ceiling, 8)
-            tier == 1 -> minOf(ceiling, 10)
+            tier == 1 -> minOf(ceiling, 15)
             else -> ceiling
         }
     }

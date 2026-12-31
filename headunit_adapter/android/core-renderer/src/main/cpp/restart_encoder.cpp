@@ -3,9 +3,6 @@
 #include <algorithm>
 #include <cstring>
 #include <new>
-#ifdef __aarch64__
-#include <arm_neon.h>
-#endif
 
 RestartEncoder::RestartEncoder()
     : codec(tj3Init(TJINIT_COMPRESS)) {
@@ -20,7 +17,6 @@ RestartEncoder::~RestartEncoder() {
 bool RestartEncoder::prepare(int quality, const StripChanges* changes) {
     seed = !valid || quality != lastQuality || !changes;
     valid = false;
-    baseline.reset();
     selectedCount = candidateCount = 0;
     if (!codec || quality < 1 || quality > 100) return false;
     for (int i = 0; i < total; ++i) {
@@ -29,10 +25,7 @@ bool RestartEncoder::prepare(int quality, const StripChanges* changes) {
         if (state) ++candidateCount;
         if (state == 2) selected[selectedCount++] = i;
     }
-    if (seed) {
-        baseline.reset(new (std::nothrow) uint8_t[pixels * 3 / 2]);
-        if (!baseline) return false;
-    } else {
+    if (!seed) {
         if (!candidateCount || selectedCount > total / 2) return false;
         if (selectedCount && !scratch) {
             scratch.reset(new (std::nothrow) uint8_t[pixels * 3 / 4]);
@@ -44,42 +37,25 @@ bool RestartEncoder::prepare(int quality, const StripChanges* changes) {
     return true;
 }
 
-static void splitVU(const uint8_t* src, uint8_t* cb, uint8_t* cr, int n) {
-    int i = 0;
-#ifdef __aarch64__
-    for (; i + 16 <= n; i += 16) {
-        const auto vu = vld2q_u8(src + i * 2);
-        vst1q_u8(cr + i, vu.val[0]);
-        vst1q_u8(cb + i, vu.val[1]);
-    }
-#endif
-    for (; i < n; ++i) {
-        cr[i] = src[2 * i];
-        cb[i] = src[2 * i + 1];
-    }
-}
-
-void RestartEncoder::gather(const uint8_t* nv21) {
-    if (!selectedCount) return;
+void RestartEncoder::gather(const uint8_t* i420) {
+    if (seed || !selectedCount) return;
     const int area = selectedCount * stripW * stripH;
-    auto* y = seed ? baseline.get() : scratch.get();
+    auto* y = scratch.get();
     auto* cb = y + area;
     auto* cr = cb + area / 4;
-    if (seed) {
-        std::memcpy(y, nv21, pixels);
-        splitVU(nv21 + pixels, cb, cr, pixels / 4);
-        return;
-    }
-    // Conversion already compared both planes against the previous NV21 pixels.
+    const auto* srcCb = i420 + pixels;
+    const auto* srcCr = srcCb + pixels / 4;
     for (int i = 0; i < selectedCount; ++i) {
         const int left = (selected[i] % cols) * stripW;
         const int top = (selected[i] / cols) * stripH;
         for (int j = 0; j < stripH; ++j) {
-            std::memcpy(y, nv21 + width * (top + j) + left, stripW);
+            std::memcpy(y, i420 + width * (top + j) + left, stripW);
             y += stripW;
         }
         for (int j = 0; j < stripH / 2; ++j) {
-            splitVU(nv21 + pixels + width * (top / 2 + j) + left, cb, cr, stripW / 2);
+            const int offset = (width / 2) * (top / 2 + j) + left / 2;
+            std::memcpy(cb, srcCb + offset, stripW / 2);
+            std::memcpy(cr, srcCr + offset, stripW / 2);
             cb += stripW / 2;
             cr += stripW / 2;
         }
@@ -136,27 +112,27 @@ bool RestartEncoder::parse(size_t size, int w, int h) {
     return n == selectedCount && from == size;
 }
 
-bool RestartEncoder::compress() {
+bool RestartEncoder::compress(const uint8_t* fullFrame) {
     if (!selectedCount) {
         valid = !output.empty();
         return valid;
     }
     const int w = seed ? width : stripW;
     const int h = seed ? height : stripH * selectedCount;
-    auto full = std::move(baseline);  // release even if libjpeg or parsing fails
-    const auto* y = seed ? full.get() : scratch.get();
+    const auto* y = seed ? fullFrame : scratch.get();
+    if (!y) return false;
     const int area = w * h;
     const uint8_t* planes[] = {y, y + area, y + area + area / 4};
     const int strides[] = {w, w / 2, w / 2};
     size_t size = 0;
     if (tj3Set(codec, TJPARAM_SUBSAMP, TJSAMP_420) ||
         tj3Set(codec, TJPARAM_QUALITY, lastQuality) ||
-        tj3Set(codec, TJPARAM_FASTDCT, 1) ||
+        tj3Set(codec, TJPARAM_FASTDCT, 0) ||
         tj3Set(codec, TJPARAM_RESTARTBLOCKS, interval) ||
         tj3CompressFromYUVPlanes8(codec, planes, w, strides, h, &jpeg, &size) ||
         !parse(size, w, h)) return false;
 
-    // Different NV21 values can quantize to the same JPEG.
+    // Different I420 values can quantize to the same JPEG.
     if (!newBytes) {
         valid = true;
         return true;

@@ -1,31 +1,39 @@
-// Optional benchmark backend. Each compositor thread owns one encoder and bounded output.
+// Full-frame path for all Turbo builds. Each compositor thread owns one encoder and bounded output.
 #include <android/bitmap.h>
 #include <jni.h>
 #include <turbojpeg.h>
-#include <vector>
-#ifdef __aarch64__
-#include <arm_neon.h>
-#endif
+#include <cstdint>
+#include <optional>
 
 struct Encoder {
     tjhandle handle = tj3Init(TJINIT_COMPRESS);
     unsigned char* jpeg = nullptr;
-    std::vector<unsigned char> chroma;
     ~Encoder() {
         if (jpeg) tj3Free(jpeg);
         if (handle) tj3Destroy(handle);
     }
 };
 
+// A compositor thread can remain alive long after projection stops. Release
+// both the output buffer and codec on trim, without creating them on cleanup.
+static thread_local std::optional<Encoder> worker;
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_wulingcluster_renderer_NativeYuvConverter_releaseTurbo(JNIEnv*, jobject) {
+    worker.reset();
+}
+
 extern "C" JNIEXPORT jint JNICALL
 Java_org_wulingcluster_renderer_NativeYuvConverter_encodeTurbo(
-    JNIEnv* env, jobject, jobject bitmap, jbyteArray nv21, jint x, jint y, jint w,
-    jint h, jint quality, jbyteArray output) {
+    JNIEnv* env, jobject, jobject bitmap, jbyteArray i420, jint x, jint y, jint w,
+    jint h, jint quality, jbyteArray output, jint capacity) {
+    if (!output || capacity <= 0 || capacity > env->GetArrayLength(output)) return 0;
     if (w <= 0 || h <= 0 || w > 4096 || h > 2160 || ((w | h) & 1)) return 0;
-    thread_local Encoder enc;
+    if (!worker) worker.emplace();
+    auto& enc = *worker;
     auto tj = enc.handle;
     if (!tj || tj3Set(tj, TJPARAM_SUBSAMP, TJSAMP_420) ||
-        tj3Set(tj, TJPARAM_QUALITY, quality) || tj3Set(tj, TJPARAM_FASTDCT, 1)) return 0;
+        tj3Set(tj, TJPARAM_QUALITY, quality) || tj3Set(tj, TJPARAM_FASTDCT, 0)) return 0;
     size_t size = 0;
     int rc;
 #ifdef CLUSTER_RGBA
@@ -41,32 +49,18 @@ Java_org_wulingcluster_renderer_NativeYuvConverter_encodeTurbo(
     AndroidBitmap_unlockPixels(env, bitmap);
 #else
     const int n = w * h / 4;
-    if (env->GetArrayLength(nv21) < n * 6) return 0;
-    enc.chroma.resize(n * 2);
-    auto* cb = enc.chroma.data();
-    auto* cr = cb + n;
-    auto* buf = env->GetByteArrayElements(nv21, nullptr);
+    if (!i420 || env->GetArrayLength(i420) != n * 6) return 0;
+    auto* buf = env->GetByteArrayElements(i420, nullptr);
     if (!buf) return 0;
-    auto* luma = reinterpret_cast<unsigned char*>(buf);
-    const auto* vu = luma + n * 4;
-    int i = 0;
-#ifdef __aarch64__
-    for (; i + 16 <= n; i += 16) {
-        const auto pair = vld2q_u8(vu + i * 2);
-        vst1q_u8(cr + i, pair.val[0]);
-        vst1q_u8(cb + i, pair.val[1]);
-    }
-#endif
-    for (; i < n; ++i) {
-        cr[i] = vu[2 * i];
-        cb[i] = vu[2 * i + 1];
-    }
-    const unsigned char* planes[] = {luma, cb, cr};
+    const auto* yPlane = reinterpret_cast<const unsigned char*>(buf);
+    const unsigned char* planes[] = {yPlane, yPlane + n * 4, yPlane + n * 5};
     const int strides[] = {w, w / 2, w / 2};
     rc = tj3CompressFromYUVPlanes8(tj, planes, w, strides, h, &enc.jpeg, &size);
-    env->ReleaseByteArrayElements(nv21, buf, JNI_ABORT);
+    env->ReleaseByteArrayElements(i420, buf, JNI_ABORT);
 #endif
-    if (rc || size < 16 || size > static_cast<size_t>(env->GetArrayLength(output))) return 0;
+    if (rc || size < 16 || size > INT32_MAX) return 0;
+    // Negative length reports an over-budget frame without publishing a truncated JPEG.
+    if (size > static_cast<size_t>(capacity)) return -static_cast<jint>(size);
     env->SetByteArrayRegion(output, 0, size, reinterpret_cast<jbyte*>(enc.jpeg));
     return static_cast<jint>(size);
 }

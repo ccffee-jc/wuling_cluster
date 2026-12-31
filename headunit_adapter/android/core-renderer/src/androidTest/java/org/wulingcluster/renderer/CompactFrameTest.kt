@@ -166,4 +166,29 @@ class CompactFrameTest {
             encoder.releaseCompression()
         }
     }
+
+    @Test
+    fun repeatedDirtyPixelsKeepTheRefinedImageAndReencodeRealChanges() {
+        val encoder = FrameEncoder(bitmap)
+        val priority = org.wulingcluster.theme.PriorityRegions()
+        try {
+            bitmap.eraseColor(Color.BLUE)
+            assertTrue(encoder.encode(window, 95, stats, false, false, priority, refinement = true))
+            if (!encoder.canUseScratch) return
+            damage.reset(false)
+            damage.add(64, 32, 128, 48)
+            encoder.invalidate(damage)
+            assertTrue(encoder.unchangedRefinement(window, priority))
+            bitmap.eraseColor(Color.RED)
+            encoder.invalidate(damage)
+            assertFalse(encoder.unchangedRefinement(window, priority))
+            assertTrue(encoder.encode(window, 90, stats, false, false, priority))
+            val decoded = BitmapFactory.decodeByteArray(encoder.bytes, 0, encoder.length)
+            assertTrue(Color.red(decoded.getPixel(90, 40)) > 180)
+            assertTrue(Color.blue(decoded.getPixel(300, 40)) > 180)
+            decoded.recycle()
+        } finally {
+            encoder.releaseCompression()
+        }
+    }
 }

@@ -16,10 +16,41 @@ internal class FrameSchedule {
     var pingAt = Long.MAX_VALUE
         private set
 
-    fun changed() {
+    private var lastChange = Long.MIN_VALUE
+    private var attempted = false
+    private var pendingChange = 0L
+    private var lastRequest: Int? = null
+
+    fun requestQuality(request: Int, now: Long) {
+        if (lastRequest == request) return
+        lastRequest = request
+        lastChange = now
+        attempted = false
+    }
+
+    fun changed(now: Long = 0L) {
+        pendingChange = now
         revision++
         pending = true
     }
+
+    /** Refine only confirmed pixels. A slow ACK must not restart the 200 ms delay. */
+    fun refineAt(session: Int, target: Int?): Long =
+        if (pending || attempted || session != sentSession || target == null || target <= sentQuality)
+            Long.MAX_VALUE
+        else lastChange + STILL_DELAY_MS
+
+    fun attemptedRefinement() {
+        attempted = true
+    }
+
+    // ACKs can change the motion tier. Never resend a lower quality version
+    // of the same still picture just because its own ACK was relatively slow.
+    fun holdRefinedQuality(session: Int, dynamic: Int): Int =
+        if (!pending && session == sentSession && attempted) sentQuality else dynamic
+
+    fun canReuseRefinement(session: Int): Boolean =
+        pending && attempted && session == sentSession
 
     /** A byte-identical patch does not renew the receiver's watchdog. */
     fun reuse(session: Int, quality: Int): Boolean {
@@ -32,6 +63,8 @@ internal class FrameSchedule {
         revision++
         pending = false
         sentSession = null
+        attempted = false
+        lastChange = Long.MIN_VALUE
         pingAt = Long.MAX_VALUE
     }
 
@@ -55,9 +88,19 @@ internal class FrameSchedule {
     }
 
     fun delivered(session: Int, quality: Int, now: Long) {
+        // Only an actual change restarts the timer. A repeated JPEG can reuse
+        // its last confirmation and must not push back the original deadline.
+        if (pending || lastChange == Long.MIN_VALUE || (sentSession != null && sentSession != session)) {
+            lastChange = if (pending) pendingChange else now
+            attempted = false
+        }
         pending = false
         sentSession = session
         sentQuality = quality
         pingAt = now + 1000L
+    }
+
+    private companion object {
+        const val STILL_DELAY_MS = 200L
     }
 }

@@ -48,6 +48,12 @@ data class RenderStats(
     val protectedBlocks: Int = 0,
     val frameLimit: Int = 0,
     val delivery: org.wulingcluster.protocol.DeliveryLatency = org.wulingcluster.protocol.DeliveryLatency(),
+    val backend: String = "NONE",
+    val stillRefined: Boolean = false,
+    val ackP75Ms: Long = 0L,
+    val pacingTier: Int = 0,
+    val preEncodedFrames: Int = 0,
+    val preEncodeOverwrites: Int = 0,
 )
 
 /** Mutated on the compositor thread except for the atomic telemetry counter. */
@@ -60,6 +66,8 @@ internal class Performance(private val inputs: AtomicInteger, now: Long) {
     var retries = 0
     var encodeFailures = 0
     var replaced = 0
+    var preEncodedFrames = 0
+    var preEncodeOverwrites = 0
     var loadTier = 0
     var rendered = false
     fun frame(durationNs: Long) = work.record(durationNs)
@@ -153,6 +161,8 @@ internal class Performance(private val inputs: AtomicInteger, now: Long) {
                 encodeFailures = encodeFailures,
                 replaced = replaced,
                 loadTier = loadTier,
+                preEncodedFrames = preEncodedFrames,
+                preEncodeOverwrites = preEncodeOverwrites,
             )
         cpu = nextCpu
         gc = nextGc
@@ -164,6 +174,8 @@ internal class Performance(private val inputs: AtomicInteger, now: Long) {
         retries = 0
         encodeFailures = 0
         replaced = 0
+        preEncodedFrames = 0
+        preEncodeOverwrites = 0
         draws = 0
         encodes = 0
         writes = 0

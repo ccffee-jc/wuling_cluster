@@ -21,11 +21,12 @@ public:
     RestartEncoder(const RestartEncoder&) = delete;
     RestartEncoder& operator=(const RestartEncoder&) = delete;
 
-    // Prepare first, then copy under the short JNI array lock. Compression never
-    // runs while the VM has pinned the input. Null changes force a new baseline.
+    // A seed borrows the full I420 frame during compress. For patches, gather
+    // selected strips under a short JNI lock and release it before compress.
     bool prepare(int quality, const StripChanges* changes);
-    void gather(const uint8_t* nv21);
-    bool compress();
+    bool needsFullFrame() const { return seed; }
+    void gather(const uint8_t* i420);
+    bool compress(const uint8_t* fullFrame = nullptr);
     const std::vector<uint8_t>& bytes() const { return output; }
     int candidates() const { return candidateCount; }
     int changed() const { return selectedCount; }
@@ -41,9 +42,8 @@ private:
 
     tjhandle codec;
     uint8_t* jpeg = nullptr;
-    // Normal patches use at most half a frame. The seed workspace is transient.
+    // Normal patches use at most half a frame.
     std::unique_ptr<uint8_t[]> scratch;
-    std::unique_ptr<uint8_t[]> baseline;
     std::vector<uint8_t> header;
     std::vector<uint8_t> output;
     std::array<std::vector<uint8_t>, total> parts;

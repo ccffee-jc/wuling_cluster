@@ -1027,13 +1027,18 @@ object ClusterHubRuntime {
         val old = prev?.confirmation
         if (a.paced && now - lastReceiptSummaryMs >= 15_000L) {
             lastReceiptSummaryMs = now
+            fun Float.oneDecimal() = "%.1f".format(Locale.ROOT, this)
             val summary = "投屏采样 确认总数=${a.total} 确认P95=${s.delivery.ackP95Ms}ms " +
                 "转向次数=${a.turnSamples} 转向P95=${a.turnP95Ms}ms 覆盖=${s.delivery.turnMissed} " +
                 "关键次数=${a.criticalSamples} 关键P95=${a.criticalP95Ms}ms " +
                 "在途=${a.outstanding} 等待=${a.waitingMs}ms 帧=${a.lastBytes}B " +
                 "帧率上限=${s.frameLimit} 质量上限=${s.qualityLimit} 已发质量=${s.sentQuality} " +
                 "Q100块=${s.protectedBlocks} CPU=${s.cpuPercent.toInt()}% " +
-                "超时=${a.timeouts} 拒绝=${a.rejects} 失败=${s.delivery.sendFailures}"
+                "超时=${a.timeouts} 拒绝=${a.rejects} 失败=${s.delivery.sendFailures} " +
+                "路径=${s.backend} 精修=${s.stillRefined} 确认P75=${s.ackP75Ms}ms 档位=${s.pacingTier} " +
+                "预编=${s.preEncodedFrames} 覆写=${s.preEncodeOverwrites} " +
+                "绘制=${s.drawMs.oneDecimal()}ms 转换=${s.convertMs.oneDecimal()}ms 编码=${s.encodeMs.oneDecimal()}ms " +
+                "确认帧率=${s.confirmedHz.oneDecimal()} GC=${s.gcCount}"
             diagnostics.record(summary)
             android.util.Log.i("ClusterDiagnostics", summary)
         }

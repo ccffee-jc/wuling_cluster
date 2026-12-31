@@ -590,6 +590,8 @@ class ClusterCompositorEngine(
         val prefs: L31VisualPrefs,
         val receipt: VideoReceipt?,
         val protectedBlocks: Int,
+        val backend: String,
+        val refinement: Boolean,
     )
 
     private inner class Worker {
@@ -688,7 +690,11 @@ class ClusterCompositorEngine(
         private val delivery = FrameSchedule()
         private val deliveredJpeg = DeliveredJpeg()
         private var writer: LatestFrameWriter<FrameTicket>? = null
+        // Only the latest ticket can settle delivery. The writer owns the older
+        // ticket until its ACK (or failure), including the exact bytes sent.
         private var submitted: FrameTicket? = null
+        private var confirmedBackend = "NONE"
+        private var confirmedStill = false
         @Volatile private var outputEpoch = 0L
         private val load = AdaptiveRenderLoad()
         private val wallpaper = WallpaperPlayback()
@@ -810,6 +816,8 @@ class ClusterCompositorEngine(
                             frameLimit = pacing.fps(targetFps), qualityLimit = jpegBudgetController.currentBaseQuality(),
                             sentQuality = deliveredJpeg.lastQuality,
                             protectedBlocks = deliveredJpeg.protectedBlocks,
+                            backend = confirmedBackend, stillRefined = confirmedStill,
+                            ackP75Ms = pacing.ackP75Ms, pacingTier = pacing.tier,
                             confirmedHz = confirmed * 1000f / measured.windowMs.coerceAtLeast(1),
                         )
                         stats.loadTier = load.observe(window)
@@ -900,13 +908,16 @@ class ClusterCompositorEngine(
             val pages = themePages
             val active = pages?.theme
             val full = active?.takeIf { currentMode == ClusterOutputMode.FULL_THEME }
-            // A paced writer retains the actual transmitted pixels until ACK. Never prepare a
-            // second image while waiting. The next tick samples live data, including lamp edges.
-            if (sending && submitted?.receipt != null && writer?.busy == true) {
-                if (full != null && link.sessionReady) return Long.MAX_VALUE
-                invalidateOutput()
-                if (link.sessionReady) adapter.stopSession()
-                return now + MIN_DYNAMIC_INTERVAL_MS
+            val outstanding = submitted
+            if (sending && outstanding?.receipt != null && writer?.busy == true) {
+                if (full == null || !link.sessionReady) {
+                    invalidateOutput()
+                    if (link.sessionReady) adapter.stopSession()
+                    return now + MIN_DYNAMIC_INTERVAL_MS
+                }
+                // Do not speculate across the parked compatibility probe.
+                if (outstanding.restart && link.restartSupport != RestartSupport.ACCEPTED)
+                    return Long.MAX_VALUE
             }
             // Custom navigation nodes need the data bridge but retain the V2 compositor.
             val baseCaps = pages?.capabilities ?: resolveThemeCapabilities(null)
@@ -937,6 +948,16 @@ class ClusterCompositorEngine(
                     generation != sample?.generation ||
                     lastTheme !== active ||
                     (layout != null && live?.theme !== layout)
+
+            // One frame on the wire, at most one prepared successor. Ordinary
+            // updates coalesce while both slots are occupied. A safety edge or
+            // reset must still be able to replace a stale, unsent image.
+            if (sending && outstanding?.receipt != null && writer?.saturated == true &&
+                !reset && !blinkDue && !samplePresenceChanged && outstanding.pages === pages &&
+                outstanding.page == state.curPage && outstanding.requestedQuality == jpegQuality &&
+                outstanding.bar == barEnabled && outstanding.safety == safety && outstanding.prefs == l31Prefs &&
+                CriticalFrames.current(outstanding.sample, sample, caps, full)
+            ) return Long.MAX_VALUE
 
             val admission = if (full != null && sending)
                 CriticalFrames.admission(now, nextFrame, earliestFrame, lastEvaluated, sample, caps, full)
@@ -1214,7 +1235,7 @@ class ClusterCompositorEngine(
                     lastFingerprint = fingerprint
                     lastSafetyTopBarKey = null
                     stats.draw(System.nanoTime() - begin)
-                    delivery.changed()
+                    delivery.changed(now)
                     pendingPreview = previewWanted
                     nextFrame = now + interval
                     videoRevision = revision
@@ -1405,7 +1426,7 @@ class ClusterCompositorEngine(
                         lastSafetyTopBarKey = safetyTopBarKey
                         lastFingerprint = null
                         stats.draw(System.nanoTime() - begin)
-                        delivery.changed()
+                        delivery.changed(now)
                         pendingPreview = previewWanted
                         nextFrame = now + interval
                     }
@@ -1630,6 +1651,8 @@ class ClusterCompositorEngine(
         private fun invalidateOutput() {
             outputEpoch++
             submitted = null
+            confirmedBackend = "NONE"
+            confirmedStill = false
             if (writer?.cancelPending() == true) stats.replaced++
             deliveredJpeg.clear()
             delivery.invalidate()
@@ -1664,9 +1687,10 @@ class ClusterCompositorEngine(
         }
 
         private fun collectWrite(now: Long) {
-            val done = writer?.pollWhenSent {
-                it.receipt?.state != VideoReceipt.State.WAITING
-            } ?: return
+            val done = writer?.pollWhenSent(
+                confirmationFailed = { it.receipt?.state == VideoReceipt.State.FAILED },
+                readyToRelease = { it.receipt?.state != VideoReceipt.State.WAITING },
+            ) ?: return
             val ticket = done.ticket
             val latest = submitted === ticket
             if (latest) submitted = null
@@ -1687,6 +1711,8 @@ class ClusterCompositorEngine(
                 LatestFrameWriter.Result.SENT -> {
                     ticket.receipt?.let { pacing.confirmed(ticket.session, it.elapsedMs, done.length, ticket.quality) }
                     val finished = now - ((System.nanoTime() - done.finishedNs).coerceAtLeast(0L) / 1_000_000L)
+                    confirmedBackend = ticket.backend
+                    confirmedStill = ticket.refinement
                     val current = delivery.completeFrame(
                         ticket.revision, latest, ticket.session, ticket.quality, finished,
                         deliveredJpeg, done.bytes, done.length, ticket.protectedBlocks,
@@ -1725,7 +1751,9 @@ class ClusterCompositorEngine(
             val fullOutput = window.mode == ClusterOutputMode.FULL_THEME && pages != null && drawn.jpeg == null
             val busy = writer?.busy == true
             val paced = fullOutput && adapter.supportsFrameConfirmation(sample)
-            if (busy && paced) return Long.MAX_VALUE
+            // A retired epoch can still own a socket write. Drain it before
+            // staging any work from the new session.
+            if (busy && fullOutput && submitted?.epoch != outputEpoch) return Long.MAX_VALUE
             if (busy && !fullOutput) {
                 invalidateOutput()
                 return now + MIN_DYNAMIC_INTERVAL_MS
@@ -1748,18 +1776,36 @@ class ClusterCompositorEngine(
             }
             pacing.bind(if (paced) session else null)
             val requestedQuality = jpegQuality
+            delivery.requestQuality(requestedQuality, now)
             val lightweight = paced && drawn.count == 0 && !wallpaper.hasVideo && load.tier == 0 &&
                 jpegBudgetController.currentConsecutiveFailures() == 0
             val targetQuality = pacing.targetQuality(requestedQuality, lightweight)
             jpegBudgetController.syncBaseQuality(targetQuality)
-            val scheduleQuality = jpegBudgetController.currentEffectiveQuality()
+            val dynamicQuality = jpegBudgetController.currentEffectiveQuality()
+            if (!busy && paced && confirmedStill && delivery.canReuseRefinement(session)) {
+                val buffer = pixels
+                if (buffer != null && buffer.encoder?.unchangedRefinement(window, buffer.priority) == true &&
+                    delivery.reuse(session, deliveredJpeg.lastQuality)
+                ) stats.skipped++
+            }
+            val stillTarget = if (lightweight && !busy && dynamicQuality == targetQuality &&
+                deliveredJpeg.protectedBlocks >= 0 && pixels?.encoder?.canUseScratch == true
+            ) pacing.stillTargetQuality(requestedQuality) else null
+            val refineAt = delivery.refineAt(session, stillTarget)
+            val refining = now >= refineAt && stillTarget != null
+            val scheduleQuality = when {
+                refining -> checkNotNull(stillTarget)
+                paced && requestedQuality == AUTO_JPEG_QUALITY ->
+                    delivery.holdRefinedQuality(session, dynamicQuality)
+                else -> dynamicQuality
+            }
             var deliveredQuality = scheduleQuality
             var action = delivery.action(session, scheduleQuality, now)
             if (busy) {
                 val ticket = submitted
                 if (action != FrameSchedule.Action.FRAME ||
                     (ticket?.revision == delivery.revision && ticket.session == session &&
-                        ticket.requestedQuality == requestedQuality && ticket.quality == scheduleQuality)
+                        ticket.requestedQuality == requestedQuality)
                 ) return Long.MAX_VALUE // completion unparks the compositor
             }
 
@@ -1770,37 +1816,49 @@ class ClusterCompositorEngine(
                 val allowed = encoder.restartAvailable && adapter.mayEncodeRestart(sample)
                 val probe = adapter.currentLink().restartSupport == RestartSupport.UNKNOWN
                 val maxJpegBytesExclusive = resolveMaxJpegBytesExclusive(window.mode, caps)
-                var convertFailed = false
-                val encodeOutcome =
-                    jpegBudgetController.encodeWithLength(
-                        targetQuality = targetQuality,
-                        elapsedMsProvider = { (System.nanoTime() - frameStartNs) / 1_000_000L },
-                        maxBytesExclusive = maxJpegBytesExclusive,
-                        encodeOnce = { q ->
-                            val encoded = encoder.encode(window, q, stats, allowed, probe,
-                                buffer.priority, maxJpegBytesExclusive)
-                            if (encoded) {
-                                convertFailed = false
-                                encoder.length
-                            } else {
-                                convertFailed = true
-                                -1
-                            }
-                        },
-                    )
-                if (encodeOutcome.retried) stats.retries++
-                if (!encodeOutcome.ok) {
-                    stats.encodeFailures++
-                    if (convertFailed) {
-                        // A conversion failure may leave only part of the RGBA surface valid.
-                        lastMode = null
+                if (refining) {
+                    // Optional work must never lower the dynamic budget or undo
+                    // lamp protection. Even an oversize refinement is one-shot.
+                    delivery.attemptedRefinement()
+                    val ok = try {
+                        encoder.encode(window, scheduleQuality, stats, false, false,
+                            buffer.priority, minOf(maxJpegBytesExclusive, ReceiverPacing.MAX_DETAIL_BYTES + 1),
+                            refinement = true)
+                    } catch (_: RuntimeException) { false }
+                    if (!ok || encoder.protectedBlocks < 0) return delivery.pingAt
+                } else {
+                    var convertFailed = false
+                    val encodeOutcome =
+                        jpegBudgetController.encodeWithLength(
+                            targetQuality = targetQuality,
+                            elapsedMsProvider = { (System.nanoTime() - frameStartNs) / 1_000_000L },
+                            maxBytesExclusive = maxJpegBytesExclusive,
+                            encodeOnce = { q ->
+                                val encoded = encoder.encode(window, q, stats, allowed, probe,
+                                    buffer.priority, maxJpegBytesExclusive)
+                                if (encoded) {
+                                    convertFailed = false
+                                    encoder.length
+                                } else {
+                                    convertFailed = encoder.overBudgetBytes == 0
+                                    if (convertFailed) -1 else encoder.overBudgetBytes
+                                }
+                            },
+                        )
+                    if (encodeOutcome.retried) stats.retries++
+                    if (!encodeOutcome.ok) {
+                        stats.encodeFailures++
+                        if (convertFailed) {
+                            // A conversion failure may leave only part of the RGBA surface valid.
+                            lastMode = null
+                        }
+                        invalidateOutput()
+                        nextRetryAllowedMs = SystemClock.elapsedRealtime() + RETRY_BACKOFF_MS
+                        return nextRetryAllowedMs
                     }
-                    invalidateOutput()
-                    nextRetryAllowedMs = SystemClock.elapsedRealtime() + RETRY_BACKOFF_MS
-                    return nextRetryAllowedMs
+                    deliveredQuality = encodeOutcome.qualityUsed
+                    if (encoder.protectedBlocks < 0) jpegBudgetController.priorityOverflow(deliveredQuality)
                 }
-                deliveredQuality = encodeOutcome.qualityUsed
-                if (encoder.protectedBlocks < 0) jpegBudgetController.priorityOverflow(deliveredQuality)
                 if (!sourceValid(window, active)) {
                     invalidateOutput()
                     return SystemClock.elapsedRealtime() + 100L
@@ -1838,11 +1896,14 @@ class ClusterCompositorEngine(
                         page, encoder.restart, drawn, lastAssetInvalidationSeq, lastSafety, barEnabled,
                         checkNotNull(lastBoundL31Prefs),
                         if (paced) VideoReceipt { LockSupport.unpark(thread) } else null,
-                        encoder.protectedBlocks,
+                        encoder.protectedBlocks, encoder.backend, refining,
                     )
                     val queue = writer ?: LatestFrameWriter(::writeLatest) { LockSupport.unpark(thread) }
                         .also { writer = it }
-                    if (queue.offer(ticket, encoder.bytes, encoder.length)) stats.replaced++
+                    if (queue.offer(ticket, encoder.bytes, encoder.length)) {
+                        stats.replaced++
+                        if (paced) stats.preEncodeOverwrites++
+                    } else if (paced && busy) stats.preEncodedFrames++
                     submitted = ticket
                     return Long.MAX_VALUE
                 }
@@ -1850,7 +1911,7 @@ class ClusterCompositorEngine(
             }
             val ok =
                 when (action) {
-                    FrameSchedule.Action.WAIT -> return delivery.pingAt
+                    FrameSchedule.Action.WAIT -> return minOf(delivery.pingAt, delivery.refineAt(session, stillTarget))
                     FrameSchedule.Action.PING ->
                         adapter.keepAlive(session, sample).also { if (it) stats.pings++ }
                     FrameSchedule.Action.FRAME -> sendFrame(window, sample, active, session)
@@ -1866,6 +1927,8 @@ class ClusterCompositorEngine(
             nextRetryAllowedMs = 0L
             if (action == FrameSchedule.Action.FRAME) {
                 val encoder = pixels?.encoder
+                confirmedBackend = if (drawn.jpeg != null) "DIRECT" else encoder?.backend ?: "NONE"
+                confirmedStill = false
                 if (window.mode == ClusterOutputMode.FULL_THEME && drawn.jpeg == null && encoder != null && !encoder.restart)
                     deliveredJpeg.record(session, deliveredQuality, encoder.bytes, encoder.length, encoder.protectedBlocks)
                 else deliveredJpeg.clear()
@@ -1935,7 +1998,7 @@ class ClusterCompositorEngine(
 
         const val MUSIC_SIGNAL_POLL_MS = 200L
         const val MEDIA_AMBIENT_TICK_MS = 100L
-        const val NAV_ROAD_TICK_INTERVAL_MS = 100L
+        const val NAV_ROAD_TICK_INTERVAL_MS = 50L
         const val NAV_ROAD_DEGRADED_INTERVAL_MS = 125L
         const val NAV_STRICT_MAX_JPEG_BYTES_EXCLUSIVE = 384_000
         const val STATIC_KEEPALIVE_MS = 1000L
@@ -2242,7 +2305,7 @@ class ClusterCompositorEngine(
                 hasOutputConsumer &&
                 !inBackoff
 
-        /** 解析导航道路节拍间隔：常态 10fps(100ms)，降档 8fps(125ms)，若全局 FPS 更低则服从全局间隔。 */
+        /** 解析导航道路节拍间隔：常态 20fps(50ms)，降档 8fps(125ms)，若全局 FPS 更低则服从全局间隔。 */
         internal fun resolveNavRoadTickIntervalMs(
             targetFps: Int,
             degraded: Boolean,

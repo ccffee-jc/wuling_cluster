@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cstring>
+#if defined(__aarch64__)
+#include <arm_neon.h>
+#endif
 
 namespace {
 constexpr int kWidth = 1280;
@@ -28,44 +31,10 @@ constexpr uint8_t chroma[64] = {
     99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99,
 };
 
-// Standard baseline Huffman definitions (Annex K). Each starts with the
-// sixteen code-length counts followed by symbols in canonical order.
-constexpr uint8_t dcY[] = {
-     0,  1,  5,  1,  1,  1,  1,  1,  1,  0,  0,  0,  0,  0,  0,  0,
-    0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b,
-};
-constexpr uint8_t acY[] = {
-     0,  2,  1,  3,  3,  2,  4,  3,  5,  5,  4,  4,  0,  0,  1, 125,
-    0x01, 0x02, 0x03, 0x00, 0x04, 0x11, 0x05, 0x12, 0x21, 0x31, 0x41, 0x06, 0x13, 0x51, 0x61, 0x07,
-    0x22, 0x71, 0x14, 0x32, 0x81, 0x91, 0xa1, 0x08, 0x23, 0x42, 0xb1, 0xc1, 0x15, 0x52, 0xd1, 0xf0,
-    0x24, 0x33, 0x62, 0x72, 0x82, 0x09, 0x0a, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x25, 0x26, 0x27, 0x28,
-    0x29, 0x2a, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49,
-    0x4a, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5a, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69,
-    0x6a, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7a, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89,
-    0x8a, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9a, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7,
-    0xa8, 0xa9, 0xaa, 0xb2, 0xb3, 0xb4, 0xb5, 0xb6, 0xb7, 0xb8, 0xb9, 0xba, 0xc2, 0xc3, 0xc4, 0xc5,
-    0xc6, 0xc7, 0xc8, 0xc9, 0xca, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd7, 0xd8, 0xd9, 0xda, 0xe1, 0xe2,
-    0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9, 0xea, 0xf1, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8,
-    0xf9, 0xfa,
-};
-constexpr uint8_t dcC[] = {
-     0,  3,  1,  1,  1,  1,  1,  1,  1,  1,  1,  0,  0,  0,  0,  0,
-    0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b,
-};
-constexpr uint8_t acC[] = {
-     0,  2,  1,  2,  4,  4,  3,  4,  7,  5,  4,  4,  0,  1,  2, 119,
-    0x00, 0x01, 0x02, 0x03, 0x11, 0x04, 0x05, 0x21, 0x31, 0x06, 0x12, 0x41, 0x51, 0x07, 0x61, 0x71,
-    0x13, 0x22, 0x32, 0x81, 0x08, 0x14, 0x42, 0x91, 0xa1, 0xb1, 0xc1, 0x09, 0x23, 0x33, 0x52, 0xf0,
-    0x15, 0x62, 0x72, 0xd1, 0x0a, 0x16, 0x24, 0x34, 0xe1, 0x25, 0xf1, 0x17, 0x18, 0x19, 0x1a, 0x26,
-    0x27, 0x28, 0x29, 0x2a, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48,
-    0x49, 0x4a, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5a, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68,
-    0x69, 0x6a, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7a, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87,
-    0x88, 0x89, 0x8a, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9a, 0xa2, 0xa3, 0xa4, 0xa5,
-    0xa6, 0xa7, 0xa8, 0xa9, 0xaa, 0xb2, 0xb3, 0xb4, 0xb5, 0xb6, 0xb7, 0xb8, 0xb9, 0xba, 0xc2, 0xc3,
-    0xc4, 0xc5, 0xc6, 0xc7, 0xc8, 0xc9, 0xca, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd7, 0xd8, 0xd9, 0xda,
-    0xe2, 0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9, 0xea, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8,
-    0xf9, 0xfa,
-};
+// With unity DQT, non-zero AC amplitudes are larger than those assumed
+// by the Annex K defaults. Reuse offline codebooks so each frame still
+// needs only one DCT / entropy pass, without caching image coefficients.
+#include "priority_huffman.h"
 
 struct Code {
     uint16_t value;
@@ -183,6 +152,60 @@ struct Writer {
 
 // Orthonormal 8-point DCT with Q13 cosine weights. The first pass saves
 // four fractional bits. Transposing each pass restores row-major output.
+#if defined(__aarch64__)
+// Each lane runs one column of the scalar pass. With 8-bit input, the
+// largest intermediate after pass 1 is 5792. Two butterfly stages fit in
+// int16, but the DC sum of all eight rows must accumulate in int32.
+template<int shift>
+inline void pass(const int16_t* src, int16_t* dst) {
+    constexpr int c1 = 4017, c2 = 3784, c3 = 3406, c4 = 2896;
+    constexpr int c5 = 2276, c6 = 1567, c7 = 799;
+    const auto pair = [](int16x8_t a, int ca, int16x8_t b, int cb) {
+        const auto lo = vmlal_n_s16(vmull_n_s16(vget_low_s16(a), ca), vget_low_s16(b), cb);
+        const auto hi = vmlal_high_n_s16(vmull_high_n_s16(a, ca), b, cb);
+        return vcombine_s16(vmovn_s32(vrshrq_n_s32(lo, shift)), vmovn_s32(vrshrq_n_s32(hi, shift)));
+    };
+    const auto p0 = vld1q_s16(src),      p7 = vld1q_s16(src + 56);
+    const auto p1 = vld1q_s16(src + 8),  p6 = vld1q_s16(src + 48);
+    const auto p2 = vld1q_s16(src + 16), p5 = vld1q_s16(src + 40);
+    const auto p3 = vld1q_s16(src + 24), p4 = vld1q_s16(src + 32);
+    const auto a = vaddq_s16(p0, p7), b = vaddq_s16(p1, p6);
+    const auto c = vaddq_s16(p2, p5), d = vaddq_s16(p3, p4);
+    const auto e = vsubq_s16(p0, p7), f = vsubq_s16(p1, p6);
+    const auto g = vsubq_s16(p2, p5), h = vsubq_s16(p3, p4);
+    const auto odd = [=](int ce, int cf, int cg, int ch) {
+        auto lo = vmlal_n_s16(vmull_n_s16(vget_low_s16(e), ce), vget_low_s16(f), cf);
+        auto hi = vmlal_high_n_s16(vmull_high_n_s16(e, ce), f, cf);
+        lo = vmlal_n_s16(vmlal_n_s16(lo, vget_low_s16(g), cg), vget_low_s16(h), ch);
+        hi = vmlal_high_n_s16(vmlal_high_n_s16(hi, g, cg), h, ch);
+        return vcombine_s16(vmovn_s32(vrshrq_n_s32(lo, shift)), vmovn_s32(vrshrq_n_s32(hi, shift)));
+    };
+    const auto ad = vaddq_s16(a, d), bc = vaddq_s16(b, c);
+    const auto da = vsubq_s16(a, d), db = vsubq_s16(b, c);
+    const int16x8_t rows[8] = {
+        pair(ad, c4, bc, c4), odd(c1, c3, c5, c7),
+        pair(da, c2, db, c6), odd(c3, -c7, -c1, -c5),
+        pair(ad, c4, bc, -c4), odd(c5, -c1, c7, c3),
+        pair(da, c6, db, -c2), odd(c7, -c5, c3, -c1)
+    };
+    // Transpose 8x8, first interleaving pairs, then groups of 4 and 8.
+    int32x4_t pairs[8];
+    for (int i = 0; i < 8; i += 2) {
+        pairs[i] = vreinterpretq_s32_s16(vtrn1q_s16(rows[i], rows[i+1]));
+        pairs[i+1] = vreinterpretq_s32_s16(vtrn2q_s16(rows[i], rows[i+1]));
+    }
+    for (int i = 0; i < 2; ++i) {
+        const auto even = vreinterpretq_s16_s32(vtrn1q_s32(pairs[i], pairs[i+2]));
+        const auto oddPair = vreinterpretq_s16_s32(vtrn2q_s32(pairs[i], pairs[i+2]));
+        const auto evenHi = vreinterpretq_s16_s32(vtrn1q_s32(pairs[i+4], pairs[i+6]));
+        const auto oddHi = vreinterpretq_s16_s32(vtrn2q_s32(pairs[i+4], pairs[i+6]));
+        vst1q_s16(dst + 8 * i, vcombine_s16(vget_low_s16(even), vget_low_s16(evenHi)));
+        vst1q_s16(dst + 8 * i + 16, vcombine_s16(vget_low_s16(oddPair), vget_low_s16(oddHi)));
+        vst1q_s16(dst + 8 * i + 32, vcombine_s16(vget_high_s16(even), vget_high_s16(evenHi)));
+        vst1q_s16(dst + 8 * i + 48, vcombine_s16(vget_high_s16(oddPair), vget_high_s16(oddHi)));
+    }
+}
+#else
 template<int shift>
 inline void pass(const int16_t* src, int16_t* dst) {
     constexpr int c1 = 4017, c2 = 3784, c3 = 3406, c4 = 2896;
@@ -203,6 +226,8 @@ inline void pass(const int16_t* src, int16_t* dst) {
         row[7] = round(c7 * e - c5 * f + c3 * g - c1 * h);
     }
 }
+
+#endif
 
 // Lossy background AC is quantized and reconstructed before coding.
 // A 20-bit reciprocal is exact for integer division here: numerator <=
@@ -234,7 +259,7 @@ inline uint64_t load64(const uint8_t* p) {
 
 // Most dashboard backgrounds are flat. Test 8 samples per load (the two
 // interleaved components together for NV21) and bypass both transforms.
-template<bool vu>
+template<bool vu, int stride = kWidth>
 inline bool flat(const uint8_t* src) {
     uint64_t repeat;
     if constexpr (vu) {
@@ -245,7 +270,7 @@ inline bool flat(const uint8_t* src) {
         repeat = 0x0101010101010101ULL * src[0];
     }
     for (int y = 0; y < 8; ++y) {
-        const auto* row = src + y * kWidth;
+        const auto* row = src + y * stride;
         if (load64(row) != repeat) return false;
         if constexpr (vu) if (load64(row + 8) != repeat) return false;
     }
@@ -259,8 +284,9 @@ inline void emitDC(Writer& w, int& predictor, int dc) {
     predictor = value;
 }
 
-template<bool color>
+template<bool color, bool planar = false>
 void block(Writer& w, const uint8_t* src, bool uniform, int& predictor, const Step* quant) {
+    constexpr int stride = color && planar ? kWidth / 2 : kWidth;
     const Codes& table = color ? cAC : yAC;
     if (uniform) {
         emitDC<color>(w, predictor, (int(src[0]) - 128) * 8);
@@ -270,9 +296,9 @@ void block(Writer& w, const uint8_t* src, bool uniform, int& predictor, const St
 
     alignas(16) int16_t data[64], scratch[64];
     for (int y = 0; y < 8; ++y) {
-        const auto* row = src + y * kWidth;
+        const auto* row = src + y * stride;
         for (int x = 0; x < 8; ++x)
-            data[y * 8 + x] = static_cast<int16_t>(int(row[x * (color ? 2 : 1)]) - 128);
+            data[y * 8 + x] = static_cast<int16_t>(int(row[x * (color && !planar ? 2 : 1)]) - 128);
     }
     pass<9>(data, scratch);
     pass<17>(scratch, data);
@@ -298,11 +324,12 @@ void block(Writer& w, const uint8_t* src, bool uniform, int& predictor, const St
 }
 }  // namespace
 
-bool encodePriorityJpeg(const uint8_t* nv21, int width, int height, const uint8_t* mask,
-                        int quality, uint8_t* dst, size_t capacity, size_t* length) {
+bool encodePriorityJpeg(const uint8_t* yuv, int width, int height, const uint8_t* mask,
+                        int quality, uint8_t* dst, size_t capacity, size_t* length,
+                        bool planar) {
     if (!length) return false;
     *length = 0;
-    if (!nv21 || !mask || !dst || width != kWidth || height != kHeight ||
+    if (!yuv || !mask || !dst || width != kWidth || height != kHeight ||
         quality < 1 || quality > 100 || capacity == 0) return false;
     Writer w{dst, capacity};
     w.header();
@@ -311,24 +338,31 @@ bool encodePriorityJpeg(const uint8_t* nv21, int width, int height, const uint8_
     makeSteps(ySteps, luma, quality);
     makeSteps(cSteps, chroma, quality);
     int yDCValue = 0, cbDCValue = 0, crDCValue = 0;
-    const auto* vuPlane = nv21 + kWidth * kHeight;
+    const auto* uv = yuv + kWidth * kHeight;
     for (int y = 0; y < kHeight; y += 16) {
         for (int x = 0; x < kWidth; x += 16) {
             const bool exact = *mask++ != 0 || quality == 100;
             const Step* qy = exact ? nullptr : ySteps;
             const Step* qc = exact ? nullptr : cSteps;
-            const auto* pixel = nv21 + y * kWidth + x;
+            const auto* pixel = yuv + y * kWidth + x;
             for (int dy : {0, 8}) {
                 for (int dx : {0, 8}) {
                     const auto* src = pixel + dy * kWidth + dx;
                     block<false>(w, src, flat<false>(src), yDCValue, qy);
                 }
             }
-            // NV21 stores Cr first. JPEG interleaves Cb, then Cr.
-            const auto* vu = vuPlane + (y / 2) * kWidth + x;
-            const bool uniform = flat<true>(vu);
-            block<true>(w, vu + 1, uniform, cbDCValue, qc);
-            block<true>(w, vu, uniform, crDCValue, qc);
+            if (planar) {
+                const auto* cb = uv + (y / 2) * (kWidth / 2) + x / 2;
+                const auto* cr = cb + kWidth * kHeight / 4;
+                block<true, true>(w, cb, flat<false, kWidth / 2>(cb), cbDCValue, qc);
+                block<true, true>(w, cr, flat<false, kWidth / 2>(cr), crDCValue, qc);
+            } else {
+                // NV21 stores Cr first. JPEG interleaves Cb, then Cr.
+                const auto* vu = uv + (y / 2) * kWidth + x;
+                const bool uniform = flat<true>(vu);
+                block<true>(w, vu + 1, uniform, cbDCValue, qc);
+                block<true>(w, vu, uniform, crDCValue, qc);
+            }
             if (w.overflow) return false;
         }
     }

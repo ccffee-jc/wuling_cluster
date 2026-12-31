@@ -11,7 +11,7 @@ import org.wulingcluster.protocol.Xg10Protocol
 import org.wulingcluster.theme.DirtyRects
 import org.wulingcluster.theme.PriorityRegions
 
-/** Worker-owned encoder. One NV21 buffer holds the last complete converted frame. */
+/** Worker-owned encoder. One I420 or NV21 buffer holds the last complete converted frame. */
 internal class FrameEncoder(private val bitmap: Bitmap) {
     private class JpegBuffer : ByteArrayOutputStream(96 * 1024) {
         val bytes
@@ -19,7 +19,15 @@ internal class FrameEncoder(private val bitmap: Bitmap) {
     }
 
     private val jpegMode = NativeYuvConverter.jpegMode()
+    private val planar = jpegMode == 1 || jpegMode == 3
     val restartAvailable = jpegMode == 3
+    var backend = "NONE"
+        private set
+
+    /** Native capacity failure. The controller retries using this size, never stale output. */
+    var overBudgetBytes = 0
+        private set
+
     var restart = false
         private set
 
@@ -32,12 +40,15 @@ internal class FrameEncoder(private val bitmap: Bitmap) {
 
     private val metrics = IntArray(3)
     private val stripFlags = ByteArray(120)
+    private val refinedMask = ByteArray(80 * 30)
+    private var hasRefinedPixels = false
     private var restartBase = false
     private var previousQuality = 0
     private var turbo: ByteArray? = null
     private var jpeg: JpegBuffer? = null
-    private var nv21 = ByteArray(0)
-    private var nvCurrent = false
+    private var yuv = ByteArray(0)
+    private var fallbackNv21: ByteArray? = null
+    private var yuvCurrent = false
     private var cachedWindow: VideoWindow? = null
     private val damage = IntArray(8 * 4)
     private var rectCount = 0
@@ -51,7 +62,7 @@ internal class FrameEncoder(private val bitmap: Bitmap) {
     /** Only a complete full-theme conversion can back a scratch-only RGBA canvas. */
     val canUseScratch: Boolean
         get() =
-            nvCurrent &&
+            yuvCurrent &&
                 jpegMode != 2 &&
                 cachedWindow?.let {
                     it.mode == ClusterOutputMode.FULL_THEME &&
@@ -66,23 +77,25 @@ internal class FrameEncoder(private val bitmap: Bitmap) {
         // while the previous frame is still waiting for START or an active source.
         rectCount = if (next.full) 0 else next.count
         if (rectCount > 0) next.coordinates.copyInto(damage, endIndex = rectCount * 4)
-        partial = nvCurrent && rectCount > 0
+        partial = yuvCurrent && rectCount > 0
         if (!partial) restartBase = false
-        nvCurrent = false
+        yuvCurrent = false
     }
 
     /** Called only on the owning worker. Do not drop the canonical pixels while projecting. */
     fun releaseCompression() {
         if (restartAvailable && turbo != null) NativeYuvConverter.releaseRestart()
+        if (jpegMode != 0 && turbo != null) NativeYuvConverter.releaseTurbo()
         restartBase = false
         turbo = null
+        fallbackNv21 = null
         jpeg = null
         bytes = ByteArray(0)
         length = 0
     }
 
-    private fun convert(window: VideoWindow, track: Boolean): Boolean {
-        if (nvCurrent && cachedWindow == window) return true
+    private fun convert(window: VideoWindow, track: Boolean, mask: ByteArray?): Boolean {
+        if (yuvCurrent && cachedWindow == window) return true
         val incremental =
             partial &&
                 cachedWindow == window &&
@@ -91,22 +104,54 @@ internal class FrameEncoder(private val bitmap: Bitmap) {
                 window.width == bitmap.width &&
                 window.height == bitmap.height
         val size = window.width * window.height * 3 / 2
-        if (nv21.size != size) nv21 = ByteArray(size)
-        nvCurrent =
-            NativeYuvConverter.bitmapRgbaToNv21(
+        if (yuv.size != size) yuv = ByteArray(size)
+        yuvCurrent =
+            NativeYuvConverter.bitmapRgbaToYuv420(
                 bitmap,
                 window.x,
                 window.y,
                 window.width,
                 window.height,
-                nv21,
+                yuv,
                 damage,
                 if (incremental) rectCount else 0,
                 if (track) stripFlags else null,
                 protectColorEdges = window.mode == ClusterOutputMode.FULL_THEME,
+                planar = planar,
+                priorityMask = mask,
+                normalEdgeLimit = 32,
             )
-        cachedWindow = if (nvCurrent) window else null
-        return nvCurrent
+        cachedWindow = if (yuvCurrent) window else null
+        return yuvCurrent
+    }
+
+    /** An invalidation need not change the pixels. Compare against the exact
+     * refined YUV and protection map before dropping back to the motion tier.
+     * Updated YUV also backs the next real encode when a change is found. */
+    fun unchangedRefinement(window: VideoWindow, priority: PriorityRegions): Boolean {
+        if (!hasRefinedPixels || yuvCurrent || cachedWindow != window ||
+            window.width != 1280 || window.height != 480) return false
+        val mask = priority.mask
+        if (mask == null) {
+            if (protectedBlocks != 0) return false
+        } else if (protectedBlocks == 0 || !mask.contentEquals(refinedMask)) return false
+        if (!convert(window, true, mask)) return false
+        return stripFlags.none { it.toInt() == 2 }
+    }
+
+    /** The scratch RGBA surface may only contain the last patch. Repack the
+     * canonical I420 cache on the exceptional system fallback, retaining its layout. */
+    private fun androidInput(): ByteArray {
+        if (!planar) return yuv
+        val out = fallbackNv21?.takeIf { it.size == yuv.size }
+            ?: ByteArray(yuv.size).also { fallbackNv21 = it }
+        val n = yuv.size / 6
+        yuv.copyInto(out, endIndex = 4 * n)
+        for (i in 0 until n) {
+            out[4 * n + 2 * i] = yuv[5 * n + i]
+            out[4 * n + 2 * i + 1] = yuv[4 * n + i]
+        }
+        return out
     }
 
     /** Returned bytes remain owned by this encoder and must be consumed synchronously. */
@@ -118,11 +163,18 @@ internal class FrameEncoder(private val bitmap: Bitmap) {
         probe: Boolean,
         priority: PriorityRegions = PriorityRegions(),
         maxBytesExclusive: Int = JpegBudgetController.DEFAULT_MAX_BYTES_EXCLUSIVE,
+        refinement: Boolean = false,
     ): Boolean {
         val start = System.nanoTime()
+        hasRefinedPixels = false
+        length = 0
+        overBudgetBytes = 0
+        backend = "NONE"
         restart = false
         duplicate = false
         protectedBlocks = 0
+        if (maxBytesExclusive <= 1) return false
+        val capacity = minOf(Xg10Protocol.MAX_JPEG_BYTES, maxBytesExclusive - 1)
         val mask = if (window.mode == ClusterOutputMode.FULL_THEME &&
             window.x == 0 && window.y == 0 && window.width == 1280 && window.height == 480
         ) priority.mask else null
@@ -142,65 +194,90 @@ internal class FrameEncoder(private val bitmap: Bitmap) {
                 previousQuality == quality &&
                 cachedWindow == window &&
                 partial &&
-                !nvCurrent
+                !yuvCurrent
         restartBase = false
         previousQuality = quality
-        if ((mask != null || jpegMode != 2) && !convert(window, patch)) return false
+        if ((mask != null || jpegMode != 2) && !convert(window, patch, mask)) return false
         val converted = System.nanoTime()
-        length = 0
         if (mask != null) {
             // All regions must share one JPEG header. Never splice restart segments
             // from a previous, differently quantized picture into this frame.
             val output = turbo ?: ByteArray(Xg10Protocol.MAX_JPEG_BYTES).also { turbo = it }
-            length = NativeYuvConverter.encodePriority(nv21, mask, quality, output,
-                minOf(output.size, maxBytesExclusive - 1))
+            length = NativeYuvConverter.encodePriority(yuv, mask, quality, output,
+                capacity, planar)
             if (length > 0) {
                 bytes = output
+                backend = "PRIORITY"
                 protectedBlocks = priority.count
-            } else protectedBlocks = -1
+            } else {
+                protectedBlocks = -1
+                if (refinement) return false
+            }
             // On overflow keep the ordinary, budget-controlled full-frame path below.
             // A partial JPEG must never be sent, even for a critical lamp update.
-        } else if (useRestart || jpegMode == 1 || jpegMode == 2) {
+        }
+        if (length <= 0 && jpegMode != 0) {
             val output = turbo ?: ByteArray(Xg10Protocol.MAX_JPEG_BYTES).also { turbo = it }
             if (useRestart) {
                 length =
                     NativeYuvConverter.encodeRestart(
-                        nv21,
+                        yuv,
                         quality,
                         if (patch) stripFlags else null,
                         output,
                         metrics,
+                        capacity,
                     )
                 restart = length > 0
                 restartBase = restart
                 if (restart) {
+                    backend = "RESTART"
                     duplicate = patch && metrics[2] != 0
                     stats.restart(patch, metrics[0], metrics[1])
                 }
-            } else {
+            }
+            if (length <= 0) {
                 length =
                     NativeYuvConverter.encodeTurbo(
                         bitmap,
-                        nv21,
+                        yuv,
                         window.x,
                         window.y,
                         window.width,
                         window.height,
                         quality,
                         output,
+                        capacity,
                     )
+                if (length > 0) backend = "TURBO"
+                if (length < 0) {
+                    overBudgetBytes = -length
+                    length = 0
+                    stats.encode(converted - start, System.nanoTime() - converted)
+                    return false
+                }
             }
             if (length > 0) bytes = output
         }
         if (length <= 0) {
-            if (!convert(window, false)) return false
+            if (!convert(window, false, mask)) return false
             val buffer = jpeg ?: JpegBuffer().also { jpeg = it }
             buffer.reset()
-            val image = YuvImage(nv21, ImageFormat.NV21, window.width, window.height, null)
+            val image = YuvImage(androidInput(), ImageFormat.NV21, window.width, window.height, null)
             if (!image.compressToJpeg(Rect(0, 0, window.width, window.height), quality, buffer))
                 return false
+            if (buffer.size() > capacity) {
+                overBudgetBytes = buffer.size()
+                stats.encode(converted - start, System.nanoTime() - converted)
+                return false
+            }
+            backend = "ANDROID"
             bytes = buffer.bytes
             length = buffer.size()
+        }
+        if (refinement) {
+            mask?.copyInto(refinedMask)
+            hasRefinedPixels = true
         }
         stats.encode(converted - start, System.nanoTime() - converted)
         return true
