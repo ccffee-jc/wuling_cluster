@@ -379,12 +379,12 @@ private fun VideoControls(draft: WallpaperDraft, pkg: ThemePackage, popup: (Stri
         value = withContext(Dispatchers.IO) { runCatching { WallpaperVideo.inspect(file).durationMs }.getOrDefault(-1L) }
     }
     Action("更换 MP4", Modifier.fillMaxWidth()) { popup("video") }
-    Text("仅播放画面，视频单个不超过 16 MiB。实际帧率会根据负载调整。", color = BizColors.TextSecondary)
+    Text("仅播放画面，视频单个不超过 16 MiB。编辑预览最高 15 FPS，仪表播放受片源、投屏帧率和设备负载限制。", color = BizColors.TextSecondary)
     Toggle("循环播放", p.loop) { draft.set(p.copy(loop = it)) }
     Pick("速度", p.speed.toString(), listOf(.5f, .75f, 1f, 1.25f, 1.5f, 2f).associate { it.toString() to "$it ×" }) {
         draft.set(p.copy(speed = it.toFloat()))
     }
-    Pick("帧率上限", p.fps.toString(), listOf(5, 10, 15, 20, 30).associate { it.toString() to "$it FPS" }) {
+    Pick("帧率上限", p.fps.toString(), WallpaperStyle.FPS_OPTIONS.associate { it.toString() to "$it FPS" }) {
         draft.set(p.copy(fps = it.toInt()))
     }
     if (duration > 0L) {

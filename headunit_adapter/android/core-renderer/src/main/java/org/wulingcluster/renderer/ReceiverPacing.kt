@@ -83,7 +83,7 @@ internal class ReceiverPacing {
         private const val WINDOW = 16
         const val MAX_DETAIL_BYTES = 160 * 1024
         private const val REDUCED_STILL_QUALITY = 92
-        private val fpsCaps = intArrayOf(30, 25, 20, 15, 10)
+        private val fpsCaps = intArrayOf(ClusterCompositorEngine.MAX_DYNAMIC_FPS, 25, 20, 15, 10)
         private val dynamicQuality = intArrayOf(JpegBudgetController.DEFAULT_QUALITY, 86, 82, 78, 72)
         private val slowMs = longArrayOf(48, 68, 100, 160)
         private val recoverMs = longArrayOf(0, 38, 52, 75, 115)

@@ -1,11 +1,43 @@
 package org.wulingcluster.hub
 
 import android.content.Context
+import android.content.SharedPreferences
 import org.wulingcluster.protocol.ClusterOutputMode
+import org.wulingcluster.renderer.ClusterCompositorEngine
+import org.wulingcluster.renderer.JpegBudgetController
 
 /** 投屏偏好与系统是否开机启动服务相互独立。不要把连接中断时的开关状态写成用户偏好。 */
-internal class ProjectionPreferences(context: Context) {
-    private val prefs = context.getSharedPreferences("cluster_projection", Context.MODE_PRIVATE)
+internal class ProjectionPreferences(private val prefs: SharedPreferences) {
+    constructor(context: Context) : this(context.getSharedPreferences("cluster_projection", Context.MODE_PRIVATE))
+
+    companion object {
+        const val MIN_TARGET_FPS = 10
+        const val MIN_MANUAL_QUALITY = 55
+        private const val TARGET_FPS = "target_fps"
+        private const val MANUAL_QUALITY = "manual_jpeg_quality"
+        private const val USE_MANUAL = "use_manual_jpeg_quality"
+    }
+
+    val targetFps: Int
+        get() = (prefs.all[TARGET_FPS] as? Int)
+            ?.takeIf { it in MIN_TARGET_FPS..ClusterCompositorEngine.MAX_DYNAMIC_FPS }
+            ?: ClusterCompositorEngine.DEFAULT_DYNAMIC_FPS
+
+    val manualJpegQuality: Int
+        get() = (prefs.all[MANUAL_QUALITY] as? Int)
+            ?.takeIf { it in MIN_MANUAL_QUALITY..JpegBudgetController.MAX_QUALITY }
+            ?: JpegBudgetController.DEFAULT_QUALITY
+
+    val jpegQuality: Int
+        get() = if (prefs.all[USE_MANUAL] == true) manualJpegQuality else ClusterCompositorEngine.AUTO_JPEG_QUALITY
+
+    // 切回自动时保留上次手动值，方便下次切换。
+    fun saveEncoding(targetFps: Int, jpegQuality: Int) {
+        val manual = jpegQuality != ClusterCompositorEngine.AUTO_JPEG_QUALITY
+        val edit = prefs.edit().putInt(TARGET_FPS, targetFps).putBoolean(USE_MANUAL, manual)
+        if (manual) edit.putInt(MANUAL_QUALITY, jpegQuality)
+        edit.apply()
+    }
 
     val restoreProjection get() = prefs.getBoolean("restore_projection", true)
     val restoreSplash get() = prefs.getBoolean("restore_splash", true)

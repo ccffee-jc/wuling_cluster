@@ -44,4 +44,4 @@ python -B "$tool" check work/draft --draft
 | `hue`、`blur` | 色相 0 至 360，模糊 0 至 30 |
 | `shade` | `none`、`top`、`bottom`、`left`、`right`、`center`、`edges` |
 | `startMs`、`endMs`、`loop` | 起止毫秒，结束为 0 时播放到结尾。循环默认 true |
-| `fps`、`speed` | 上限 5、10、15、20、30 FPS。倍速 0.5、0.75、1、1.25、1.5、2 |
+| `fps`、`speed` | 上限 5、10、15、20、30、45、60 FPS，默认 15。需要兼容旧版 App 时选 30 FPS 或更低。倍速 0.5、0.75、1、1.25、1.5、2 |

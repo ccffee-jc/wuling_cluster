@@ -15,7 +15,7 @@ RANGES = {
     "vignette": (0, 100), "overlayOpacity": (0, 100), "shadeAmount": (0, 100), "zoom": (1, 5),
     "offsetX": (-1, 1), "offsetY": (-1, 1), "startMs": (0, 2**63-1), "endMs": (0, 2**63-1),
 }
-CHOICES = {"rotation": (0, 90, 180, 270), "speed": (.5, .75, 1, 1.25, 1.5, 2), "fps": (5, 10, 15, 20, 30)}
+CHOICES = {"rotation": (0, 90, 180, 270), "speed": (.5, .75, 1, 1.25, 1.5, 2), "fps": (5, 10, 15, 20, 30, 45, 60)}
 
 
 def inspect_video(name, raw):

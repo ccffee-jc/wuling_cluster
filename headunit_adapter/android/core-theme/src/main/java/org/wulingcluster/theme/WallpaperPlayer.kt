@@ -30,9 +30,13 @@ internal class WallpaperTimeline(startMs: Long, endMs: Long, durationMs: Long, p
     fun select(ptsUs: Long, elapsedUs: Long, fps: Int): Long? {
         if (ptsUs < fromUs || ptsUs >= untilUs) return null
         val whenUs = at(ptsUs)
-        val periodUs = 1_000_000L / fps.coerceIn(1, 30)
+        val rate = fps.coerceIn(1, WallpaperStyle.MAX_FPS)
+        val periodUs = (1_000_000L + rate - 1) / rate
         if (whenUs + 1 < nextUs || elapsedUs - whenUs >= periodUs) return null
-        nextUs = ((whenUs + 1) / periodUs + 1) * periodUs
+        // Use exact slots within each second. A rounded 16,667 us period drifts past 60 Hz timestamps.
+        val withinSecond = whenUs % 1_000_000L
+        val nextSlot = (withinSecond + 1) * rate / 1_000_000L + 1
+        nextUs = whenUs - withinSecond + (nextSlot * 1_000_000L + rate - 1) / rate
         return whenUs
     }
 

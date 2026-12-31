@@ -119,7 +119,7 @@ private class DataSubscriberInfo(
 
 /**
  * 车机聚合基座全局运行时单实例：
- * 统一管理 F510sAdapter(10010/10011)、主题仓库、30fps 合成引擎、AIDL 开放数据/视频总线及本地 WS/TCP 服务。
+ * 统一管理 F510sAdapter(10010/10011)、主题仓库、最高 60 fps 合成引擎、AIDL 开放数据/视频总线及本地 WS/TCP 服务。
  */
 object ClusterHubRuntime {
 
@@ -415,6 +415,8 @@ object ClusterHubRuntime {
                 _wsClientCount.value = telemetryWs.clientCount()
             },
         ).apply {
+            targetFps = projectionPrefs.targetFps
+            jpegQuality = projectionPrefs.jpegQuality
             setOutputMode(_outputMode.value)
             setIconProvider(AssetClusterIconProvider(appContext.assets, "f510s_icons"))
             widgetsAboveNormalVideo = _widgetsAboveVideo.value
@@ -682,6 +684,13 @@ object ClusterHubRuntime {
         themeRepo.exportThemeZip(themeId, outFile, staticCompatible)
         addLog("ok", "主题已导出: ${outFile.absolutePath}")
         return outFile
+    }
+
+    internal val lastManualJpegQuality get() = projectionPrefs.manualJpegQuality
+
+    // 只保存用户选择的目标值，链路降档、画质回退和静态精修不会改写偏好。
+    internal fun saveEncodingPreferences() {
+        projectionPrefs.saveEncoding(compositor.targetFps, compositor.jpegQuality)
     }
 
     fun setOutputMode(mode: ClusterOutputMode) {

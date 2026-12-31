@@ -22,7 +22,7 @@ import org.wulingcluster.sdk.VideoChannel
 
 /**
  * 常驻前台基座服务：
- * - 维持 10010/10011 双端口监听、30fps 合成推流与 10020/10021 本地开放端口
+ * - 维持 10010/10011 双端口监听、最高 60 fps 合成推流与 10020/10021 本地开放端口
  * - 对外暴露 IClusterDataService（开放车况数据）与 IClusterVideoService（零拷贝 Surface 视频合成）
  */
 class ClusterHubService : Service() {

@@ -5,11 +5,11 @@ internal class AdaptiveRenderLoad {
     private var level = 0
     val tier: Int get() = level
 
-    val roadMs: Long get() = interval(50, 80, 125)
+    val roadMs: Long get() = interval(ClusterCompositorEngine.MIN_DYNAMIC_INTERVAL_MS, 80, 125)
     val musicMs: Long get() = interval(250, 500, 1000)
     val ambientMs: Long get() = interval(100, 250, 1000)
     val previewMs: Long get() = interval(100, 200, 500)
-    val motionMs: Long get() = interval(33, 50, 100)
+    val motionMs: Long get() = interval(ClusterCompositorEngine.MIN_DYNAMIC_INTERVAL_MS, 50, 100)
 
     private fun interval(normal: Long, reduced: Long, minimal: Long) = when (tier) {
         0 -> normal
@@ -66,7 +66,7 @@ internal class AdaptiveRenderLoad {
         lastAcks = d.ackSamples
         lastFailures = d.sendFailures
 
-        // At 30 fps allow some jitter around 33 ms. Give recovery more time and headroom.
+        // Use sustained frame cost, not the requested frame rate, to shed optional work.
         // Process CPU is expressed in units of one core. Reduce decorative polling only.
         // Unlike a rolling ACK percentile, the latest receipt is evidence of a
         // current stall. Ignore stale samples and rebased counters after reconnect.

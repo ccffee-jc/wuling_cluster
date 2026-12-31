@@ -140,7 +140,7 @@ data class WallpaperStyle(
         require(color.matches(wallpaperColor) && endColor.matches(wallpaperColor) &&
             overlay.matches(wallpaperColor)) { "壁纸颜色应为 #RRGGBB 或 #AARRGGBB" }
         require(startMs >= 0 && (endMs == 0L || endMs > startMs) &&
-            speed in setOf(.5f, .75f, 1f, 1.25f, 1.5f, 2f) && fps in setOf(5, 10, 15, 20, 30)) { "壁纸播放参数无效" }
+            speed in setOf(.5f, .75f, 1f, 1.25f, 1.5f, 2f) && fps in FPS_OPTIONS) { "壁纸播放参数无效" }
         if (asset.isNotBlank()) {
             require(if (kind == "video") isWallpaperVideo(asset) else kind == "image" && isThemeImage(asset)) {
                 "壁纸素材类型无效"
@@ -183,6 +183,9 @@ data class WallpaperStyle(
     }
 
     companion object {
+        internal const val MAX_FPS = 60
+        val FPS_OPTIONS = listOf(5, 10, 15, 20, 30, 45, MAX_FPS)
+
         internal fun fromJson(o: JSONObject) = WallpaperStyle(
             kind = o.optString("kind", "image"),
             asset = o.optString("asset", ""),

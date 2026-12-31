@@ -98,7 +98,7 @@ class ClusterCompositorEngine(
         }
 
     @Volatile
-    var targetFps: Int = MAX_DYNAMIC_FPS
+    var targetFps: Int = DEFAULT_DYNAMIC_FPS
         set(value) {
             field = value.coerceIn(5, MAX_DYNAMIC_FPS)
             wake()
@@ -1042,7 +1042,10 @@ class ClusterCompositorEngine(
                 jpegBudgetController.currentEffectiveQuality() < jpegBudgetController.currentBaseQuality() ||
                     jpegBudgetController.currentConsecutiveFailures() > 0 ||
                     lastFrameDurationMs >= JpegBudgetController.DEFAULT_RETRY_BUDGET_MS
-            val navRoadIntervalMs = maxOf(load.roadMs, resolveNavRoadTickIntervalMs(targetFps, degraded = navRoadDegraded))
+            // One rate snapshot for all layers, including the ACK cap and preview-only throttle.
+            val outputFps = if (sending) pacing.fps(targetFps) else 10
+            val interval = 1000L / outputFps
+            val navRoadIntervalMs = maxOf(load.roadMs, resolveNavRoadTickIntervalMs(outputFps, degraded = navRoadDegraded))
             if (!navRoadActive) {
                 nextNavRoadTickMs = 0L
             } else if (nextNavRoadTickMs <= 0L) {
@@ -1055,12 +1058,6 @@ class ClusterCompositorEngine(
             val restorePreview = previewWanted && drawn.jpeg == null && pixels?.complete != true
             val revision = videoManager.revision
             val videoChanged = videoRevision != revision
-            val interval =
-                if (sending) {
-                    (1000L / pacing.fps(targetFps)).coerceAtLeast(MIN_DYNAMIC_INTERVAL_MS)
-                } else {
-                    100L
-                }
 
             val canPaintRegions = caps.usesL31SafetyTopBar && width == 1280 && height == 480 &&
                 pixels?.complete == true && !reset && !restorePreview && !trim && !videoChanged &&
@@ -1237,7 +1234,6 @@ class ClusterCompositorEngine(
                     stats.draw(System.nanoTime() - begin)
                     delivery.changed(now)
                     pendingPreview = previewWanted
-                    nextFrame = now + interval
                     videoRevision = revision
                     lastMode = currentMode
                     lastSafety = safety
@@ -1261,7 +1257,7 @@ class ClusterCompositorEngine(
                     overlayNeedsDate = barEnabled && !fullscreenVideo,
                 ) == true
                 val wallpaperLimit = if (trim) 0 else load.wallpaperFps(
-                    now, if (sending) pacing.fps(targetFps) else 10,
+                    now, outputFps,
                     inBackoff, jpegBudgetController.currentConsecutiveFailures(),
                     jpegBudgetController.currentEffectiveQuality() < jpegBudgetController.currentBaseQuality(),
                 )
@@ -1428,7 +1424,6 @@ class ClusterCompositorEngine(
                         stats.draw(System.nanoTime() - begin)
                         delivery.changed(now)
                         pendingPreview = previewWanted
-                        nextFrame = now + interval
                     }
                     videoRevision = revision
                     lastMode = currentMode
@@ -1441,10 +1436,11 @@ class ClusterCompositorEngine(
             }
 
             if (stats.rendered) {
-                earliestFrame = now + MIN_DYNAMIC_INTERVAL_MS
+                nextFrame = now + delivery.nextIntervalMs(outputFps)
+                earliestFrame = if (outputFps == MAX_DYNAMIC_FPS) nextFrame else now + MIN_DYNAMIC_INTERVAL_MS
             }
             if ((procedural && stats.rendered) || (scene?.needsMotionFrames == true && now >= nextMotion)) {
-                nextMotion = now + motionInterval
+                nextMotion = maxOf(nextFrame, now + motionInterval)
             }
             var next = minOf(scene?.nextBlink ?: Long.MAX_VALUE, wallpaper.next,
                 scene?.nextWallpaperChange ?: Long.MAX_VALUE)
@@ -1477,7 +1473,7 @@ class ClusterCompositorEngine(
                 }
             }
             if (navRoadActive && !inBackoff && nextNavRoadTickMs > 0L) {
-                next = minOf(next, nextNavRoadTickMs)
+                next = minOf(next, maxOf(nextFrame, nextNavRoadTickMs))
             }
 
             // 防 TOCTOU：渲染期间若 10010 刚连接且本帧为模拟导航，严禁推流上车
@@ -1985,8 +1981,9 @@ class ClusterCompositorEngine(
     companion object {
         const val AUTO_JPEG_QUALITY = 0
         const val DEFAULT_SHOW_SAFETY_OVERLAY = false
-        internal const val MAX_DYNAMIC_FPS = 30
-        private const val MIN_DYNAMIC_INTERVAL_MS = 1000L / MAX_DYNAMIC_FPS
+        const val DEFAULT_DYNAMIC_FPS = 30
+        const val MAX_DYNAMIC_FPS = 60
+        internal const val MIN_DYNAMIC_INTERVAL_MS = 1000L / MAX_DYNAMIC_FPS
         private const val SAFETY_OVERLAY_DIRTY_HEIGHT = F510sSafetyOverlayRenderer.BODY_TOP
         const val L31_DYNAMIC_TICK_INTERVAL_MS = 250L
 
@@ -1998,7 +1995,7 @@ class ClusterCompositorEngine(
 
         const val MUSIC_SIGNAL_POLL_MS = 200L
         const val MEDIA_AMBIENT_TICK_MS = 100L
-        const val NAV_ROAD_TICK_INTERVAL_MS = 50L
+        const val NAV_ROAD_TICK_INTERVAL_MS = MIN_DYNAMIC_INTERVAL_MS
         const val NAV_ROAD_DEGRADED_INTERVAL_MS = 125L
         const val NAV_STRICT_MAX_JPEG_BYTES_EXCLUSIVE = 384_000
         const val STATIC_KEEPALIVE_MS = 1000L
@@ -2274,7 +2271,7 @@ class ClusterCompositorEngine(
             return first.takeUnless { it == Long.MAX_VALUE }
         }
 
-        /** 计算导航视觉截止点唤醒延迟：仅导航主题且存在有限截止点时返回 max(50ms, deadline - nowMs)。 */
+        /** 仅导航主题的有限截止点需要唤醒，最短延迟跟随合成器的最小帧间隔。 */
         internal fun computeNavDeadlineDelayMs(
             usesNavProtocol: Boolean,
             nextVisualDeadlineElapsedMs: Long,
@@ -2305,7 +2302,7 @@ class ClusterCompositorEngine(
                 hasOutputConsumer &&
                 !inBackoff
 
-        /** 解析导航道路节拍间隔：常态 20fps(50ms)，降档 8fps(125ms)，若全局 FPS 更低则服从全局间隔。 */
+        /** 道路常态跟随实际输出上限，降档时最多 8 fps。合成器统一处理毫秒取整。 */
         internal fun resolveNavRoadTickIntervalMs(
             targetFps: Int,
             degraded: Boolean,

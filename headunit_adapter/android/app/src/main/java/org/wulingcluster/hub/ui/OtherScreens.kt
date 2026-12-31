@@ -35,7 +35,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import org.wulingcluster.hub.ClusterHubRuntime
+import org.wulingcluster.hub.ProjectionPreferences
 import org.wulingcluster.protocol.TargetRegistry
 import org.wulingcluster.protocol.Xg10Protocol
 import org.wulingcluster.renderer.ClusterCompositorEngine
@@ -284,7 +286,7 @@ fun SettingsScreen() {
     val auto = ClusterCompositorEngine.AUTO_JPEG_QUALITY
     var quality by remember { mutableIntStateOf(ClusterHubRuntime.compositor.jpegQuality) }
     var manualQuality by remember {
-        mutableIntStateOf(if (quality == auto) JpegBudgetController.DEFAULT_QUALITY else quality)
+        mutableIntStateOf(if (quality == auto) ClusterHubRuntime.lastManualJpegQuality else quality)
     }
     var targetFps by remember { mutableIntStateOf(ClusterHubRuntime.compositor.targetFps) }
 
@@ -364,10 +366,11 @@ fun SettingsScreen() {
                     Slider(
                         value = targetFps.toFloat(),
                         onValueChange = {
-                            targetFps = it.toInt()
+                            targetFps = it.roundToInt()
                             ClusterHubRuntime.compositor.targetFps = targetFps
                         },
-                        valueRange = 10f..30f,
+                        onValueChangeFinished = ClusterHubRuntime::saveEncodingPreferences,
+                        valueRange = ProjectionPreferences.MIN_TARGET_FPS.toFloat()..ClusterCompositorEngine.MAX_DYNAMIC_FPS.toFloat(),
                         colors = SliderDefaults.colors(thumbColor = BizColors.Accent, activeTrackColor = BizColors.Accent),
                     )
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -382,6 +385,7 @@ fun SettingsScreen() {
                             onClick = {
                                 quality = if (quality == auto) manualQuality else auto
                                 ClusterHubRuntime.compositor.jpegQuality = quality
+                                ClusterHubRuntime.saveEncodingPreferences()
                             },
                         )
                     }
@@ -389,11 +393,12 @@ fun SettingsScreen() {
                         Slider(
                             value = quality.toFloat(),
                             onValueChange = {
-                                manualQuality = it.toInt()
+                                manualQuality = it.roundToInt()
                                 quality = manualQuality
                                 ClusterHubRuntime.compositor.jpegQuality = quality
                             },
-                            valueRange = 55f..JpegBudgetController.MAX_QUALITY.toFloat(),
+                            onValueChangeFinished = ClusterHubRuntime::saveEncodingPreferences,
+                            valueRange = ProjectionPreferences.MIN_MANUAL_QUALITY.toFloat()..JpegBudgetController.MAX_QUALITY.toFloat(),
                             colors = SliderDefaults.colors(thumbColor = BizColors.Accent, activeTrackColor = BizColors.Accent),
                         )
                     }

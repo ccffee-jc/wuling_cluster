@@ -20,6 +20,20 @@ internal class FrameSchedule {
     private var attempted = false
     private var pendingChange = 0L
     private var lastRequest: Int? = null
+    private var cadenceFps = 0
+    private var remainder = 0
+
+    // Advance only on a real draw. Round cumulative time up (60 fps = 17, 17, 16 ms)
+    // without catching up after a stall or advancing the phase on an idle wake-up.
+    fun nextIntervalMs(fps: Int): Long {
+        if (fps != cadenceFps) {
+            cadenceFps = fps
+            remainder = fps - 1
+        }
+        val ticks = 1000 + remainder
+        remainder = ticks % fps
+        return (ticks / fps).toLong()
+    }
 
     fun requestQuality(request: Int, now: Long) {
         if (lastRequest == request) return
