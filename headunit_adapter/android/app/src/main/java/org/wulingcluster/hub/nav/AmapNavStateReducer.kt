@@ -719,11 +719,33 @@ class AmapNavStateReducer {
 
     private fun NavTrafficLightData.withoutUntimedGreen(confirmedBy: NavTrafficLightData? = null): NavTrafficLightData? {
         if (!isUntimedGreen() && items.none { it.isUntimedGreen() }) return this
-        fun confirmed(direction: Int): Boolean = confirmedBy != null &&
-            ((confirmedBy.dir == direction && confirmedBy.isUntimedGreen()) ||
-                confirmedBy.items.any { it.dir == direction && it.isUntimedGreen() })
-        if (items.isEmpty()) return if (confirmed(dir)) this else null
-        val remaining = items.filterNot { it.isUntimedGreen() && !confirmed(it.dir) }
+        // 高德原生 13012 广播的绿灯通行项经旧协议归一为 status=2/red=0/green=0，且不带
+        // greenWithoutCountdown 标记（该标记仅 80189 通道设置），且广播按方向单灯逐条发送。
+        // 因此跨通道确认采用「提及且未确认才剥，未提及保留」：
+        // - 双零绿灯项按值视为确认（等价于 AIDL 无秒绿灯），混合灯组（带秒灯 + 无秒绿灯）不再被剥；
+        // - 广播未提及的方向保留 AIDL 权威值（桥按 1Hz 跟随原生数据自纠，不会产生残灯）；
+        // - 广播明确提及且灯色相悖（如转红/灭灯）才剥离。
+        // 显式灭灯与过期撤销路径（confirmedBy=null）语义不变，仍剥除全部无秒绿灯。
+        fun isValueZeroGreen(status: Int, red: Int, green: Int) = status == 2 && red == 0 && green == 0
+        fun mentioned(direction: Int): Boolean = confirmedBy != null && (
+            confirmedBy.items.any { it.dir == direction } ||
+                (confirmedBy.items.isEmpty() && confirmedBy.dir == direction)
+            )
+        fun confirmed(direction: Int): Boolean = confirmedBy != null && (
+            (confirmedBy.dir == direction && (
+                confirmedBy.isUntimedGreen() ||
+                    (confirmedBy.items.isEmpty() &&
+                        isValueZeroGreen(confirmedBy.status, confirmedBy.redCountDownSec, confirmedBy.greenLastSec))
+                )) ||
+                confirmedBy.items.any {
+                    it.dir == direction &&
+                        (it.isUntimedGreen() || isValueZeroGreen(it.status, it.redCountDownSec, it.greenLastSec))
+                }
+            )
+        fun stripUntimed(direction: Int): Boolean =
+            confirmedBy == null || (mentioned(direction) && !confirmed(direction))
+        if (items.isEmpty()) return if (stripUntimed(dir)) null else this
+        val remaining = items.filterNot { it.isUntimedGreen() && stripUntimed(it.dir) }
         if (remaining.size == items.size) return this
         val primary = remaining.firstOrNull { it.dir == 2 } ?: remaining.firstOrNull() ?: return null
         return copy(
