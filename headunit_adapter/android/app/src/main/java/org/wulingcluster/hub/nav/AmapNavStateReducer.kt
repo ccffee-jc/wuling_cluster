@@ -1,5 +1,27 @@
 package org.wulingcluster.hub.nav
 
+import org.wulingcluster.hub.nav.AmapNavStateReducer.Companion.AIDL_PREFERENCE_WINDOW_MS
+import org.wulingcluster.hub.nav.AmapNavStateReducer.Companion.CRUISE_EXIT_CONFIRM_MS
+import org.wulingcluster.hub.nav.AmapNavStateReducer.Companion.END_BARRIER_MS
+import org.wulingcluster.hub.nav.AmapNavStateReducer.Companion.LANE_TURN_PREFETCH_GRACE_MS
+import org.wulingcluster.hub.nav.AmapNavStateReducer.Companion.TRAIL_MAX_AGE_MS
+import org.wulingcluster.hub.nav.AmapNavStateReducer.Companion.TRAIL_MAX_DISTANCE_M
+import org.wulingcluster.hub.nav.AmapNavStateReducer.Companion.TRAIL_MAX_POINTS
+import org.wulingcluster.hub.nav.AmapNavStateReducer.Companion.TRAIL_MIN_STEP_M
+import org.wulingcluster.hub.nav.AmapNavStateReducer.Companion.TRAIL_REANCHOR_GAP_MS
+import org.wulingcluster.hub.nav.AmapNavStateReducer.Companion.TRAIL_REANCHOR_JUMP_M
+import org.wulingcluster.hub.nav.AmapNavStateReducer.Companion.TTL_CAMERA_MS
+import org.wulingcluster.hub.nav.AmapNavStateReducer.Companion.TTL_GUIDE_MS
+import org.wulingcluster.hub.nav.AmapNavStateReducer.Companion.TTL_LANES_MS
+import org.wulingcluster.hub.nav.AmapNavStateReducer.Companion.TTL_LOCATION_MS
+import org.wulingcluster.hub.nav.AmapNavStateReducer.Companion.TTL_MANEUVER_MS
+import org.wulingcluster.hub.nav.AmapNavStateReducer.Companion.TTL_OEM_STOPPED_GUIDE_MS
+import org.wulingcluster.hub.nav.AmapNavStateReducer.Companion.TTL_REGULAR_CAMERA_MS
+import org.wulingcluster.hub.nav.AmapNavStateReducer.Companion.TTL_ROUTE_OVERVIEW_MS
+import org.wulingcluster.hub.nav.AmapNavStateReducer.Companion.TTL_SAFETY_MS
+import org.wulingcluster.hub.nav.AmapNavStateReducer.Companion.TTL_TMC_MS
+import org.wulingcluster.hub.nav.AmapNavStateReducer.Companion.TTL_TRAFFIC_LIGHT_MS
+import org.wulingcluster.hub.nav.AmapNavStateReducer.Companion.haversineMeters
 import org.wulingcluster.sdk.ClusterNavSnapshot
 import org.wulingcluster.sdk.NavCameraAlertData
 import org.wulingcluster.sdk.NavChannelSource
@@ -27,16 +49,11 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/**
- * 单写者高德导航归并状态机（纯 JVM 可测，无 Android/Binder 依赖）。
- * - 正交三态：connectionState/sourceEpoch、routeEpoch、NavMode（巡航与导航分离维护）；
- * - 结束屏障：state=9/11/12/35 后 2.5s 内拦截迟到引导/车道包防旧导航复活；
- * - 双通道无缝切主：每子域并存 AIDL 与 BROADCAST 两路候选，AIDL 1.5s 内新鲜优先，超时立即切未过期 BROADCAST；
- * - 主动 TTL 过期、轨迹环形缓冲重锚定与 visibleVersion 可见变更去重。
- */
-class AmapNavStateReducer(
-    private val localTime: () -> ZonedDateTime = { ZonedDateTime.now() },
-) {
+private fun ParsedNavEvent.isFactoryBinder() = source == NavChannelSource.AIDL &&
+    protocolId in PsmapNavSession.PROTO_STATE..PsmapNavSession.PROTO_TMC
+
+/** 每张地图独立保留候选。后台地图按原始收包时间过期，重新选中时不重放报文、不延长时限。 */
+private class NavMapSession(private val localTime: () -> ZonedDateTime) {
 
     // 只在有效引导到达时估算。刷新画面或重选通道时沿用同一时刻，避免到达时间随每次重绘后移。
     private fun arrivalText(guide: NavGuideData): String {
@@ -52,14 +69,6 @@ class AmapNavStateReducer(
     }
 
     private val oemRoute = OemRouteOverlay()
-    private var oemConnected = false
-
-    internal fun setOemConnected(value: Boolean, nowElapsedMs: Long): Boolean {
-        val changed = oemConnected != value
-        oemConnected = value
-        if (!value) oemRoute.clear()
-        return rebuildSnapshot(nowElapsedMs).second || changed
-    }
 
     private class DualChannelSlot<T> {
         var aidl: T? = null
@@ -79,14 +88,11 @@ class AmapNavStateReducer(
         }
     }
 
-    private var sourceEpoch = 0L
     private var routeEpoch = 0L
-    private var visibleVersion = 0L
-
     private var isNavigating = false
     private var isCruising = false
-    private var oemBroadcastCruise = false
-    private var broadcastHasEta = false
+    var broadcastHasEta = false
+        private set
     private var cruiseStartedAfterNavEnd = false
     // 普通巡航的路名不设超时。仅在疑似退出、数据源更换或空巡航时等待新的巡航证据。
     private var cruiseRecheckAtMs = Long.MAX_VALUE
@@ -107,22 +113,6 @@ class AmapNavStateReducer(
     private data class ExitHint(val primary: Boolean, val atMs: Long)
     private var lastExitHint: ExitHint? = null
     private var pendingAutoExitAtMs = Long.MAX_VALUE
-
-    private var connectionState = NavConnectionState.STOPPED
-    private var aidlBound = false
-    private var aidlPackets = 0L
-    private var broadcastPackets = 0L
-    private var lastProtocolId = 0
-    private val seenProtocolIds = LinkedHashSet<Int>()
-    private var lastPacketElapsedMs = 0L
-    private var lastError = ""
-
-    private data class LightVisibleItem(
-        val dir: Int,
-        val status: Int,
-        val remainingSec: Int,
-        val waitRound: Int,
-    )
 
     private val guides = NavGuideArbitrator()
     private val lanesSlot = DualChannelSlot<NavLaneData>()
@@ -152,159 +142,69 @@ class AmapNavStateReducer(
     private val trailBuffer = ArrayDeque<NavTrailPoint>()
     private var cachedTrail: List<NavTrailPoint>? = null
     private var roadDeadline = Long.MAX_VALUE
-    private var lastCommittedLightSignature: List<LightVisibleItem> = emptyList()
-    private var cachedSnapshot = ClusterNavSnapshot.EMPTY
-    private var lastNextDeadlineElapsedMs = Long.MAX_VALUE
-
-    /** 最近一次 applyEvent 是否引起了仪表可见字段变更。 */
-    var lastEventChangedVisible: Boolean = false
+    var frame = ClusterNavSnapshot.EMPTY
         private set
+    private var dirty = false
 
-    fun currentSnapshot(): ClusterNavSnapshot = cachedSnapshot
+    val hasRoute: Boolean get() = frame.mode == NavMode.NAVIGATING &&
+        (guides.current != null || oemRoute.hasGuide)
+    val hasPerception: Boolean get() = frame.trafficLight != null || frame.camera != null ||
+        frame.lanes != null || frame.safetyAlert != null
+    val hasCruise: Boolean get() = frame.mode == NavMode.CRUISE &&
+        (frame.guide != null || hasPerception)
 
-    fun nextDeadlineElapsedMs(): Long = lastNextDeadlineElapsedMs
+    fun prefersAidl(now: Long) = now <= aidlGuidePreferredUntilMs
 
-    /** 仅在车速过零或车况失联时重算，不用增加轮询定时器。 */
-    internal fun setVehicleStopped(stopped: Boolean, nowElapsedMs: Long): Boolean {
-        vehicleStopped = stopped
-        if (stopped) return false
-        if (movingExpiryMs == Long.MAX_VALUE) {
-            if (oemRoute.nextDeadline() == Long.MAX_VALUE) return false
-            return onTick(nowElapsedMs) != null
-        }
-        navigationExpiresAtMs = movingExpiryMs
-        movingExpiryMs = Long.MAX_VALUE
-        return onTick(nowElapsedMs) != null
+    fun supplement(base: ClusterNavSnapshot, hasEta: Boolean) = oemRoute.overlay(base, hasEta)
+
+    fun disconnectBinder() {
+        oemRoute.clear()
+        dirty = true
     }
 
-    fun updateConnectionState(
-        state: NavConnectionState,
-        aidlBound: Boolean,
-        lastError: String = this.lastError,
-        bumpSourceEpoch: Boolean = false,
-        nowElapsedMs: Long = lastPacketElapsedMs,
-    ): ClusterNavSnapshot {
-        val prevState = this.connectionState
-        val lostAidl = prevState == NavConnectionState.READY && this.aidlBound && !aidlBound
-        this.connectionState = state
-        this.aidlBound = aidlBound
-        this.lastError = lastError.take(MAX_ERROR_LEN)
+    fun setStopped(stopped: Boolean) {
+        vehicleStopped = stopped
+        if (stopped) return
+        if (movingExpiryMs != Long.MAX_VALUE) {
+            navigationExpiresAtMs = movingExpiryMs
+            movingExpiryMs = Long.MAX_VALUE
+        }
+        dirty = true
+    }
+
+    fun connectionChanged(bumpSourceEpoch: Boolean, nowElapsedMs: Long): Long {
+        dirty = true
         if (bumpSourceEpoch) {
             resumeEmptyCruiseOnLight = false
-            this.sourceEpoch++
             pendingManeuver = null
             clearExitHints()
             autoEndBarrierUntilMs = 0L
             aidlGuidePreferredUntilMs = -1L
         }
-        if (isCruising && !isNavigating && (bumpSourceEpoch || lostAidl)) {
+        if (isCruising && !isNavigating) {
             // READY 会补查 30407。反复重试不能无限延长旧会话，且静默时也必须唤醒定时器。
             cruiseRecheckAtMs = minOf(cruiseRecheckAtMs, nowElapsedMs + TTL_GUIDE_MS)
-            lastNextDeadlineElapsedMs = minOf(lastNextDeadlineElapsedMs, cruiseRecheckAtMs)
-            roadDeadline = minOf(roadDeadline, cruiseRecheckAtMs)
         }
-        val diagnostics = buildDiagnostics()
-        val isStandby = !isNavigating && !isCruising
-        // A new source resets the road animation even when the vehicle is stationary.
-        val connectionVisible = (isStandby && prevState != state) || bumpSourceEpoch
-        if (connectionVisible) {
-            visibleVersion++
-        }
-        cachedSnapshot = cachedSnapshot.copy(
-            sourceEpoch = sourceEpoch,
-            visibleVersion = visibleVersion,
-            roadVisibleVersion = if (connectionVisible) visibleVersion else cachedSnapshot.roadVisibleVersion ?: 0L,
-            nextVisualDeadlineElapsedMs = lastNextDeadlineElapsedMs,
-            roadDeadlineElapsedMs = roadDeadline,
-            diagnostics = diagnostics,
-        )
-        lastEventChangedVisible = connectionVisible
-        return cachedSnapshot
+        return cruiseRecheckAtMs
     }
 
-    fun reset(): ClusterNavSnapshot {
-        oemConnected = false
-        oemRoute.clear()
-        vehicleStopped = false
-        isNavigating = false
-        isCruising = false
-        cruiseStopBarrierUntilMs = 0L
-        resumeEmptyCruiseOnLight = false
-        roadDeadline = Long.MAX_VALUE
-        isSimulation = false
-        endBarrierUntilElapsedMs = 0L
-        autoEndBarrierUntilMs = 0L
-        routeEnded = false
-        routeEpoch++
-        connectionState = NavConnectionState.STOPPED
-        aidlBound = false
-        aidlPackets = 0L
-        broadcastPackets = 0L
-        lastProtocolId = 0
-        seenProtocolIds.clear()
-        lastPacketElapsedMs = 0L
-        lastError = ""
-        clearNavSubdomains()
-        locationSlot.clear()
-        trailBuffer.clear()
-        cachedTrail = null
-        lastCommittedLightSignature = emptyList()
-        lastNextDeadlineElapsedMs = Long.MAX_VALUE
-        val next = ClusterNavSnapshot(
-            sourceEpoch = sourceEpoch,
-            routeEpoch = routeEpoch,
-            visibleVersion = visibleVersion + 1L,
-            roadVisibleVersion = visibleVersion + 1L,
-            roadDeadlineElapsedMs = Long.MAX_VALUE,
-            mode = NavMode.STANDBY,
-            diagnostics = buildDiagnostics(),
-        )
-        visibleVersion = next.visibleVersion
-        cachedSnapshot = next
-        lastEventChangedVisible = true
-        return next
-    }
-
-    /** Called only between deadlines, for consecutive points on the same input channel.
-     * Preserve arbitration, timestamps and trajectory. The pump calls onTick before any
-     * other event or publication to build a single immutable snapshot for this batch. */
-    internal fun accumulateLocation(event: ParsedNavEvent.LocationUpdate, atMs: Long) {
-        check(atMs < lastNextDeadlineElapsedMs)
-        recordDiagnostics(event, atMs)
+    fun accumulateLocation(event: ParsedNavEvent.LocationUpdate, atMs: Long) {
+        dirty = true
         applyLocation(event, atMs)
     }
 
-    fun applyEvent(event: ParsedNavEvent, nowElapsedMs: Long): ClusterNavSnapshot {
-        // 定时回调可能排在新报文之后，必须先结算上一条路线，不能用新引导给已过期路线续期。
-        expireSessions(nowElapsedMs)
-        recordDiagnostics(event, nowElapsedMs)
+    fun accept(event: ParsedNavEvent, nowElapsedMs: Long) {
+        dirty = true
         val inEndBarrier = nowElapsedMs < endBarrierUntilElapsedMs || nowElapsedMs < autoEndBarrierUntilMs
 
         // 这四个内部编号只由已校验的原车 Binder 产生，普通广播不能伪装此通道。
-        if (event.source == NavChannelSource.AIDL && event.protocolId in PsmapNavSession.PROTO_STATE..PsmapNavSession.PROTO_TMC) {
-            if (!inEndBarrier && nowElapsedMs > aidlGuidePreferredUntilMs &&
-                guides.current?.source != NavChannelSource.AIDL && !isSimulation) {
-                // 部分原车地图从广播巡航切到 Binder 引导时不再发送巡航结束。
-                // 只有完整的路线帧可接替原车巡航，单独的状态、附件或其它地图不能抢占。
-                if (isCruising && !isNavigating && oemBroadcastCruise && curRoadSource != NavChannelSource.AIDL &&
-                    event is ParsedNavEvent.GuideUpdate && !event.partialGuide && event.isNavigationPacket &&
-                    event.guide.routeRemainDis > 0) {
-                    stopCruise(enteringRoute = true)
-                }
-                if (!isCruising || isNavigating) oemRoute.accept(event, nowElapsedMs, vehicleStopped, ::arrivalText)
+        if (event.isFactoryBinder()) {
+            if (!inEndBarrier && !isSimulation) {
+                oemRoute.accept(event, nowElapsedMs, vehicleStopped, ::arrivalText)
+                // 仅有效的完整引导可以结束同一地图的旧巡航。
+                if (isCruising && !isNavigating && oemRoute.hasGuide) stopCruise(enteringRoute = true)
             }
-            val result = rebuildSnapshot(nowElapsedMs)
-            lastEventChangedVisible = result.second
-            return result.first
-        }
-
-        // 双地图同时运行时，原车状态、巡航和路线包均不能打断新鲜的官方引导。
-        val oemPacket = (event is ParsedNavEvent.GuideUpdate && event.oemBroadcast) ||
-            (event is ParsedNavEvent.StateUpdate && event.oemBroadcast)
-        if (oemPacket && nowElapsedMs <= aidlGuidePreferredUntilMs) {
-            val result = rebuildSnapshot(nowElapsedMs)
-            lastEventChangedVisible = result.second
-            return result.first
+            return
         }
         when (event) {
             is ParsedNavEvent.StateUpdate -> {
@@ -320,14 +220,17 @@ class AmapNavStateReducer(
                 val effectiveNavPacket = event.isNavigationPacket && event.guideType != 2
                 val changedDestination = effectiveNavPacket && conflictsWithDestination(event.guide.endPoiName)
                 // 槽位优先级只影响显示；还须避免旧广播先于选槽就撤销 AIDL 巡航或切回旧终点。
-                val conflictingBroadcast = event.source == NavChannelSource.BROADCAST &&
-                    nowElapsedMs <= aidlGuidePreferredUntilMs && effectiveNavPacket &&
-                    (!isNavigating || changedDestination || guides.isPreviousJunction(event.guide))
+                val conflictingBroadcast = event.source == NavChannelSource.BROADCAST && prefersAidl(nowElapsedMs) &&
+                    when {
+                        event.guideType == 2 -> isNavigating
+                        effectiveNavPacket -> !isNavigating || changedDestination || guides.isPreviousJunction(event.guide)
+                        else -> false
+                    }
                 val staleCruise = !effectiveNavPacket && nowElapsedMs < cruiseStopBarrierUntilMs
                 if ((!inEndBarrier || event.guideType == 2) && !conflictingBroadcast && !staleCruise) {
                     if (event.guideType == 2) {
                         if (isNavigating) leaveNavigation()
-                        confirmCruise(nowElapsedMs, event.oemBroadcast)
+                        confirmCruise(nowElapsedMs)
                     } else if (effectiveNavPacket) {
                         // 两次明确终点不同，即便退出通知丢失或仍在确认期，也不能续用原路线。
                         if (changedDestination) clearRoadFallback()
@@ -347,10 +250,9 @@ class AmapNavStateReducer(
                         (event.guide.limitedSpeed > 0 || event.camera?.active == true)
                     ) {
                         // 旧版冷接入可能没有 type；只有路名的普通定位不能启动或恢复巡航。
-                        confirmCruise(nowElapsedMs, event.oemBroadcast)
+                        confirmCruise(nowElapsedMs)
                     }
                     if (event.source == NavChannelSource.AIDL && (effectiveNavPacket || event.guideType == 2)) {
-                        oemRoute.clear()
                         aidlGuidePreferredUntilMs = nowElapsedMs + AIDL_PREFERENCE_WINDOW_MS
                     }
 
@@ -388,7 +290,7 @@ class AmapNavStateReducer(
                 }
             }
             is ParsedNavEvent.ManeuverVectorUpdate -> {
-                if (isNavigating && (event.maneuver.routeEpoch == 0L || event.maneuver.routeEpoch == routeEpoch)) {
+                if (isNavigating) {
                     pendingManeuver = event.maneuver.copy(
                         routeEpoch = routeEpoch,
                         updatedAtElapsedMs = nowElapsedMs,
@@ -464,17 +366,6 @@ class AmapNavStateReducer(
             is ParsedNavEvent.RoadNameUpdate -> recordRoad(event.curRoadName, event.source, nowElapsedMs)
             is ParsedNavEvent.UnhandledPacket -> Unit
         }
-
-        val result = rebuildSnapshot(nowElapsedMs)
-        lastEventChangedVisible = result.second
-        return result.first
-    }
-
-    /** 主动到期、双通道切换、轨迹时间窗裁剪与红绿灯跨秒推进；无可见变化时返回 null。 */
-    fun onTick(nowElapsedMs: Long): ClusterNavSnapshot? {
-        expireSessions(nowElapsedMs)
-        val result = rebuildSnapshot(nowElapsedMs)
-        return if (result.second) result.first else null
     }
 
     private fun applyStateUpdate(event: ParsedNavEvent.StateUpdate, nowElapsedMs: Long) {
@@ -500,7 +391,7 @@ class AmapNavStateReducer(
                 endBarrierUntilElapsedMs = nowElapsedMs + END_BARRIER_MS
                 autoEndBarrierUntilMs = 0L
             }
-            NavStateKind.CRUISE_START -> confirmCruise(nowElapsedMs, event.oemBroadcast)
+            NavStateKind.CRUISE_START -> if (!oemRoute.hasGuide) confirmCruise(nowElapsedMs)
             NavStateKind.CRUISE_STOP -> {
                 stopCruise()
                 cruiseStopBarrierUntilMs = nowElapsedMs + END_BARRIER_MS
@@ -510,8 +401,7 @@ class AmapNavStateReducer(
         }
     }
 
-    private fun confirmCruise(nowElapsedMs: Long, oemBroadcast: Boolean = false) {
-        oemBroadcastCruise = oemBroadcast
+    private fun confirmCruise(nowElapsedMs: Long) {
         oemRoute.clear()
         resumeEmptyCruiseOnLight = false
         isCruising = true
@@ -522,7 +412,6 @@ class AmapNavStateReducer(
     }
 
     private fun stopCruise(allowLightResume: Boolean = false, enteringRoute: Boolean = false) {
-        oemBroadcastCruise = false
         resumeEmptyCruiseOnLight = allowLightResume
         isCruising = false
         cruiseStartedAfterNavEnd = false
@@ -1156,42 +1045,6 @@ class AmapNavStateReducer(
         }
     }
 
-    private fun recordDiagnostics(event: ParsedNavEvent, nowElapsedMs: Long) {
-        when (event.source) {
-            NavChannelSource.AIDL -> aidlPackets++
-            NavChannelSource.BROADCAST -> broadcastPackets++
-            else -> Unit
-        }
-        lastPacketElapsedMs = nowElapsedMs
-        if (event.protocolId > 0) {
-            lastProtocolId = event.protocolId
-            if (!seenProtocolIds.contains(event.protocolId)) {
-                if (seenProtocolIds.size >= MAX_SEEN_PROTOCOLS) {
-                    val it = seenProtocolIds.iterator()
-                    if (it.hasNext()) {
-                        it.next()
-                        it.remove()
-                    }
-                }
-                seenProtocolIds.add(event.protocolId)
-            }
-        }
-    }
-
-    private fun buildDiagnostics(): NavDiagnostics = NavDiagnostics(
-        connectionState = connectionState,
-        aidlBound = aidlBound,
-        oemAidlBound = oemConnected,
-        aidlPackets = aidlPackets,
-        broadcastPackets = broadcastPackets,
-        lastProtocolId = lastProtocolId,
-        seenProtocolIds = seenProtocolIds.toList(),
-        lastPacketElapsedMs = lastPacketElapsedMs,
-        lastError = lastError,
-        turnStatus = guides.status,
-        pendingVectorIcon = pendingManeuver?.iconId,
-    )
-
     private fun <T> pickActive(
         slot: DualChannelSlot<T>,
         nowElapsedMs: Long,
@@ -1240,7 +1093,10 @@ class AmapNavStateReducer(
         return d
     }
 
-    private fun rebuildSnapshot(nowElapsedMs: Long): Pair<ClusterNavSnapshot, Boolean> {
+    fun refresh(nowElapsedMs: Long) {
+        if (!dirty && nowElapsedMs < frame.nextVisualDeadlineElapsedMs) return
+        dirty = false
+        expireSessions(nowElapsedMs)
         pruneTrailByAge(nowElapsedMs)
 
         val mode = when {
@@ -1308,14 +1164,8 @@ class AmapNavStateReducer(
 
         oemRoute.expire(nowElapsedMs, vehicleStopped)
         val deadline = computeNextDeadline(nowElapsedMs, light)
-        lastNextDeadlineElapsedMs = deadline
-
-        val lightSigNow = buildLightVisibleSignature(light, nowElapsedMs)
-
-        val candidate = oemRoute.overlay(ClusterNavSnapshot(
-            sourceEpoch = sourceEpoch,
+        frame = oemRoute.overlay(ClusterNavSnapshot(
             routeEpoch = routeEpoch,
-            visibleVersion = visibleVersion,
             mode = mode,
             isSimulation = isSimulation,
             isDemo = false,
@@ -1329,22 +1179,9 @@ class AmapNavStateReducer(
             location = location,
             nextVisualDeadlineElapsedMs = deadline,
             roadDeadlineElapsedMs = roadDeadline,
-            roadVisibleVersion = cachedSnapshot.roadVisibleVersion ?: 0L,
-            diagnostics = buildDiagnostics(),
+            diagnostics = NavDiagnostics(turnStatus = guides.status, pendingVectorIcon = pendingManeuver?.iconId),
             safetyAlert = safety,
         ), broadcastHasEta)
-
-        val roadChanged = hasRoadChange(cachedSnapshot, candidate, lastCommittedLightSignature, lightSigNow)
-        val visibleChanged = roadChanged || !sameLocationVisible(cachedSnapshot.location, candidate.location)
-        cachedSnapshot = if (visibleChanged) {
-            visibleVersion++
-            lastCommittedLightSignature = lightSigNow
-            candidate.copy(
-                visibleVersion = visibleVersion,
-                roadVisibleVersion = if (roadChanged) visibleVersion else candidate.roadVisibleVersion,
-            )
-        } else candidate
-        return cachedSnapshot to visibleChanged
     }
 
     private fun pickActiveLight(nowElapsedMs: Long): NavTrafficLightData? {
@@ -1372,30 +1209,6 @@ class AmapNavStateReducer(
             (nowElapsedMs - aidlLightRevokeWatermarkElapsedMs) <= AIDL_PREFERENCE_WINDOW_MS
         if (b != null && !broadcastSuppressedByAidlOff) return b
         return a
-    }
-
-    private fun buildLightVisibleSignature(
-        light: NavTrafficLightData?,
-        nowElapsedMs: Long,
-    ): List<LightVisibleItem> {
-        if (light == null || light.isExpiredAt(nowElapsedMs)) return emptyList()
-        if (light.items.isNotEmpty()) {
-            val out = ArrayList<LightVisibleItem>(light.items.size)
-            for (i in 0 until light.items.size) {
-                val item = light.items[i]
-                val rem = light.itemRemainingSec(item, nowElapsedMs)
-                if (item.status == 3 || rem > 0 || light.isUntimedGreenActive(nowElapsedMs, item)) {
-                    out.add(LightVisibleItem(item.dir, item.status, rem, item.waitRound))
-                }
-            }
-            return out
-        }
-        val rem = light.effectiveLightRemainingSec(nowElapsedMs)
-        return if (light.status == 3 || rem > 0 || light.isUntimedGreenActive(nowElapsedMs)) {
-            listOf(LightVisibleItem(light.dir, light.status, rem, light.waitRound))
-        } else {
-            emptyList()
-        }
     }
 
     private fun computeNextDeadline(nowElapsedMs: Long, activeLight: NavTrafficLightData?): Long {
@@ -1452,6 +1265,334 @@ class AmapNavStateReducer(
             }
         }
         return d
+    }
+
+    private companion object {
+        private const val AUTO_EXIT_PAIR_WINDOW_MS = 2_500L
+        private const val AUTO_EXIT_CONFIRM_MS = 2_500L
+        private val ARRIVAL_FORMAT = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
+        private const val CAMERA_DETAIL_PAIR_MS = 500L
+        private const val MANEUVER_PREFETCH_GRACE_MS = 1_000L
+    }
+}
+
+/**
+ * 单写者高德导航归并状态机（纯 JVM 可测，无 Android/Binder 依赖）。
+ * - 正交三态：connectionState/sourceEpoch、routeEpoch、NavMode（巡航与导航分离维护）；
+ * - 官方与原车各自结算路线、巡航、退出屏障和时限，再按有效业务数据选出整份快照；
+ * - 结束屏障：state=9/11/12/35 后 2.5s 内拦截迟到引导/车道包防旧导航复活；
+ * - 双通道无缝切主：每子域并存 AIDL 与 BROADCAST 两路候选，AIDL 1.5s 内新鲜优先，超时立即切未过期 BROADCAST；
+ * - 主动 TTL 过期、轨迹环形缓冲重锚定与 visibleVersion 可见变更去重。
+ */
+class AmapNavStateReducer(
+    private val localTime: () -> ZonedDateTime = { ZonedDateTime.now() },
+) {
+
+    private var official = NavMapSession(localTime)
+    private var factory: NavMapSession? = null
+    private var selected = official
+    private var selectedEpoch = 0L
+    private var vehicleStopped = false
+    private var oemConnected = false
+    private var sourceEpoch = 0L
+    private var routeEpoch = 0L
+    private var visibleVersion = 0L
+
+    private var connectionState = NavConnectionState.STOPPED
+    private var aidlBound = false
+    private var aidlPackets = 0L
+    private var broadcastPackets = 0L
+    private var lastProtocolId = 0
+    private val seenProtocolIds = LinkedHashSet<Int>()
+    private var lastPacketElapsedMs = 0L
+    private var lastError = ""
+
+    private data class LightVisibleItem(
+        val dir: Int,
+        val status: Int,
+        val remainingSec: Int,
+        val waitRound: Int,
+    )
+    private var roadDeadline = Long.MAX_VALUE
+    private var lastCommittedLightSignature: List<LightVisibleItem> = emptyList()
+    private var cachedSnapshot = ClusterNavSnapshot.EMPTY
+    private var lastNextDeadlineElapsedMs = Long.MAX_VALUE
+
+    /** 最近一次 applyEvent 是否引起了仪表可见字段变更。 */
+    var lastEventChangedVisible: Boolean = false
+        private set
+
+    fun currentSnapshot(): ClusterNavSnapshot = cachedSnapshot
+
+    fun nextDeadlineElapsedMs(): Long = lastNextDeadlineElapsedMs
+
+    internal fun setOemConnected(value: Boolean, nowElapsedMs: Long): Boolean {
+        val changed = oemConnected != value
+        oemConnected = value
+        if (!value) factory?.disconnectBinder()
+        return rebuildSnapshot(nowElapsedMs).second || changed
+    }
+
+    internal fun setVehicleStopped(stopped: Boolean, nowElapsedMs: Long): Boolean {
+        vehicleStopped = stopped
+        official.setStopped(stopped)
+        factory?.setStopped(stopped)
+        return !stopped && onTick(nowElapsedMs) != null
+    }
+
+    fun updateConnectionState(
+        state: NavConnectionState,
+        aidlBound: Boolean,
+        lastError: String = this.lastError,
+        bumpSourceEpoch: Boolean = false,
+        nowElapsedMs: Long = lastPacketElapsedMs,
+    ): ClusterNavSnapshot {
+        val prevState = this.connectionState
+        val lostAidl = prevState == NavConnectionState.READY && this.aidlBound && !aidlBound
+        this.connectionState = state
+        this.aidlBound = aidlBound
+        this.lastError = lastError.take(MAX_ERROR_LEN)
+        if (bumpSourceEpoch) sourceEpoch++
+        if (bumpSourceEpoch || lostAidl) {
+            // 官方服务重连只复核官方会话，不能给原厂路线或巡航设置退出期限。
+            val recheck = official.connectionChanged(bumpSourceEpoch, nowElapsedMs)
+            lastNextDeadlineElapsedMs = minOf(lastNextDeadlineElapsedMs, recheck)
+            roadDeadline = minOf(roadDeadline, recheck)
+        }
+        val diagnostics = buildDiagnostics()
+        val isStandby = cachedSnapshot.mode == NavMode.STANDBY
+        // A new source resets the road animation even when the vehicle is stationary.
+        val connectionVisible = (isStandby && prevState != state) || bumpSourceEpoch
+        if (connectionVisible) {
+            visibleVersion++
+        }
+        cachedSnapshot = cachedSnapshot.copy(
+            sourceEpoch = sourceEpoch,
+            visibleVersion = visibleVersion,
+            roadVisibleVersion = if (connectionVisible) visibleVersion else cachedSnapshot.roadVisibleVersion ?: 0L,
+            nextVisualDeadlineElapsedMs = lastNextDeadlineElapsedMs,
+            roadDeadlineElapsedMs = roadDeadline,
+            diagnostics = diagnostics,
+        )
+        lastEventChangedVisible = connectionVisible
+        return cachedSnapshot
+    }
+
+    fun reset(): ClusterNavSnapshot {
+        oemConnected = false
+        official = NavMapSession(localTime)
+        selected = official
+        selectedEpoch = 0L
+        factory = null
+        vehicleStopped = false
+        roadDeadline = Long.MAX_VALUE
+        routeEpoch++
+        connectionState = NavConnectionState.STOPPED
+        aidlBound = false
+        aidlPackets = 0L
+        broadcastPackets = 0L
+        lastProtocolId = 0
+        seenProtocolIds.clear()
+        lastPacketElapsedMs = 0L
+        lastError = ""
+        lastCommittedLightSignature = emptyList()
+        lastNextDeadlineElapsedMs = Long.MAX_VALUE
+        val next = ClusterNavSnapshot(
+            sourceEpoch = sourceEpoch,
+            routeEpoch = routeEpoch,
+            visibleVersion = visibleVersion + 1L,
+            roadVisibleVersion = visibleVersion + 1L,
+            roadDeadlineElapsedMs = Long.MAX_VALUE,
+            mode = NavMode.STANDBY,
+            diagnostics = buildDiagnostics(),
+        )
+        visibleVersion = next.visibleVersion
+        cachedSnapshot = next
+        lastEventChangedVisible = true
+        return next
+    }
+
+    // 无来源的老版引导广播保留原有双通道仲裁。部分原车用 JSON 引导、平铺状态退出。
+    private fun sessionFor(event: ParsedNavEvent, atMs: Long): NavMapSession? {
+        if (event.isFactoryBinder() || event.oemBroadcast) {
+            return factory ?: NavMapSession(localTime).also {
+                it.setStopped(vehicleStopped)
+                factory = it
+            }
+        }
+        if (event.source != NavChannelSource.BROADCAST || event is ParsedNavEvent.GuideUpdate) return official
+        if (event is ParsedNavEvent.StateUpdate) {
+            val mode = when (event.kind) {
+                NavStateKind.NAV_STOP -> NavMode.NAVIGATING
+                NavStateKind.CRUISE_STOP -> NavMode.CRUISE
+                else -> return official
+            }
+            val oem = factory?.takeIf { it.frame.mode == mode } ?: return official
+            if (official.frame.mode != mode) return oem
+            // 两边都有同类有效数据时，来源不明的结束包不能撤销刚确认的官方引导。
+            val bothActive = if (mode == NavMode.NAVIGATING) official.hasRoute && oem.hasRoute
+                else official.hasCruise && oem.hasCruise
+            return if (bothActive && official.prefersAidl(atMs)) null else official
+        }
+        return chooseSession()
+    }
+
+    /** Called only between deadlines, for consecutive points on the same input channel.
+     * Preserve arbitration, timestamps and trajectory. The pump calls onTick before any
+     * other event or publication to build a single immutable snapshot for this batch. */
+    internal fun accumulateLocation(event: ParsedNavEvent.LocationUpdate, atMs: Long) {
+        check(atMs < lastNextDeadlineElapsedMs)
+        recordDiagnostics(event, atMs)
+        sessionFor(event, atMs)?.accumulateLocation(event, atMs)
+    }
+
+    fun applyEvent(event: ParsedNavEvent, nowElapsedMs: Long): ClusterNavSnapshot {
+        recordDiagnostics(event, nowElapsedMs)
+        // 定时回调可能排在报文之后。先结算过期数据，防止附件落在刚过期的地图上。
+        if (nowElapsedMs >= lastNextDeadlineElapsedMs) {
+            official.refresh(nowElapsedMs)
+            factory?.refresh(nowElapsedMs)
+        }
+        val target = sessionFor(event, nowElapsedMs)
+        // 非零路线号是对已发布快照的引用，切换地图后迟到的矢量不能绑定到新路口。
+        if (event !is ParsedNavEvent.ManeuverVectorUpdate || event.maneuver.routeEpoch == 0L ||
+            (target === selected && event.maneuver.routeEpoch == routeEpoch)
+        ) {
+            target?.accept(event, nowElapsedMs)
+        }
+        val result = rebuildSnapshot(nowElapsedMs)
+        lastEventChangedVisible = result.second
+        return result.first
+    }
+
+    /** 主动到期、双通道切换、轨迹时间窗裁剪与红绿灯跨秒推进；无可见变化时返回 null。 */
+    fun onTick(nowElapsedMs: Long): ClusterNavSnapshot? {
+        val result = rebuildSnapshot(nowElapsedMs)
+        return if (result.second) result.first else null
+    }
+
+    private fun recordDiagnostics(event: ParsedNavEvent, nowElapsedMs: Long) {
+        when (event.source) {
+            NavChannelSource.AIDL -> aidlPackets++
+            NavChannelSource.BROADCAST -> broadcastPackets++
+            else -> Unit
+        }
+        lastPacketElapsedMs = nowElapsedMs
+        if (event.protocolId > 0) {
+            lastProtocolId = event.protocolId
+            if (!seenProtocolIds.contains(event.protocolId)) {
+                if (seenProtocolIds.size >= MAX_SEEN_PROTOCOLS) {
+                    val it = seenProtocolIds.iterator()
+                    if (it.hasNext()) {
+                        it.next()
+                        it.remove()
+                    }
+                }
+                seenProtocolIds.add(event.protocolId)
+            }
+        }
+    }
+
+    private fun buildDiagnostics(): NavDiagnostics = NavDiagnostics(
+        connectionState = connectionState,
+        aidlBound = aidlBound,
+        oemAidlBound = oemConnected,
+        aidlPackets = aidlPackets,
+        broadcastPackets = broadcastPackets,
+        lastProtocolId = lastProtocolId,
+        seenProtocolIds = seenProtocolIds.toList(),
+        lastPacketElapsedMs = lastPacketElapsedMs,
+        lastError = lastError,
+        turnStatus = selected.frame.diagnostics.turnStatus,
+        pendingVectorIcon = selected.frame.diagnostics.pendingVectorIcon,
+    )
+
+    private fun chooseSession(): NavMapSession {
+        val oem = factory ?: return official
+        // 没有引导的 NAV_START 和没有内容的巡航只在没有其它有效数据时显示。
+        return when {
+            official.hasRoute -> official
+            oem.hasRoute -> oem
+            official.hasCruise -> official
+            oem.hasCruise -> oem
+            official.frame.mode != NavMode.STANDBY -> official
+            oem.frame.mode != NavMode.STANDBY -> oem
+            // 单独的定位和路口感知仍能显示，不能启动导航或给路线续期。
+            !official.hasPerception && oem.hasPerception -> oem
+            !official.hasPerception && official.frame.location == null && oem.frame.location != null -> oem
+            else -> official
+        }
+    }
+
+    private fun rebuildSnapshot(nowElapsedMs: Long): Pair<ClusterNavSnapshot, Boolean> {
+        official.refresh(nowElapsedMs)
+        factory?.refresh(nowElapsedMs)
+        val active = chooseSession()
+        // 两个会话的局部路线号可能相同。只为前台路线推进全局编号，后台更新不触发重绘。
+        if (active !== selected) {
+            routeEpoch++
+            selected = active
+        } else {
+            routeEpoch += active.frame.routeEpoch - selectedEpoch
+        }
+        selectedEpoch = active.frame.routeEpoch
+        val frame = active.frame
+        val other = if (active === official) factory else official
+        lastNextDeadlineElapsedMs = minOf(frame.nextVisualDeadlineElapsedMs,
+            other?.frame?.nextVisualDeadlineElapsedMs ?: Long.MAX_VALUE)
+        roadDeadline = minOf(frame.roadDeadlineElapsedMs ?: Long.MAX_VALUE,
+            other?.frame?.roadDeadlineElapsedMs ?: Long.MAX_VALUE)
+        val visibleFrame = frame.copy(
+            sourceEpoch = sourceEpoch,
+            routeEpoch = routeEpoch,
+            visibleVersion = visibleVersion,
+            roadVisibleVersion = cachedSnapshot.roadVisibleVersion ?: 0L,
+            nextVisualDeadlineElapsedMs = lastNextDeadlineElapsedMs,
+            roadDeadlineElapsedMs = roadDeadline,
+            diagnostics = buildDiagnostics(),
+            maneuverVector = frame.maneuverVector?.let { if (it.routeEpoch == routeEpoch) it else it.copy(routeEpoch = routeEpoch) },
+            routeOverview = frame.routeOverview?.let { if (it.routeEpoch == routeEpoch) it else it.copy(routeEpoch = routeEpoch) },
+        )
+        // 传统平铺广播没有地图标识。保留它与原车 Binder 同一路口补缺的原有规则。
+        val candidate = if (active === official && active.hasRoute && frame.guide?.source == NavChannelSource.BROADCAST) {
+            factory?.supplement(visibleFrame, active.broadcastHasEta) ?: visibleFrame
+        } else visibleFrame
+        val lightSigNow = buildLightVisibleSignature(candidate.trafficLight, nowElapsedMs)
+        val roadChanged = hasRoadChange(cachedSnapshot, candidate, lastCommittedLightSignature, lightSigNow)
+        val visibleChanged = roadChanged || !sameLocationVisible(cachedSnapshot.location, candidate.location)
+        cachedSnapshot = if (visibleChanged) {
+            visibleVersion++
+            lastCommittedLightSignature = lightSigNow
+            candidate.copy(
+                visibleVersion = visibleVersion,
+                roadVisibleVersion = if (roadChanged) visibleVersion else candidate.roadVisibleVersion,
+            )
+        } else candidate
+        return cachedSnapshot to visibleChanged
+    }
+
+    private fun buildLightVisibleSignature(
+        light: NavTrafficLightData?,
+        nowElapsedMs: Long,
+    ): List<LightVisibleItem> {
+        if (light == null || light.isExpiredAt(nowElapsedMs)) return emptyList()
+        if (light.items.isNotEmpty()) {
+            val out = ArrayList<LightVisibleItem>(light.items.size)
+            for (i in 0 until light.items.size) {
+                val item = light.items[i]
+                val rem = light.itemRemainingSec(item, nowElapsedMs)
+                if (item.status == 3 || rem > 0 || light.isUntimedGreenActive(nowElapsedMs, item)) {
+                    out.add(LightVisibleItem(item.dir, item.status, rem, item.waitRound))
+                }
+            }
+            return out
+        }
+        val rem = light.effectiveLightRemainingSec(nowElapsedMs)
+        return if (light.status == 3 || rem > 0 || light.isUntimedGreenActive(nowElapsedMs)) {
+            listOf(LightVisibleItem(light.dir, light.status, rem, light.waitRound))
+        } else {
+            emptyList()
+        }
     }
 
     private fun hasRoadChange(
@@ -1589,25 +1730,20 @@ class AmapNavStateReducer(
     companion object {
         const val AIDL_PREFERENCE_WINDOW_MS = 1_500L
         const val END_BARRIER_MS = 2_500L
-        private const val AUTO_EXIT_PAIR_WINDOW_MS = 2_500L
-        private const val AUTO_EXIT_CONFIRM_MS = 2_500L
         internal const val CRUISE_EXIT_CONFIRM_MS = 5_000L
 
         const val TTL_GUIDE_MS = 12_000L
-        private val ARRIVAL_FORMAT = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
         internal const val TTL_OEM_STOPPED_GUIDE_MS = 75_000L
         const val TTL_LANES_MS = 60_000L
         const val TTL_MANEUVER_MS = 10 * 60_000L
         const val TTL_TRAFFIC_LIGHT_MS = 5_000L
         const val TTL_CAMERA_MS = 6_000L
         const val TTL_REGULAR_CAMERA_MS = 4_000L
-        private const val CAMERA_DETAIL_PAIR_MS = 500L
         const val TTL_SAFETY_MS = 6_000L
         const val TTL_TMC_MS = 20_000L
         const val TTL_ROUTE_OVERVIEW_MS = 30 * 60_000L
         const val TTL_LOCATION_MS = 10_000L
         const val LANE_TURN_PREFETCH_GRACE_MS = 1_000L
-        private const val MANEUVER_PREFETCH_GRACE_MS = 1_000L
 
         const val TRAIL_MAX_POINTS = 96
         const val TRAIL_MAX_AGE_MS = 90_000L

@@ -46,7 +46,11 @@ python -B "$tool" node TEXT --bind app.confirmation.total --condition has:app.co
 
 ## 导航通道与缺值
 
-四车型共用 `nav.*`。App 优先采用官方高德引导，也能从兼容的原车 AIDL 服务独立取得引导。与广播并存时，基座只在路口匹配时补充缺项。用 `nav.guideSource` 看主引导通道，`nav.diagnostics.aidlBound` 仅表示绑定状态。请按每个字段的有效性控制显示。
+四车型、所有主题共用 `nav.*`。两套高德同时运行时，基座按有效数据选择 **官方高德路线导航 > 原厂高德路线导航 > 官方高德巡航 > 原厂高德巡航**。组件直接使用当前快照，主题无需自行判断优先级。
+
+- 仅打开地图、绑定服务或收到导航开始信号，不会顶掉另一套地图的有效引导。当前导航退出或超时后，另一套地图仍有有效数据就立即接替。切换时沿用原始收包时间，已过期的路线不会恢复。
+- `nav.guideSource` 表示 AIDL 或广播等通道，`nav.diagnostics.aidlBound` 表示绑定状态。两套地图都可能使用 AIDL，不能据此判断地图版本。原车服务和广播只有在路口匹配时才互补缺项。
+- 能识别来源的路线、巡航、灯组和车道按地图分别维护。未携带来源标记的老版平铺广播无法可靠区分发送者。请按每个字段的有效性控制显示。
 
 - 原车 SGMW 接口可提供引导、车道和路况。已核对的德赛西威版可提供下一道路、连续转向、剩余里程与时间、预计到达、服务区、出口和分段路况。分别用 `nav.nextRoadName`、`nav.etaText`、`nav.sapaName`、`nav.exitNameInfo` 等显示。剩余距离以米为单位时用 `nav.routeRemainDis`，直接显示带单位文字用 `nav.routeRemainText`。
 - 此版德赛西威接口未提供实时信号灯、车道和电子眼回调。其他通道有有效数据时，`nav:light`、`nav:lanes`、`nav:camera` 可分别显示。分段路况 `nav:traffic` 和剩余红绿灯数 `nav.routeRemainTrafficLightNum` 均不能推算当前灯色或倒计时。
