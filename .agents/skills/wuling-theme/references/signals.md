@@ -7,6 +7,8 @@ python -B "$tool" list categories
 python -B "$tool" list signals --category vehicle
 python -B "$tool" list numeric 胎压
 python -B "$tool" list signals 电子眼 --category nav
+python -B "$tool" list signals --category app
+python -B "$tool" list numeric --category app
 python -B "$tool" list conditions 巡航
 python -B "$tool" list lamps
 ```
@@ -19,6 +21,36 @@ python -B "$tool" list lamps
 | `nav` | 高德道路巡航、路线引导、转向、路口、设施、电子眼、路况、定位、诊断等。`nav.light.*` 取高德灯组，`vehicle.traffic_light` 取车端信号。`CRUISE` 显示车辆巡航状态。不要根据倒计时推算未收到的灯色。 |
 | `media` | 歌曲、播放状态、时间、歌词、进度及音乐桥提供的数据。`media.lyric_progress` 显示本句进度百分比。封面使用 `IMAGE` 的 `dynamic=media.cover` 或 `COVER`，氛围背景使用 `BACKGROUND` 的 `dynamic=media.cover_ambient`。 |
 | `system`、`app` | 系统日期、时间、应用版本、连接状态及实时性能等。可用 `app.sessionReady`、`app.vehicleFresh`、`app.cpuPercent`、`app.sentQuality`、`app.drawFps` 观察会话、车况、CPU、发送质量和绘制帧率。车端与系统时钟来源不同。应用的操作按钮、管理功能和外部服务仍由 App 提供。 |
+
+## 投屏性能读数
+
+主题只能读取这些统计。用 `TEXT` 显示数值和文字，用 `list numeric --category app` 核对指针、进度条和数值条件可用的字段。下表列出的字段均可作数值源。
+
+| 要观察什么 | 字段与读法 |
+| --- | --- |
+| 上限与输入 | `app.frameLimit` 为当前普通帧上限，随调速变化。`app.vehicleHz` 为车况输入频率，`app.windowMs` 为本次渲染统计窗口的毫秒数。 |
+| 绘制与发送 | `app.drawFps`、`app.sendFps`、`app.previewFps` 分别统计绘制、成功写出和本机预览。`app.outputFps` 由协议层另按发送窗口计算。两处发送读数的采样时刻可能不同。 |
+| 仪表确认 | `app.confirmation.paced` 为 1 时启用逐帧确认。`app.confirmedHz` 为每秒收到的确认数，`app.confirmation.outstanding` 为待确认帧数，`app.confirmation.waitingMs` 为当前等待时间，`app.confirmation.latestMs` 为最近一次确认耗时。确认频率不能直接代表屏幕刷新率。 |
+| 延迟与故障 | 结合 `app.delivery.ackSamples` 读 `app.delivery.ackP95Ms`。转向灯变化从接收到写出、到仪表确认分别看 `app.delivery.turnP95Ms`、`app.confirmation.turnP95Ms`。先核对对应的 `app.delivery.turnSamples`、`app.confirmation.turnSamples` 大于 0。另看 `app.delivery.sendFailures`、`app.confirmation.timeouts`、`app.confirmation.rejects`。 |
+| 负载与画质 | `app.cpuPercent`、`app.frameP95Ms`、`app.encodeMs`、`app.writeP95Ms` 分别看进程 CPU、帧耗时、编码和写入。`app.loadTier` 是本地降载等级。`app.qualityLimit` 为质量上限，`app.sentQuality` 为已发基础质量。`app.protectedBlocks` 正数表示灯区 Q100 块数，0 表示无保护块，负数表示本帧灯区随整帧降级。 |
+
+`app.sentFrames`、`app.clusterDecodedFrames`、`app.confirmation.total` 和 `app.confirmation.lastAtMs` 虽然显示数字，目录仅支持文字绑定。确认耗时 P75、接收端调速档位、编码路径、静止精修及预编码和覆写次数可在 App 诊断中核对，当前没有对应主题字段。
+
+以下示例只打印节点。首个用上限作为文字标签，第二个在逐帧确认开启时展示确认频率，第三个显示累计确认数。需要过滤缺值时，可在父组再加 `has:app.confirmedHz`。
+
+```powershell
+python -B "$tool" node TEXT --bind app.frameLimit --condition has:app.frameLimit --set "format=上限 %s fps"
+python -B "$tool" node TEXT --bind app.confirmedHz --condition eq:app.confirmation.paced:1 --set "format=确认 %s 帧/秒"
+python -B "$tool" node TEXT --bind app.confirmation.total --condition has:app.confirmation.total
+```
+
+## 导航通道与缺值
+
+四车型共用 `nav.*`。App 优先采用官方高德引导，也能从兼容的原车 AIDL 服务独立取得引导。与广播并存时，基座只在路口匹配时补充缺项。用 `nav.guideSource` 看主引导通道，`nav.diagnostics.aidlBound` 仅表示绑定状态。请按每个字段的有效性控制显示。
+
+- 原车 SGMW 接口可提供引导、车道和路况。已核对的德赛西威版可提供下一道路、连续转向、剩余里程与时间、预计到达、服务区、出口和分段路况。分别用 `nav.nextRoadName`、`nav.etaText`、`nav.sapaName`、`nav.exitNameInfo` 等显示。剩余距离以米为单位时用 `nav.routeRemainDis`，直接显示带单位文字用 `nav.routeRemainText`。
+- 此版德赛西威接口未提供实时信号灯、车道和电子眼回调。其他通道有有效数据时，`nav:light`、`nav:lanes`、`nav:camera` 可分别显示。分段路况 `nav:traffic` 和剩余红绿灯数 `nav.routeRemainTrafficLightNum` 均不能推算当前灯色或倒计时。
+- `NAVIGATION` 提供官方导航全景，`MAP_FULLBLEED` 提供全幅自绘地图。选择组件时以 `list instruments` 为准。定位和路线概览字段不保证能还原整条规划折线。
 
 ## 告警和副舱
 
@@ -34,6 +66,7 @@ python -B "$tool" list lamps
 
 ## 宝骏云海 F410S
 
+- 云海城市领航与其他车型的记忆领航共用 `state:memory_driving`。用 `vehicle.memory_driving` 显示文字，`vehicle.memory_driving_code` 查看原码。自制图标需配合 `model:F410S` 区分含义。
 - `vehicle.last_50km_electric_kwh_per_100km` 为近 50 km 电耗，允许负值。混动的 `vehicle.combined_fuel_l_per_100km` 为综合油耗，单独显示。
 - 在充电中用 `vehicle.charging_power_kw` 和 `vehicle.charge_minutes_remaining`，分别显示功率和预计剩余分钟。仅接枪、已充满或数据无效时隐藏读数。电量条低电量颜色跟随 `on:soc_low`，个性化驾驶模式用 `drive:P`，陡坡缓降用 `state:hdc_green` 或 `state:hdc_red`。
 
@@ -47,6 +80,7 @@ python -B "$tool" list lamps
 
 ## 能量流和巡航
 
+- 原生 `ENERGY_FLOW` 需要运行时 5。直接绑定下列能量流信号需要运行时 4。仅 F510C、F510S、F410S 的有效混动数据有值。纯电、失联或未上报时隐藏，云朵 EQ100 按纯电处理。
 - 星光、星光 S、云海混动版用 `vehicle.energy_flow_code` 选择 0–13 的能量流素材。例如 `eq:vehicle.energy_flow_code:3` 只在原厂工况 3 显示。无数据时隐藏图层，工况 0 仍是有效值。
 - `vehicle.energy_flow_engine` 显示原厂能量流图中的发动机状态，`vehicle.energy_flow_engine_active` 提供 1 或 0。发动机图标可使用 `state:flow_engine_on` 和 `state:flow_engine_off`。没有有效工况时两个条件都不成立。不要用 EV/HEV 模式替代发动机工作指示，也不要据此推算喷油量。
 - `vehicle.last_50km_fuel_l_per_100km` 为近 50 km 平均油耗，`vehicle.cumulative_fuel_l_per_100km` 为星光 F510C 累计平均油耗。`vehicle.instant_fuel_l_per_100km` 只接收独立瞬时读数，目前 XG10 实车帧没有已确认来源。用 `has:vehicle.instant_fuel_l_per_100km` 控制读数和单位同时出现。

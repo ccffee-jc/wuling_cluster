@@ -17,6 +17,7 @@ sys.dont_write_bytecode = True
 import studio
 import components
 import templates
+import wallpaper
 from theme_check import CAT, EXTENDED_LYRICS, KNOWN, require, verify_scene, parse_theme_json as parse
 
 M = 1024 * 1024
@@ -124,8 +125,7 @@ def read_zip(path):
 
 def inspect_asset(name, raw):
     if name.startswith("videos/"):
-        from wallpaper import inspect_video
-        return inspect_video(name, raw)
+        return wallpaper.inspect_video(name, raw)
     if name.startswith("fonts/"):
         require(len(raw) > 12 and raw[:4] in (b"\x00\x01\x00\x00",b"OTTO",b"true"), f"字体格式错误 {name}")
         count = int.from_bytes(raw[4:6],"big")
@@ -150,7 +150,7 @@ def inspect_asset(name, raw):
         return im.size
 
 
-def validate(path, preview=None, *, draft=False, overlay=None):
+def validate(path, preview=None, *, draft=False, overlay=None, max_wallpaper_fps=None):
     """For a directory, compute a fresh resource index. For an archive, verify its actual index."""
     require(path.is_file() or path.is_dir(), f"主题路径不存在 {path}")
     data = read_zip(path) if path.is_file() else None
@@ -182,7 +182,8 @@ def validate(path, preview=None, *, draft=False, overlay=None):
         require(draft, "这是独立组件目录。使用 check 目录 --draft，或先 insert 到完整主题再打包")
         layout = parse(read("layout.json"))
         frame = components.frame(layout)
-        rows = verify_scene(layout,frame["width"],frame["height"],"独立组件",asset,notes,draft=True,standalone=True)
+        rows = verify_scene(layout,frame["width"],frame["height"],"独立组件",asset,notes,draft=True,
+                            standalone=True, max_wallpaper_fps=max_wallpaper_fps)
         print(f"独立组件 · {len(rows)} 节点 · {len(sizes)} 素材")
         for note in dict.fromkeys(notes):
             print("提醒",note)
@@ -211,7 +212,8 @@ def validate(path, preview=None, *, draft=False, overlay=None):
     require(set(needs) <= KNOWN,
             "requiredSignals 包含未知信号，查 list signals")
     main = parse(read("layout.json"))
-    scene = verify_scene(main, manifest["width"], manifest["height"], "主布局", asset, notes, draft)
+    scene = verify_scene(main, manifest["width"], manifest["height"], "主布局", asset, notes, draft,
+                         max_wallpaper_fps=max_wallpaper_fps)
     variants = manifest.get("variants",{})
     # The app may populate supportedModels for a generic theme. Only explicit targeting needs EQ100 support.
     eq100 = manifest.get("modelId") == "EQ100" or "EQ100" in variants
@@ -224,7 +226,8 @@ def validate(path, preview=None, *, draft=False, overlay=None):
         if target not in TARGETS:
             notes.append(f"当前车型档案可能无法匹配 {target}")
         variant = parse(read(key))
-        verify_scene(variant,variant["width"],variant["height"],target,asset,notes,draft)
+        verify_scene(variant,variant["width"],variant["height"],target,asset,notes,draft,
+                     max_wallpaper_fps=max_wallpaper_fps)
         floor = max(floor, layout_runtime(variant))
         uses_advanced |= advanced(variant)
 
@@ -347,7 +350,7 @@ def pack(args):
     require(args.directory.is_dir(),"请指定解包后的主题目录")
     dst = args.output
     require(dst.name.lower().endswith(".wctheme.zip") and not dst.exists(),"输出应是新的 *.wctheme.zip")
-    files,_ = validate(args.directory,args.preview)
+    files,_ = validate(args.directory,args.preview,max_wallpaper_fps=getattr(args, "max_wallpaper_fps", None))
     buf = io.BytesIO()
     with zipfile.ZipFile(buf,"w") as arc:
         for k,v in sorted(files.items()):
@@ -449,7 +452,6 @@ def update(args):
                 model = args.model or args.variant or info.get("modelId")
                 ids = templates.expand(nodes,args.id,model if model in DEFAULT_MODELS else None,assets)
     elif args.command == "wallpaper":
-        import wallpaper
         n = next((n for n in doc["nodes"] if n["id"] == args.id), None)
         require(n, f"找不到节点 {args.id}")
         assets = wallpaper.update(studio.drawing(n), args)
@@ -545,7 +547,6 @@ def main():
         if name in ("edit","skin","wallpaper"):
             p.add_argument("id")
             if name=="wallpaper":
-                import wallpaper
                 wallpaper.options(p)
                 continue
             if name=="skin":
@@ -556,11 +557,14 @@ def main():
             p.add_argument("key",choices=tuple(studio.PALETTE))
             p.add_argument("--id")
         studio.options(p)
-    p=cmds.add_parser("check",help="检查 ZIP 或项目目录")
+    target = argparse.ArgumentParser(add_help=False)
+    target.add_argument("--max-wallpaper-fps", type=int, choices=wallpaper.CHOICES["fps"],
+                        help="按目标基座的壁纸帧率上限检查所有布局，超出就停止，不改素材或投屏设置")
+    p=cmds.add_parser("check",help="检查 ZIP 或项目目录",parents=[target])
     p.add_argument("path",type=Path)
     p.add_argument("--boxes",action="store_true")
     p.add_argument("--draft",action="store_true",help="允许空白及未完成布局，不表示可应用")
-    p=cmds.add_parser("pack",help="收集引用资源并生成 V2 主题包")
+    p=cmds.add_parser("pack",help="收集引用资源并生成 V2 主题包",parents=[target])
     p.add_argument("directory",type=Path)
     p.add_argument("output",type=Path)
     p.add_argument("--preview",type=Path)
@@ -579,7 +583,7 @@ def main():
     elif args.command in ("add","edit","skin","wallpaper","tree","group","fit","save-component","insert","expand","resize"):
         update(args)
     elif args.command=="check":
-        _,rows=validate(args.path,draft=args.draft)
+        _,rows=validate(args.path,draft=args.draft,max_wallpaper_fps=args.max_wallpaper_fps)
         if args.boxes:
             for key,typ,x,y,w,h,visible,top,page,cond in rows:
                 print(f"{key}  {typ}  ({x},{y}) {w}×{h}  visible={visible} top={top} page={page} {cond}")

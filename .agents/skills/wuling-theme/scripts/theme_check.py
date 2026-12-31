@@ -171,7 +171,7 @@ def exclusive(a,b):
     return False
 
 
-def verify_scene(layout, w, h, title, asset, notes, draft=False, *, standalone=False):
+def verify_scene(layout, w, h, title, asset, notes, draft=False, *, standalone=False, max_wallpaper_fps=None):
     from layer_check import (METERS, check_drawing, check_effects, check_string, color,
                              fully_obscured, guarantees_speed, solid_cover)
     if standalone:
@@ -364,7 +364,8 @@ def verify_scene(layout, w, h, title, asset, notes, draft=False, *, standalone=F
             if w != 1280 and not draft:
                 projected = [max(1, int(f32(v*f32(1280/w)))) for v in (width, height)]
                 require(projected[0]*projected[1] <= 2_097_152, f"{key} 投影后壁纸面积超限")
-            wallpaper.check(d["wallpaper"], key, asset, draft)
+            wallpaper.check(d["wallpaper"], f"{title} / {key}", asset, draft,
+                            notes=notes, max_fps=max_wallpaper_fps)
         if inst == "CAR":
             params = d.get("params")
             if isinstance(params, dict) and not params.get("source") and set(params) & {"body","doors","lights","combinations"}:

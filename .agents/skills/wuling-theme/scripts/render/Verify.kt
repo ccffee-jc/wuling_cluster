@@ -122,6 +122,40 @@ object Verify {
     private val assist = cruise(75)
     private val warning = DriverAssistState(assist.word60 or (2L shl 22) or 8L, assist.word64 or (1L shl 28))
 
+    // Fixed values for checking dashboard layout only. No timing or receiver is involved.
+    private fun performanceSample(reduced: Boolean): Map<String, Any> {
+        val confirmed = if (reduced) 15f else 58f
+        val total = if (reduced) 45L else 174L
+        val pending = if (reduced) 1 else 0
+        val quality = if (reduced) 78 else 90
+        return mapOf(
+            "app.windowMs" to 1000L, "app.vehicleHz" to 20f,
+            "app.frameLimit" to if (reduced) 15 else 60,
+            "app.drawFps" to if (reduced) 16f else 60f,
+            "app.sendFps" to confirmed, "app.outputFps" to confirmed,
+            "app.previewFps" to if (reduced) 2f else 10f,
+            "app.confirmedHz" to confirmed, "app.confirmation.paced" to true,
+            "app.confirmation.outstanding" to pending,
+            "app.confirmation.waitingMs" to if (reduced) 45L else 0L,
+            "app.confirmation.latestMs" to if (reduced) 65L else 14L,
+            "app.confirmation.lastAtMs" to if (reduced) 2950L else 2999L,
+            "app.confirmation.total" to total, "app.sentFrames" to total + pending,
+            "app.clusterDecodedFrames" to total, "app.confirmation.lastBytes" to if (reduced) 49152 else 65536,
+            "app.confirmation.timeouts" to 0L, "app.confirmation.rejects" to 0L,
+            "app.delivery.ackSamples" to total, "app.delivery.ackP95Ms" to if (reduced) 110L else 16L,
+            "app.delivery.turnSamples" to 4L, "app.confirmation.turnSamples" to 4L,
+            "app.delivery.turnP95Ms" to if (reduced) 45L else 10L,
+            "app.confirmation.turnP95Ms" to if (reduced) 150L else 26L,
+            "app.delivery.sendFailures" to 0L,
+            "app.cpuPercent" to if (reduced) 92f else 35f,
+            "app.frameP95Ms" to if (reduced) 45L else 10L,
+            "app.encodeMs" to if (reduced) 18f else 4f,
+            "app.writeP95Ms" to if (reduced) 9L else 2L,
+            "app.loadTier" to if (reduced) 2 else 0,
+            "app.qualityLimit" to quality, "app.sentQuality" to quality, "app.protectedBlocks" to 4
+        )
+    }
+
     private fun draw(pkg: ThemePackage, model: String) {
         val eq100 = model == "EQ100"
         val sample = normal.copy(modelId = model, themeDark = true, swVersion = "DEMO-" + model)
@@ -136,6 +170,7 @@ object Verify {
             mode: L31SubPanelMode = L31SubPanelMode.MUSIC, music: Boolean = true,
             track: L31MusicRenderState = playback, tone: L31ColorTone = L31ColorTone.BLUE,
             acknowledged: Long = 0L,
+            performance: Map<String, Any> = emptyMap(),
         ) {
             val previous = ThemeRuntimeSource.provider
             val fresh = state.vehicleFresh != false
@@ -148,7 +183,7 @@ object Verify {
                     "app.port10011Connected" to fresh, "app.allowDisp" to state.allowDisp, "app.animDone" to state.animDone,
                     "app.dispMode" to state.dispMode, "app.cpuPercent" to 17.5f, "app.sentQuality" to 90,
                     "app.drawFps" to 20f, "app.themeName" to pkg.manifest.name, "app.themeId" to pkg.manifest.id
-                )
+                ) + performance
             }
             val renderer = ThemeCanvasRenderer()
             val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
@@ -179,6 +214,10 @@ object Verify {
 
         shot("day", base.copy(themeDark = false))
         shot("night", base)
+        if (System.getProperty("performanceSamples").toBoolean()) {
+            shot("fps60", base, performance = performanceSample(reduced = false))
+            shot("fps15", base, performance = performanceSample(reduced = true))
+        }
         shot("adas", base.copy(driverAssist = assist))
         val acc = cruise(120)
         check(acc.accState == 1 && acc.setSpeedKmh == 120)
