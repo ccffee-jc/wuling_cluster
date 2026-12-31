@@ -32,8 +32,8 @@ internal class F410sMapTileProvider(
         const val MAX_ZOOM = 17
         const val LTYPE_ROAD_BLD = 10
 
-        private const val MAX_MEM_TILES = 64
-        private const val MAX_DISK_BYTES = 20L * 1024L * 1024L
+        private const val MAX_MEM_TILES = 24
+        private const val MAX_DISK_BYTES = 8L * 1024L * 1024L
         private const val FAIL_RETRY_MS = 20_000L
         private const val CONNECT_TIMEOUT_MS = 4000
         private const val READ_TIMEOUT_MS = 5000
@@ -69,7 +69,7 @@ internal class F410sMapTileProvider(
     private val memCache = LruCache<String, Bitmap>(MAX_MEM_TILES)
     private val inFlight = ConcurrentHashMap.newKeySet<String>()
     private val failedAt = ConcurrentHashMap<String, Long>()
-    private val executor = Executors.newFixedThreadPool(3) { r ->
+    private val executor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "wc_navmap_tile").apply {
             isDaemon = true
             priority = Thread.NORM_PRIORITY - 1

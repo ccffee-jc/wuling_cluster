@@ -429,36 +429,46 @@ object F410sGlobalRouteData {
         var bestProjLat = r.latLons[0]
         var bestProjLon = r.latLons[1]
 
-        for (i in 0 until r.pointCount - 1) {
-            val ax = (r.latLons[i * 2 + 1] - egoGcjLon) * EARTH_DEG_LAT_M * cosLat
-            val ay = (r.latLons[i * 2] - egoGcjLat) * EARTH_DEG_LAT_M
-            val bx = (r.latLons[(i + 1) * 2 + 1] - egoGcjLon) * EARTH_DEG_LAT_M * cosLat
-            val by = (r.latLons[(i + 1) * 2] - egoGcjLat) * EARTH_DEG_LAT_M
-            val dx = bx - ax
-            val dy = by - ay
-            val segLen2 = dx * dx + dy * dy
-            var t = if (segLen2 > 1e-6) -(ax * dx + ay * dy) / segLen2 else 0.0
-            if (t < 0.0) t = 0.0 else if (t > 1.0) t = 1.0
-            val px = ax + t * dx
-            val py = ay + t * dy
-            val dist = sqrt(px * px + py * py)
-            var score = dist
-            if (useHeading && segLen2 > 1.0) {
-                val segBrg = normalizeBearing(Math.toDegrees(atan2(dx, dy))).toFloat()
-                val diff = abs(bearingDiffDeg(gpsBearingDeg, segBrg))
-                if (diff > 100f) score += 28.0
-                else if (diff > 60f) score += ((diff - 60f) / 40f) * 18.0
-            }
-            if (prevSegIdx >= 0 && abs(i - prevSegIdx) > 8 && dist < OFF_ROUTE_THRESHOLD_M) {
-                score += 8.0
-            }
-            if (score < bestScore) {
-                bestScore = score
-                bestDist = dist
-                bestSeg = i
-                bestT = t
-                bestProjLat = r.latLons[i * 2] + t * (r.latLons[(i + 1) * 2] - r.latLons[i * 2])
-                bestProjLon = r.latLons[i * 2 + 1] + t * (r.latLons[(i + 1) * 2 + 1] - r.latLons[i * 2 + 1])
+        val segCount = r.pointCount - 1
+        // 优先在 prevSegIdx 附近局部窗口匹配，未命中（>18m）再全量扫描
+        val winStart = if (prevSegIdx >= 0) max(0, prevSegIdx - 12) else 0
+        val winEnd = if (prevSegIdx >= 0) min(segCount, prevSegIdx + 25) else segCount
+        for (pass in 0..1) {
+            if (pass == 1 && (prevSegIdx < 0 || bestDist <= 18.0)) break
+            val startIdx = if (pass == 0) winStart else 0
+            val endIdx = if (pass == 0) winEnd else segCount
+            for (i in startIdx until endIdx) {
+                if (pass == 1 && i in winStart until winEnd) continue
+                val ax = (r.latLons[i * 2 + 1] - egoGcjLon) * EARTH_DEG_LAT_M * cosLat
+                val ay = (r.latLons[i * 2] - egoGcjLat) * EARTH_DEG_LAT_M
+                val bx = (r.latLons[(i + 1) * 2 + 1] - egoGcjLon) * EARTH_DEG_LAT_M * cosLat
+                val by = (r.latLons[(i + 1) * 2] - egoGcjLat) * EARTH_DEG_LAT_M
+                val dx = bx - ax
+                val dy = by - ay
+                val segLen2 = dx * dx + dy * dy
+                var t = if (segLen2 > 1e-6) -(ax * dx + ay * dy) / segLen2 else 0.0
+                if (t < 0.0) t = 0.0 else if (t > 1.0) t = 1.0
+                val px = ax + t * dx
+                val py = ay + t * dy
+                val dist = sqrt(px * px + py * py)
+                var score = dist
+                if (useHeading && segLen2 > 1.0) {
+                    val segBrg = normalizeBearing(Math.toDegrees(atan2(dx, dy))).toFloat()
+                    val diff = abs(bearingDiffDeg(gpsBearingDeg, segBrg))
+                    if (diff > 100f) score += 28.0
+                    else if (diff > 60f) score += ((diff - 60f) / 40f) * 18.0
+                }
+                if (prevSegIdx >= 0 && abs(i - prevSegIdx) > 8 && dist < OFF_ROUTE_THRESHOLD_M) {
+                    score += 8.0
+                }
+                if (score < bestScore) {
+                    bestScore = score
+                    bestDist = dist
+                    bestSeg = i
+                    bestT = t
+                    bestProjLat = r.latLons[i * 2] + t * (r.latLons[(i + 1) * 2] - r.latLons[i * 2])
+                    bestProjLon = r.latLons[i * 2 + 1] + t * (r.latLons[(i + 1) * 2 + 1] - r.latLons[i * 2 + 1])
+                }
             }
         }
 

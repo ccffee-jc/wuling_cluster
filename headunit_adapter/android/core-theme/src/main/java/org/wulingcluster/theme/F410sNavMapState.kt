@@ -1,5 +1,6 @@
 package org.wulingcluster.theme
 
+import android.os.SystemClock
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
 
@@ -11,6 +12,8 @@ object F410sNavMapState {
     const val MODE_NORTH_UP = 1
     const val MODE_OVERVIEW = 2
 
+    const val FIX_STALE_MS = 15_000L
+
     class Fix(
         val valid: Boolean,
         val gcjLat: Double,
@@ -21,7 +24,11 @@ object F410sNavMapState {
         val bearingDeg: Float,
         val hasBearing: Boolean,
         val providerLabel: String,
-    )
+        val fixElapsedMs: Long = SystemClock.elapsedRealtime(),
+    ) {
+        fun isFresh(nowElapsedMs: Long = SystemClock.elapsedRealtime(), maxAgeMs: Long = FIX_STALE_MS): Boolean =
+            valid && fixElapsedMs > 0L && (nowElapsedMs - fixElapsedMs) in 0L..maxAgeMs
+    }
 
     private val seq = AtomicLong(0L)
 
@@ -35,6 +42,7 @@ object F410sNavMapState {
         private set
     @Volatile var tileCacheDir: File? = null
     @Volatile var onInvalidate: (() -> Unit)? = null
+    @Volatile var onRelease: (() -> Unit)? = null
 
     fun updateRoute(next: F410sGlobalRouteData.RouteSnapshot?) {
         route = next
@@ -52,6 +60,17 @@ object F410sNavMapState {
             mode = clamped
             notifyChanged()
         }
+    }
+
+    fun releaseResources() {
+        onRelease?.invoke()
+    }
+
+    fun clear() {
+        route = null
+        fix = null
+        onRelease?.invoke()
+        notifyChanged()
     }
 
     fun notifyChanged() {

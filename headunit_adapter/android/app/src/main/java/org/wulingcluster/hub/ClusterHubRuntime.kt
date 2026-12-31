@@ -1,8 +1,10 @@
 package org.wulingcluster.hub
 
+import android.Manifest
 import android.app.AppOpsManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.AssetManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -18,6 +20,7 @@ import org.wulingcluster.protocol.VehicleSnapshot
 import android.view.Surface
 import android.os.Binder
 import org.wulingcluster.sdk.VideoChannel
+import org.wulingcluster.theme.ClusterComponent
 import org.wulingcluster.theme.NavDirectionDiagnostics
 import org.wulingcluster.hub.music.online.OnlineMusicDataSource
 import org.wulingcluster.hub.music.online.OnlineMusicStatus
@@ -187,6 +190,9 @@ object ClusterHubRuntime {
 
     private val _activeTheme = MutableStateFlow<ThemePackage?>(null)
     val activeTheme: StateFlow<ThemePackage?> = _activeTheme.asStateFlow()
+
+    private val _navMapNeedsPermission = MutableStateFlow(false)
+    val navMapNeedsPermission: StateFlow<Boolean> = _navMapNeedsPermission.asStateFlow()
 
     private val _outputMode = MutableStateFlow(ClusterOutputMode.FULL_THEME)
     val outputMode: StateFlow<ClusterOutputMode> = _outputMode.asStateFlow()
@@ -593,6 +599,28 @@ object ClusterHubRuntime {
         publishL31PrefsLocked()
         _activeTheme.value = theme
         compositor.setTheme(pages)
+        syncNavMapFeature(theme)
+    }
+
+    private fun hasLocationPermission(): Boolean =
+        appContext.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            appContext.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    private fun syncNavMapFeature(theme: ThemePackage?) {
+        val usesNavMap = theme?.widgets?.any { it.component == ClusterComponent.NAV_MAP } == true
+        if (initialized) {
+            navBridgeClient.setNavMapEnabled(usesNavMap)
+        }
+        _navMapNeedsPermission.value = usesNavMap && !hasLocationPermission()
+    }
+
+    fun onLocationPermissionResult() {
+        val granted = hasLocationPermission()
+        if (granted && initialized) {
+            navBridgeClient.onLocationPermissionGranted()
+        }
+        val usesNavMap = _activeTheme.value?.widgets?.any { it.component == ClusterComponent.NAV_MAP } == true
+        _navMapNeedsPermission.value = usesNavMap && !granted
     }
 
     @Synchronized fun selectThemeById(themeId: String) {
@@ -824,9 +852,11 @@ object ClusterHubRuntime {
         if (desired && !navBridgeStarted) {
             navBridgeClient.start()
             navBridgeStarted = true
+            syncNavMapFeature(_activeTheme.value)
             addLog("info", "高德导航协议桥已启动 ($reason)")
         } else if (!desired && navBridgeStarted) {
             navBridgeStarted = false
+            navBridgeClient.setNavMapEnabled(false)
             navBridgeClient.stop()
             _navSnapshot.value = navBridgeClient.snapshot()
             compositor.notifyNavStateChanged()

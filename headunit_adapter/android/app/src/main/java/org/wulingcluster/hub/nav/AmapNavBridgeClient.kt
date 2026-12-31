@@ -102,6 +102,7 @@ class AmapNavBridgeClient(
     private var receiverRegistered = false
     private var oem: OemNavigationConnector? = null
     private var navMapTracker: NoHookNavMapTracker? = null
+    @Volatile private var navMapEnabled = false
 
     private val reconnectRunnable = Runnable {
         if (!started) return@Runnable
@@ -140,6 +141,33 @@ class AmapNavBridgeClient(
         val info = appContext.packageManager.getPackageInfo(AMAP_PACKAGE, 0)
         if (info.applicationInfo?.enabled == false) null else info.versionName.orEmpty()
     }.getOrNull()
+
+    /** 按当前激活主题是否包含 `NAV_MAP` 动态启停定位采集与路线轮询，其他主题零定位开销。 */
+    fun setNavMapEnabled(enabled: Boolean) {
+        val io: Handler?
+        val session: NavReducerPump?
+        val oldTracker: NoHookNavMapTracker?
+        synchronized(connLock) {
+            if (navMapEnabled == enabled) return
+            navMapEnabled = enabled
+            io = ioHandler
+            session = pump
+            oldTracker = if (!enabled) navMapTracker.also { navMapTracker = null } else null
+        }
+        oldTracker?.stop()
+        if (enabled && io != null && session != null) {
+            io.post {
+                if (synchronized(connLock) { started && navMapEnabled && pump === session && navMapTracker == null }) {
+                    startNavMapTrackerOnIo(session, io)
+                }
+            }
+        }
+    }
+
+    /** 定位权限运行时授权成功后补开 `NAV_MAP` 监听。 */
+    fun onLocationPermissionGranted() {
+        synchronized(connLock) { navMapTracker }?.onPermissionGranted()
+    }
 
     fun start() {
         val io: Handler
@@ -195,7 +223,7 @@ class AmapNavBridgeClient(
         }
 
         io.post {
-            val session = synchronized(connLock) { if (io === ioHandler) pump else null }
+            val session = synchronized(connLock) { if (io === ioHandler && navMapEnabled) pump else null }
             if (session != null) startNavMapTrackerOnIo(session, io)
             attemptBindOnIo()
             synchronized(connLock) {

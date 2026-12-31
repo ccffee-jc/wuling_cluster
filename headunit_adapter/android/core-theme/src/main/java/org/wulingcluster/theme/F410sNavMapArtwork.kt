@@ -12,6 +12,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.os.SystemClock
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.hypot
@@ -71,6 +72,7 @@ internal object F410sNavMapArtwork {
     private val drawnNames = HashSet<String>(8)
 
     private fun ensureTileProvider(): F410sMapTileProvider {
+        F410sNavMapState.onRelease = ::releaseResources
         val dir = F410sNavMapState.tileCacheDir
         val path = dir?.absolutePath.orEmpty()
         val cur = tileProvider
@@ -81,6 +83,21 @@ internal object F410sNavMapArtwork {
         }.also {
             tileProvider = it
             tileProviderDirPath = path
+        }
+    }
+
+    fun releaseResources() {
+        synchronized(lock) {
+            tileProvider?.shutdown()
+            tileProvider = null
+            tileProviderDirPath = ""
+            cachedBitmap = null
+            cachedW = 0
+            cachedH = 0
+            cachedVersion = -1L
+            lastMatchedSegIdx = -1
+            lastRoutePathId = 0L
+            hasSmoothedBearing = false
         }
     }
 
@@ -158,7 +175,7 @@ internal object F410sNavMapArtwork {
     ) {
         val dp = min(w / 420f, h / 260f).coerceIn(0.65f, 1.8f)
         val fix = F410sNavMapState.fix
-        val hasEgo = fix != null && fix.valid
+        val hasEgo = fix != null && fix.isFresh(SystemClock.elapsedRealtime())
         if (route.pathId != lastRoutePathId) {
             lastRoutePathId = route.pathId
             lastMatchedSegIdx = -1
@@ -263,17 +280,36 @@ internal object F410sNavMapArtwork {
         // 1. 透明抠底道路网 + 极淡建筑轮廓（完全露出官方导航全景底图）
         drawOverlayTiles(canvas, w, h, anchorX, anchorY, rotated, isDay, zoom, refWX, refWY, renderScale)
 
-        // 2. 不透明翡翠绿规划路线
+        // 2. 不透明翡翠绿规划路线（修复 splitSeg 跳过拐点/末段消失问题，并按屏幕距离抽稀）
         val splitSeg = if (matched && progress != null) progress.segPtIdx else -1
         donePath.reset()
         routePath.reset()
         var doneStarted = false
         var fwdStarted = false
+        val minStep2 = (1.5f * dp) * (1.5f * dp)
+        var lastDoneX = 0f
+        var lastDoneY = 0f
+        var lastFwdX = 0f
+        var lastFwdY = 0f
+        val boundX = if (rotated) {
+            hypot(max(anchorX, w - anchorX), max(anchorY, h - anchorY)) + 24f * dp
+        } else {
+            max(anchorX, w - anchorX) + 24f * dp
+        }
+        val boundY = if (rotated) boundX else max(anchorY, h - anchorY) + 24f * dp
+        val lastIdx = route.pointCount - 1
         for (i in 0 until route.pointCount) {
             val sx = ((F410sMapTileProvider.lonToWorldX(route.latLons[i * 2 + 1], zoom) - refWX) * renderScale).toFloat()
             val sy = ((F410sMapTileProvider.latToWorldY(route.latLons[i * 2], zoom) - refWY) * renderScale).toFloat()
+            val mustKeep = i == 0 || i == lastIdx || i == splitSeg || i == splitSeg + 1
             if (splitSeg >= 0 && i <= splitSeg) {
-                if (!doneStarted) { donePath.moveTo(sx, sy); doneStarted = true } else donePath.lineTo(sx, sy)
+                if (!doneStarted) {
+                    donePath.moveTo(sx, sy); doneStarted = true
+                    lastDoneX = sx; lastDoneY = sy
+                } else if (mustKeep || (sx - lastDoneX) * (sx - lastDoneX) + (sy - lastDoneY) * (sy - lastDoneY) >= minStep2) {
+                    donePath.lineTo(sx, sy)
+                    lastDoneX = sx; lastDoneY = sy
+                }
             }
             if (splitSeg < 0 || i > splitSeg) {
                 if (!fwdStarted) {
@@ -282,12 +318,16 @@ internal object F410sNavMapArtwork {
                         val py = ((F410sMapTileProvider.latToWorldY(progress.projLat, zoom) - refWY) * renderScale).toFloat()
                         if (doneStarted) donePath.lineTo(px, py)
                         routePath.moveTo(px, py)
+                        // 修复：补上投影点到 splitSeg+1 顶点的连线，避免跳过前方拐点或丢失末段绿线
+                        routePath.lineTo(sx, sy)
                     } else {
                         routePath.moveTo(sx, sy)
                     }
                     fwdStarted = true
-                } else {
+                    lastFwdX = sx; lastFwdY = sy
+                } else if (mustKeep || (sx - lastFwdX) * (sx - lastFwdX) + (sy - lastFwdY) * (sy - lastFwdY) >= minStep2) {
                     routePath.lineTo(sx, sy)
+                    lastFwdX = sx; lastFwdY = sy
                 }
             }
         }
@@ -305,10 +345,11 @@ internal object F410sNavMapArtwork {
             canvas.drawPath(routePath, stroke)
         }
 
-        // 3. 电子眼 / 道路设施 / 起终点（不透明清晰标注）
+        // 3. 电子眼 / 道路设施 / 起终点（跳过视窗外点位）
         for (m in route.markers) {
             val sx = ((F410sMapTileProvider.lonToWorldX(m.lon, zoom) - refWX) * renderScale).toFloat()
             val sy = ((F410sMapTileProvider.latToWorldY(m.lat, zoom) - refWY) * renderScale).toFloat()
+            if (kotlin.math.abs(sx) > boundX || kotlin.math.abs(sy) > boundY) continue
             if (m.isCamera) {
                 val speedCam = F410sGlobalRouteData.isSpeedCamera(m.type)
                 val rad = (if (speedCam) 4.4f else 3.5f) * dp

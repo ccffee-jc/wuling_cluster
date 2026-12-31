@@ -1,20 +1,26 @@
 package org.wulingcluster.hub.nav
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Bundle
 import android.os.Handler
-import android.os.Looper
+import android.os.SystemClock
 import org.wulingcluster.theme.F410sGlobalRouteData
 import org.wulingcluster.theme.F410sNavMapState
 import java.io.File
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * 零 Hook `LocationManager` + `NaviPlanningRoute.bin` 采集器：
- * 直接驱动 `F410sNavMapState`（供 `ClusterComponent.NAV_MAP` 渲染到 1280×480 小仪表）。
- * 完全不依赖 LSPosed / `F410SCruiseHud`。
+ * 零 Hook `LocationManager` + `NaviPlanningRoute.bin` 采集器（大疆版地图导航）：
+ * - 仅在当前激活主题包含 `NAV_MAP` 且处于导航态时启动定位监听，其他主题零定位开销；
+ * - 启动前检查运行时定位权限，未授权时安全跳过并回调提示；
+ * - 路线文件读取/解析全部在低优先级后台单线程执行，避免阻塞主线程或 IO 线程；
+ * - 使用单调时钟 `elapsedRealtime()` 判定定位新鲜度（>15s 视为过期并通知界面移除过期车标）。
  */
 internal class NoHookNavMapTracker(
     private val context: Context,
@@ -22,11 +28,24 @@ internal class NoHookNavMapTracker(
     private val onChanged: () -> Unit = {},
     private val onLog: (level: String, message: String) -> Unit = { _, _ -> },
 ) : LocationListener {
-    private val lm = context.applicationContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+    private val appContext = context.applicationContext
+    private val lm = appContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
     private val routeReader = F410sGlobalRouteData.Reader()
+    private val routeExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "wc_navmap_route").apply {
+            isDaemon = true
+            priority = Thread.NORM_PRIORITY - 1
+        }
+    }
+    private val routePollInFlight = AtomicBoolean(false)
 
     @Volatile private var started = false
     @Volatile private var navigating = false
+    @Volatile private var locationListening = false
+    @Volatile private var lastFixWasFresh = false
+    @Volatile private var closed = false
+    @Volatile private var loggedMissingPerm = false
+
     private val lock = Any()
     private var hasPrevCoord = false
     private var prevLat = 0.0
@@ -37,15 +56,19 @@ internal class NoHookNavMapTracker(
     private var hasBearing = false
     private var lastAcceptedLocTimeMs = 0L
     private var lastAcceptedWallMs = 0L
+    private var lastAcceptedElapsedMs = 0L
     private var lastAcceptedAccuracyM = Float.MAX_VALUE
 
     private val routePollRunnable = object : Runnable {
         override fun run() {
-            if (!started) return
+            if (!started || closed) return
             if (navigating) {
-                val (snap, changed) = routeReader.poll(System.currentTimeMillis())
-                if (changed) {
-                    F410sNavMapState.updateRoute(snap)
+                scheduleAsyncRoutePoll(forceReset = false)
+                val fix = F410sNavMapState.fix
+                val nowFresh = fix != null && fix.isFresh(SystemClock.elapsedRealtime())
+                if (lastFixWasFresh && !nowFresh) {
+                    lastFixWasFresh = false
+                    F410sNavMapState.notifyChanged()
                     onChanged()
                 }
             }
@@ -53,54 +76,49 @@ internal class NoHookNavMapTracker(
         }
     }
 
-    /** 同步原厂导航状态：退出导航立即清除残留折线，开始导航立即重载路线文件。 */
+    fun hasLocationPermission(): Boolean =
+        appContext.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            appContext.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    /** 同步原厂导航状态：退出导航立即清线、停定位并释放瓦片内存；开始导航异步重载路线。 */
     fun setNavigating(active: Boolean) {
         val prev = navigating
         navigating = active
         if (!active) {
-            routeReader.reset()
+            stopLocationUpdates()
+            routeExecutor.execute { routeReader.reset() }
             if (F410sNavMapState.route != null) {
                 F410sNavMapState.updateRoute(null)
                 onChanged()
             }
-        } else if (!prev && started) {
-            routeReader.reset()
-            val (snap, _) = routeReader.poll(System.currentTimeMillis())
-            F410sNavMapState.updateRoute(snap)
-            onChanged()
+            F410sNavMapState.releaseResources()
+        } else if (started && !closed) {
+            ensureLocationUpdates()
+            if (!prev) {
+                scheduleAsyncRoutePoll(forceReset = true)
+            }
+        }
+    }
+
+    /** 运行时定位权限被授予后调用，立即补开监听。 */
+    fun onPermissionGranted() {
+        loggedMissingPerm = false
+        if (started && navigating && !closed) {
+            ensureLocationUpdates()
         }
     }
 
     fun start() {
-        if (started) return
+        if (started || closed) return
         started = true
-        F410sNavMapState.tileCacheDir = File(context.applicationContext.cacheDir, "nav_map_tiles")
+        F410sNavMapState.tileCacheDir = File(appContext.cacheDir, "nav_map_tiles")
         F410sNavMapState.onInvalidate = onChanged
 
-        val manager = lm
-        if (manager != null) {
-            val seed = runCatching { manager.getLastKnownLocation(LocationManager.GPS_PROVIDER) }.getOrNull()
-                ?: runCatching { manager.getLastKnownLocation(LocationManager.PASSIVE_PROVIDER) }.getOrNull()
-            if (seed != null && isUsable(seed)) acceptLocation(seed, true)
-
-            var any = false
-            runCatching {
-                manager.requestLocationUpdates(LocationManager.PASSIVE_PROVIDER, 500L, 0f, this, ioHandler.looper)
-                any = true
-            }
-            runCatching {
-                manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, ioHandler.looper)
-                any = true
-            }
-            onLog("info", "0-Hook 实时地图定位已启动（provider=$any, seeded=${F410sNavMapState.fix != null}）")
-        }
-
-        // 仅在导航激活态读取路线文件，避免启动时加载上次行程残留的 NaviPlanningRoute.bin。
         if (navigating) {
-            val (snap, _) = routeReader.poll(System.currentTimeMillis())
-            F410sNavMapState.updateRoute(snap)
+            ensureLocationUpdates()
+            scheduleAsyncRoutePoll(forceReset = true)
         } else {
-            routeReader.reset()
+            routeExecutor.execute { routeReader.reset() }
             F410sNavMapState.updateRoute(null)
         }
         onChanged()
@@ -108,18 +126,74 @@ internal class NoHookNavMapTracker(
     }
 
     fun stop() {
-        if (!started) return
+        if (!started && !locationListening) return
         started = false
         ioHandler.removeCallbacks(routePollRunnable)
+        stopLocationUpdates()
         F410sNavMapState.onInvalidate = null
-        val manager = lm
-        if (manager != null) {
-            runCatching { manager.removeUpdates(this) }
+        F410sNavMapState.clear()
+        if (!closed) {
+            closed = true
+            routeExecutor.shutdownNow()
+        }
+    }
+
+    private fun ensureLocationUpdates() {
+        if (locationListening || closed) return
+        val manager = lm ?: return
+        if (!hasLocationPermission()) {
+            if (!loggedMissingPerm) {
+                loggedMissingPerm = true
+                onLog("warn", "大疆版地图导航未授予定位权限，暂不启动位置监听")
+            }
+            return
+        }
+        locationListening = true
+        val seed = runCatching { manager.getLastKnownLocation(LocationManager.GPS_PROVIDER) }.getOrNull()
+            ?: runCatching { manager.getLastKnownLocation(LocationManager.PASSIVE_PROVIDER) }.getOrNull()
+        if (seed != null && isUsable(seed)) acceptLocation(seed, true)
+
+        var any = false
+        runCatching {
+            manager.requestLocationUpdates(LocationManager.PASSIVE_PROVIDER, 500L, 0f, this, ioHandler.looper)
+            any = true
+        }
+        runCatching {
+            manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, ioHandler.looper)
+            any = true
+        }
+        onLog("info", "大疆版地图导航定位已按需启动（provider=$any, seeded=${F410sNavMapState.fix != null}）")
+    }
+
+    private fun stopLocationUpdates() {
+        if (!locationListening) return
+        locationListening = false
+        val manager = lm ?: return
+        runCatching { manager.removeUpdates(this) }
+    }
+
+    private fun scheduleAsyncRoutePoll(forceReset: Boolean) {
+        if (closed) return
+        if (!forceReset && !routePollInFlight.compareAndSet(false, true)) return
+        if (forceReset) routePollInFlight.set(true)
+        routeExecutor.execute {
+            try {
+                if (closed || !started || !navigating) return@execute
+                if (forceReset) routeReader.reset()
+                val (snap, changed) = routeReader.poll(System.currentTimeMillis())
+                if (closed || !started || !navigating) return@execute
+                if (forceReset || changed) {
+                    F410sNavMapState.updateRoute(snap)
+                    onChanged()
+                }
+            } finally {
+                routePollInFlight.set(false)
+            }
         }
     }
 
     override fun onLocationChanged(location: Location) {
-        if (!started || !isUsable(location)) return
+        if (!started || !navigating || closed || !isUsable(location)) return
         acceptLocation(location, false)
         onChanged()
     }
@@ -140,6 +214,11 @@ internal class NoHookNavMapTracker(
     private fun acceptLocation(loc: Location, isSeed: Boolean) {
         val locTime = loc.time
         val wallNow = System.currentTimeMillis()
+        val elapsedNow = SystemClock.elapsedRealtime()
+        // 缓存 seed 若本身已经超过新鲜度窗口，则直接丢弃，避免冷启动画出旧车位
+        if (isSeed && locTime > 0L && (wallNow - locTime) > F410sNavMapState.FIX_STALE_MS) {
+            return
+        }
         val acc = if (loc.hasAccuracy()) loc.accuracy else Float.MAX_VALUE
         val gcj = F410sGlobalRouteData.wgs84ToGcj02(loc.latitude, loc.longitude)
         val gLat = gcj[0]
@@ -150,17 +229,15 @@ internal class NoHookNavMapTracker(
         val baseLabel = when (loc.provider) {
             LocationManager.GPS_PROVIDER -> "GPS"
             LocationManager.PASSIVE_PROVIDER -> "被动"
-            else -> "定位"
+            else -> loc.provider ?: "定位"
         }
         val label = if (isSeed) "${baseLabel}缓存" else baseLabel
 
         val fix = synchronized(lock) {
-            // 去重 GPS + PASSIVE 双回调同一时刻的定位帧
             if (!isSeed && locTime > 0L && locTime <= lastAcceptedLocTimeMs) {
                 return
             }
-            // 若近期已有高精度定位，拒绝 >45m 的低精度跳点
-            if (!isSeed && acc > 45f && lastAcceptedAccuracyM <= 20f && (wallNow - lastAcceptedWallMs) < 8_000L) {
+            if (!isSeed && acc > 45f && lastAcceptedAccuracyM <= 20f && (elapsedNow - lastAcceptedElapsedMs) < 8_000L) {
                 return
             }
             var updatedBrg = false
@@ -189,6 +266,7 @@ internal class NoHookNavMapTracker(
             }
             if (locTime > 0L) lastAcceptedLocTimeMs = locTime
             lastAcceptedWallMs = wallNow
+            lastAcceptedElapsedMs = elapsedNow
             lastAcceptedAccuracyM = acc
             F410sNavMapState.Fix(
                 valid = true,
@@ -200,8 +278,10 @@ internal class NoHookNavMapTracker(
                 bearingDeg = bearingDeg,
                 hasBearing = hasBearing,
                 providerLabel = label,
+                fixElapsedMs = elapsedNow,
             )
         }
+        lastFixWasFresh = true
         F410sNavMapState.updateFix(fix)
     }
 
