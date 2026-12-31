@@ -568,7 +568,16 @@ class F510sNavWidgetLayoutTest {
         assertEquals(NavCameraKind.INTERVAL, Logic.resolveCameraKind(intervalByDist))
         assertEquals("区间测速", Layout.resolveCameraFullLabel(intervalByDist))
         assertEquals("区间", Layout.resolveCameraShortLabel(intervalByDist))
-        assertEquals("均速105 · 余8.0km", Layout.formatIntervalProgressText(intervalByDist))
+        // 进行中余程以 cameraDist（每秒递减）为准：引导包区间眼的 intervalDistance 是区间总长（恒定，
+        // 优先它会导致"结束距离不变"）；80105 独立包两字段同为 endDistance（剩余，递减），优先级倒转无损。
+        assertEquals("均速105 · 余1.2km", Layout.formatIntervalProgressText(intervalByDist))
+        assertEquals(
+            "均速92 · 余2.4km",
+            Layout.formatIntervalProgressText(
+                intervalByDist.copy(cameraType = 7, distanceMeters = 2350, intervalDistance = 2350, averageSpeed = 92),
+            ),
+        )
+        assertEquals("均速105 · 余700m", Layout.formatIntervalProgressText(intervalByDist.copy(distanceMeters = 700)))
         val noIntervalDist = intervalByDist.copy(intervalDistance = 0)
         assertEquals("均速105 · 余1.2km", Layout.formatIntervalProgressText(noIntervalDist))
         assertEquals("均速105", Layout.formatIntervalProgressText(noIntervalDist.copy(distanceMeters = 0)))
