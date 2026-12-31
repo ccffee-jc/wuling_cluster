@@ -83,7 +83,7 @@ p.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf8")
 - 指定 `modelId=EQ100`、声明 `EQ100` 变体、使用 `model:EQ100` 或 `state:eq100_ambient` 条件，或在独立车模中加入 `ambient` 灯图层或组合。通用主题仅在 `supportedModels` 列出云朵不会因此提高下限。
 - 使用 `vehicle.fuel_gauge_percent`、[能量流或油耗新字段](signals.md#能量流和巡航)，包括 `requiredSignals`、绑定和可见条件。发动机状态条件 `state:flow_engine_on` 和 `state:flow_engine_off` 也有相同要求。
 
-使用 `media.lyric_prev_2` 至 `media.lyric_prev_4`、`media.lyric_next_2` 至 `media.lyric_next_4` 或歌词文字的 `overflow=ellipsis` 时需 `minRuntime=5`。最低基座仍为 1.0.4（10004）。只看基座版本号无法判断是否支持，需同时确认运行时等级。
+原生 `ENERGY_FLOW` 组件、`media.lyric_prev_2` 至 `media.lyric_prev_4`、`media.lyric_next_2` 至 `media.lyric_next_4` 或歌词文字的 `overflow=ellipsis` 需要 `minRuntime=5`。最低基座版本号仍为 10004。只看基座版本号无法判断是否支持，需同时确认运行时等级。45、60 FPS [壁纸](wallpaper.md)还需核对基座是否提供相应档位。
 
 工具按主布局及所有变体检查。打包会在 ZIP 内提升清单下限，保留更高的版本号。检查已有 ZIP 时声明过低会报错，需先解包再重新打包。
 

@@ -87,7 +87,7 @@ def _rule_styles(wall, key):
             yield f"{condition}[{index}]", style
 
 
-def check(wall, key, asset, draft):
+def check(wall, key, asset, draft, *, notes=None, max_fps=None):
     for condition, s in _rule_styles(wall, key):
         require(isinstance(s, dict) and set(s) <= TEXT | BOOL | RANGES.keys() | CHOICES.keys(),
                 f"{key} 含未支持的壁纸属性")
@@ -97,7 +97,7 @@ def check(wall, key, asset, draft):
                 bounded(value, *RANGES[k], label, k not in ("zoom", "offsetX", "offsetY"))
             elif k in CHOICES:
                 require((type(value) is int or (k == "speed" and type(value) is float))
-                        and value in CHOICES[k], f"{label} 选项无效")
+                        and value in CHOICES[k], f"{label} 选项无效，可选 {', '.join(map(str, CHOICES[k]))}")
             elif k in BOOL:
                 require(type(value) is bool, f"{label} 应为布尔值")
             elif k in TEXT:
@@ -109,6 +109,14 @@ def check(wall, key, asset, draft):
                 s.get("fit", "crop") in ("crop", "fit", "stretch", "center") and
                 s.get("shade", "none") in ("none", "top", "bottom", "left", "right", "center", "edges"),
                 f"{key} 壁纸类型、适配或遮罩无效")
+        # Android validates explicit playback parameters even on an image or solid style.
+        fps = s.get("fps", 15 if kind == "video" else None)
+        if fps is not None:
+            where = f"{key}.{condition}.fps"
+            require(max_fps is None or fps <= max_fps, f"{where} 为 {fps}，超过目标壁纸上限 {max_fps} FPS")
+            if fps > 30 and notes is not None:
+                notes.append(f"{where} 为 {fps}，需支持该档位的基座。v1.0.4 发布版最高 30 FPS，"
+                             "仅凭清单版本无法确认兼容性")
         src, poster = s.get("asset"), s.get("poster")
         start, end = s.get("startMs", 0), s.get("endMs", 0)
         require(not end or end > start, f"{key} 结束时间必须晚于起始时间")
@@ -203,6 +211,9 @@ def update(drawing, args):
                          if args.source else style.get("kind", "image" if style.get("asset") else "solid"))
     if kind != style.get("kind", "image") or args.source:
         for field in ("asset", "poster", "startMs", "endMs"):
+            style.pop(field, None)
+    if style.get("kind") == "video" and kind != "video":
+        for field in ("fps", "speed", "loop"):
             style.pop(field, None)
     style["kind"] = kind
     if args.source:

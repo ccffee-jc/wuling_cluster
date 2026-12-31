@@ -201,7 +201,7 @@
         "startMs": {"type": "integer", "minimum": 0},
         "endMs": {"type": "integer", "minimum": 0},
         "speed": {"enum": [0.5, 0.75, 1, 1.25, 1.5, 2]},
-        "fps": {"enum": [5, 10, 15, 20, 30]},
+        "fps": {"enum": [5, 10, 15, 20, 30, 45, 60]},
         "loop": {"type": "boolean"}
       },
       "if": { "required": ["kind"], "properties": { "kind": { "const": "video" } } },

@@ -233,8 +233,8 @@ class NavCompositorPolicyTest {
         assertNull(ClusterCompositorEngine.computeNavDeadlineDelayMs(false, 2_000L, 1_000L))
         assertNull(ClusterCompositorEngine.computeNavDeadlineDelayMs(true, Long.MAX_VALUE, 1_000L))
         assertEquals(1_500L, ClusterCompositorEngine.computeNavDeadlineDelayMs(true, 2_500L, 1_000L))
-        assertEquals(33L, ClusterCompositorEngine.computeNavDeadlineDelayMs(true, 1_010L, 1_000L))
-        assertEquals(33L, ClusterCompositorEngine.computeNavDeadlineDelayMs(true, 900L, 1_000L))
+        assertEquals(16L, ClusterCompositorEngine.computeNavDeadlineDelayMs(true, 1_010L, 1_000L))
+        assertEquals(16L, ClusterCompositorEngine.computeNavDeadlineDelayMs(true, 900L, 1_000L))
 
         val idle = ClusterCompositorEngine.evaluateRenderSchedule(
             nowMs = 1_000L,
@@ -279,12 +279,17 @@ class NavCompositorPolicyTest {
     }
 
     @Test
-    fun navRoadTickScheduleSupports20fps8fpsGlobalCapAndNoCatchUpBurst() {
-        assertEquals(50L, ClusterCompositorEngine.NAV_ROAD_TICK_INTERVAL_MS)
+    fun navRoadTickFollowsOutputUpTo60fpsAndSkipsMissedTicks() {
+        assertEquals(16L, ClusterCompositorEngine.NAV_ROAD_TICK_INTERVAL_MS)
         assertEquals(125L, ClusterCompositorEngine.NAV_ROAD_DEGRADED_INTERVAL_MS)
         assertEquals(384_000, ClusterCompositorEngine.NAV_STRICT_MAX_JPEG_BYTES_EXCLUSIVE)
 
-        // 常态 20fps (50ms)、降档 8fps (125ms)，全局 FPS 更低时服从全局间隔
+        // 全局合成器负责毫秒余数，道路动画不能额外限在 20 fps。
+        assertEquals(16L, ClusterCompositorEngine.resolveNavRoadTickIntervalMs(90, false))
+        assertEquals(16L, ClusterCompositorEngine.resolveNavRoadTickIntervalMs(60, false))
+        assertEquals(22L, ClusterCompositorEngine.resolveNavRoadTickIntervalMs(45, false))
+        assertEquals(33L, ClusterCompositorEngine.resolveNavRoadTickIntervalMs(30, false))
+        assertEquals(125L, ClusterCompositorEngine.resolveNavRoadTickIntervalMs(60, true))
         assertEquals(50L, ClusterCompositorEngine.resolveNavRoadTickIntervalMs(targetFps = 20, degraded = false))
         assertEquals(125L, ClusterCompositorEngine.resolveNavRoadTickIntervalMs(targetFps = 20, degraded = true))
         assertEquals(100L, ClusterCompositorEngine.resolveNavRoadTickIntervalMs(targetFps = 10, degraded = false))
@@ -841,7 +846,8 @@ class NavCompositorPolicyTest {
     @Test
     fun declarativeSafetyTopBarDefaultsOffAndPreservesScratchPartialRedrawSavings() {
         // 默认不对传统/V2 声明式主题强盖 45 灯黑条顶栏
-        assertEquals(30, ClusterCompositorEngine.MAX_DYNAMIC_FPS)
+        assertEquals(30, ClusterCompositorEngine.DEFAULT_DYNAMIC_FPS)
+        assertEquals(60, ClusterCompositorEngine.MAX_DYNAMIC_FPS)
         assertFalse(ClusterCompositorEngine.DEFAULT_SHOW_SAFETY_OVERLAY)
 
         // 关闭开关时，无论全帧、脏区或 scratch 状态，均不得重绘声明式安全顶栏

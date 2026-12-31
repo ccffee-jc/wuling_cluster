@@ -1,6 +1,6 @@
 ---
 name: wuling-theme
-description: "从空白或已有主题制作、分层编辑、检查、预览并打包五菱仪表 V2 主题。用于星光 F510C、星光 S F510S、宝骏云海 F410S 和云朵 EQ100 的可编辑仪表、信号查询、官方组件拆分、状态动画、壁纸、车模及 .wctheme.zip 导入排障。"
+description: "从空白或已有主题制作、分层编辑、检查、预览并打包五菱仪表 V2 主题。用于星光 F510C、星光 S F510S、宝骏云海 F410S 和云朵 EQ100 的可编辑仪表、信号查询、官方组件拆分、状态动画、视频壁纸帧率、投屏性能读数、车模及 .wctheme.zip 导入排障。维护 wuling_cluster 或同步上游时用于核对主题能力与 Skill 是否一致。"
 ---
 
 # 五菱仪表主题制作
@@ -42,10 +42,10 @@ python -B "$tool" list lamps
 - `variant 工作目录 F410S` 复制主布局作为单独的云海变体。按实时车型切换局部内容用 `--condition model:F410S`，云朵全布局用 `variant 工作目录 EQ100`，局部用 `--condition model:EQ100`，贯穿灯用 `--condition state:eq100_ambient`。云朵按纯电设计。
 - `add` 将组件直接加入草稿。`node` 仅打印 JSON，模板与 `SPEED_GROUP` 返回节点数组，单节点返回对象。重复添加同一组件时自动生成不同 ID，显式 ID 重名会报错。
 - `edit` 修改原节点。`edit --replace` 换成任意单节点基础、图形或仪表组件并保留位置和条件。`--set` 可重复指定属性，`--parent` 指定父级，`--page` 和 `--condition` 控制显示。`skin` 可给独立车模导入整套车身与门灯素材。
-- `wallpaper` 给 `BACKGROUND` 或 `NAV_BACKDROP` 设置纯色、渐变、图片及 MP4 壁纸。支持无损裁剪、调色、遮罩、日夜和驾驶状态联动。参见 [壁纸工具](references/wallpaper.md)。本地 MP4 需要独立封面，模拟器的壁纸截图只使用封面。
+- `wallpaper` 给 `BACKGROUND` 或 `NAV_BACKDROP` 设置纯色、渐变、图片及 MP4 壁纸。支持无损裁剪、调色、遮罩、日夜和驾驶状态联动。MP4 需要独立封面。当前支持 5、10、15、20、30、45、60 FPS，默认 15。用 [壁纸工具](references/wallpaper.md) 区分素材上限、App 投屏目标、编辑器预览和实车表现。
+- 用户需要观察投屏时，按[投屏性能读数](references/signals.md#投屏性能读数)分别绑定当前上限、绘制、发送和确认频率。主题不能设置整机帧率或 JPEG 质量。可给 `render_theme.py` 加 `--performance-samples` 检查两组模拟数值的排版。
 - 生成工作流程、属性、分组、素材、分页规则见 [编辑器用法](references/studio.md) 和 [数据与布局规则](references/authoring.md)。大批量生成时可深拷贝 `references/studio.json` 的 `basic`、`states`、`presets` 和 `references/catalog.json` 的 `components`、`shapes`。UTF-8 写回，保持 ID 唯一和正确的父子关系。
-- 有匹配的 Android Debug 编译结果时，运行 `python -B "$scripts/sync_catalog.py" --check` 只读比对信号、条件、组件、图形、角色色、行为、灯位、页号及内置模板和车模文件。`$scripts` 代表技能 `scripts` 目录。仓库内默认推断工程位置，安装到其他目录后用 `--android-root` 指定工程。省略 `--check` 会重写目录文件，只有在用户要求更新技能时才执行。
-- 需要核对版本时以目标工程的 `headunit_adapter/android` 下 `app` 的 `StudioState.kt`、`ComponentChooser.kt`、`Inspector.kt` 和 `core-theme` 的编解码、校验及绘制代码为准。场景壁纸至少需要运行时 3、App 1.0.2（10002）。使用新绘制层、状态行为、角色色、告警与副舱信号、云朵专用资料、油表比例、能量流或新增油耗绑定时需运行时 4、App 1.0.4（10004）或更高版本。读取上、下第 2 至 4 句歌词或启用歌词省略号时，[多行歌词](references/signals.md#多行歌词)需要运行时 5，最低基座版本号仍为 10004。打包会按主布局、全部变体和必需信号提升清单下限。旧版展开布局按原有节点保留。
+- 场景壁纸至少需要运行时 3、App 1.0.2（10002）。新绘制层、状态行为、角色色、告警与副舱信号、云朵专用资料、油表比例、能量流数据绑定或新增油耗绑定需要运行时 4、App 1.0.4（10004）或更高版本。原生 `ENERGY_FLOW`、上/下第 2 至 4 句歌词和歌词省略号需要运行时 5，最低基座版本号仍为 10004。打包按主布局、全部变体和必需信号提升清单下限。45、60 FPS 壁纸另需核实目标基座的实际选项。
 
 下面是一套独立仪表的完整起点。只在需要该布局时照用。车速弧表、数字与单位同心，智驾道路独立工作，无需导航组件。
 
@@ -71,9 +71,17 @@ python -B "$tool" check work/draft --draft --boxes
 python -B "$tool" check work/draft --boxes
 python -B "$tool" pack work/draft work/preview.wctheme.zip
 python -B "$tool" check work/preview.wctheme.zip
+# 目标车机仅支持最高 30 FPS 壁纸时，检查主布局、变体和全部轮播项
+python -B "$tool" check work/preview.wctheme.zip --max-wallpaper-fps 30
 ```
 
 1. 草稿阶段允许零节点、暂缺车速、图片待选。成品必须通过不带 `--draft` 的严格检查，每个布局都需有常显置顶的数字车速或具备相同能力的左翼。核对告警、显示条件、变体、图层、素材和分页。布置表盘时允许合理重叠，仍要目视确认。
 2. 有匹配的本地 Android 构建和依赖时，按 [模拟导入与预览](references/preview.md) 运行 `scripts/render_theme.py`。检查四车型日夜、三位车速、巡航多方向灯、电子眼、开门、充电、七类目标、无媒体、失联、告警和五个主题页。缺少环境时明确仅完成静态检查，说明缺项。模拟截图不证明实车信号、外部视频或方向盘按键正常。
 3. 用新文件名生成成品，如 `python -B "$tool" pack work/draft outputs/travel.wctheme.zip --preview work/shots/F510C-adas.png`。无实渲预览时省略 `--preview`。对最终 ZIP 再 `check`，有条件时复验导入。
 4. 交付主题、预览和实际验证范围。用户可停车后在 App「更换主题 → 导入主题 → 预览与管理 → 应用」使用。保留 `.wctheme.zip` 扩展名，导入与启用是两个步骤。
+
+## 维护项目时同步 Skill
+
+1. 每轮修改项目或拉取上游新提交后，核对本轮差异对信号、车型、编辑器、主题格式、渲染、预览和版本兼容的影响。以目标分支已经包含的源码为准。只读分析时仅报告差异，未合并的功能不列为已支持。
+2. 用相同源码的 Debug 编译结果运行 `python -B "$scripts/sync_catalog.py" --check`。其中 `$scripts` 为技能的脚本目录，安装版另传 `--android-root` 指向 `headunit_adapter/android`。比对数据目录、模板、车模、壁纸档位和 V2 布局规范。此检查不能代替核对源码中的行为、版本门槛和默认值。
+3. 有差异时同步仓库 Skill、脚本、预览样例和相关规范。需要重新生成目录时才省略 `--check`。复核生成差异，再运行检查和受影响的主题用例。已安装本机副本时先核对其独立改动，再同步并复验。不把本机路径、测试产物或备份装入分发包。

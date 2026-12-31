@@ -5,11 +5,14 @@ internal class AdaptiveRenderLoad {
     private var level = 0
     val tier: Int get() = level
 
-    val roadMs: Long get() = interval(ClusterCompositorEngine.MIN_DYNAMIC_INTERVAL_MS, 80, 125)
+    private var motionStep = 0
+    private var slowDraws = 0
+    private var fastDraws = 0
+    val roadMs: Long get() = motionIntervals[motionStep]
     val musicMs: Long get() = interval(250, 500, 1000)
     val ambientMs: Long get() = interval(100, 250, 1000)
     val previewMs: Long get() = interval(100, 200, 500)
-    val motionMs: Long get() = interval(ClusterCompositorEngine.MIN_DYNAMIC_INTERVAL_MS, 50, 100)
+    val motionMs: Long get() = minOf(roadMs, 100L)
 
     private fun interval(normal: Long, reduced: Long, minimal: Long) = when (tier) {
         0 -> normal
@@ -78,12 +81,16 @@ internal class AdaptiveRenderLoad {
             else -> null
         }
         stalledWindows = if (stalled == null) 0 else minOf(stalledWindows + 1, 3)
+        // At high requested rates, a sustained 25–35 ms draw is already over budget.
+        // Ignore small scheduling jitter and do not penalize an idle or low-rate scene.
+        val overBudget = s.frameP95Ms >= 40 || (s.frameLimit > 30 && s.drawFps >= 5f &&
+            s.frameP95Ms >= 1000L / s.frameLimit + 3L)
         pressure = stalled ?: when {
             s.encodeFailures > 0 -> "encode"
             s.retries >= 2 -> "retry"
             slowAck -> "ack"
             s.longestWriteMs >= 50f -> "write"
-            s.frameP95Ms >= 40 -> "frame"
+            overBudget -> "frame"
             s.previewPeakMs >= 24 -> "preview"
             s.gcCount >= 4 -> "gc"
             s.cpuPercent >= 85f -> "cpu"
@@ -98,10 +105,36 @@ internal class AdaptiveRenderLoad {
         if (busyWindows >= 3) {
             level++
             busyWindows = 0
-        } else if (clearWindows >= 10) {
+        } else if (clearWindows >= 4) {
             level--
             clearWindows = 0
         }
+        adjustMotion(s.frameP95Ms, overBudget)
         return tier
+    }
+
+    // The first three busy windows shed preview, ambient and wallpaper work. CPU or
+    // preview pressure alone says nothing about how fast the compositor can draw.
+    // Let the receiver independently constrain output when only ACKs are slow.
+    private fun adjustMotion(drawMs: Long, overBudget: Boolean) {
+        slowDraws = if (overBudget) minOf(4, slowDraws + 1) else 0
+        val headroom = motionStep > 0 && (drawMs <= motionIntervals[motionStep - 1] - 3 ||
+            (!overBudget && drawMs <= 28))
+        fastDraws = if (headroom && stalledWindows == 0) minOf(2, fastDraws + 1) else 0
+        when {
+            stalledWindows >= 3 -> motionStep = motionIntervals.lastIndex
+            slowDraws >= 4 && drawMs > roadMs && motionStep < motionIntervals.lastIndex -> motionStep++
+            fastDraws >= 2 -> {
+                motionStep--
+                if (!overBudget && drawMs <= 28 && motionStep > 0) motionStep--
+            }
+        }
+    }
+
+    private companion object {
+        val motionIntervals = longArrayOf(
+            ClusterCompositorEngine.MIN_DYNAMIC_INTERVAL_MS, 22, 25, 33, 40, 50, 67, 80, 100,
+            ClusterCompositorEngine.NAV_ROAD_DEGRADED_INTERVAL_MS,
+        )
     }
 }

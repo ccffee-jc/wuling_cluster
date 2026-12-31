@@ -749,7 +749,6 @@ class ClusterCompositorEngine(
         private var lastL31DynamicTickMs: Long = 0L
         private var nextNavRoadTickMs: Long = 0L
         private var navRoadResetToken: Long = 0L
-        private var lastFrameDurationMs: Long = 0L
         private var nextRetryAllowedMs: Long = 0L
         private var lastBarError: String? = null
 
@@ -1043,10 +1042,11 @@ class ClusterCompositorEngine(
                     hasOutputConsumer = hasOutputConsumer,
                     inBackoff = inBackoff,
                 )
+            // Sustained frame cost is handled by AdaptiveRenderLoad. A single late
+            // render must not stall the road for 125 ms. Keep immediate JPEG protection.
             val navRoadDegraded =
                 jpegBudgetController.currentEffectiveQuality() < jpegBudgetController.currentBaseQuality() ||
-                    jpegBudgetController.currentConsecutiveFailures() > 0 ||
-                    lastFrameDurationMs >= JpegBudgetController.DEFAULT_RETRY_BUDGET_MS
+                    jpegBudgetController.currentConsecutiveFailures() > 0
             // One rate snapshot for all layers, including the ACK cap and preview-only throttle.
             val outputFps = if (sending) pacing.fps(targetFps) else 10
             val interval = 1000L / outputFps
@@ -1533,7 +1533,6 @@ class ClusterCompositorEngine(
             if (stats.rendered) {
                 val duration = System.nanoTime() - tickStartNs
                 stats.frame(duration)
-                lastFrameDurationMs = duration / 1_000_000L
             }
 
             if (previewWanted && surface != null && !simBlockedOn10010) {
@@ -1688,10 +1687,18 @@ class ClusterCompositorEngine(
         }
 
         private fun collectWrite(now: Long) {
-            val done = writer?.pollWhenSent(
-                confirmationFailed = { it.receipt?.state == VideoReceipt.State.FAILED },
-                readyToRelease = { it.receipt?.state != VideoReceipt.State.WAITING },
-            ) ?: return
+            val queue = writer ?: return
+            // ACK and socket wakeups can coalesce. Settle both slots in submission order.
+            while (true) {
+                val done = queue.pollWhenSent(
+                    confirmationFailed = { it.receipt?.state == VideoReceipt.State.FAILED },
+                    readyToRelease = { it.receipt?.state != VideoReceipt.State.WAITING },
+                ) ?: return
+                settleWrite(done, now)
+            }
+        }
+
+        private fun settleWrite(done: LatestFrameWriter.Completion<FrameTicket>, now: Long) {
             val ticket = done.ticket
             val latest = submitted === ticket
             if (latest) submitted = null
@@ -1892,19 +1899,41 @@ class ClusterCompositorEngine(
                 // Paced probes already serialize through ACK, including the initial parked F510S probe.
                 val probe = encoder.restart && adapter.currentLink().restartSupport != RestartSupport.ACCEPTED
                 if (paced || !probe) {
+                    val queue = writer ?: LatestFrameWriter(
+                        send = ::writeLatest,
+                        confirmed = { it.receipt?.state == VideoReceipt.State.CONFIRMED },
+                        wake = { LockSupport.unpark(thread) },
+                    ).also { writer = it }
+                    val receipt = if (paced) VideoReceipt {
+                        queue.receiptChanged()
+                        LockSupport.unpark(thread)
+                    } else null
                     val ticket = FrameTicket(
                         delivery.revision, outputEpoch, session, deliveredQuality, requestedQuality, sample, pages,
                         page, encoder.restart, drawn, lastAssetInvalidationSeq, lastSafety, barEnabled,
                         checkNotNull(lastBoundL31Prefs),
-                        if (paced) VideoReceipt { LockSupport.unpark(thread) } else null,
+                        receipt,
                         encoder.protectedBlocks, encoder.backend, refining,
                     )
-                    val queue = writer ?: LatestFrameWriter(::writeLatest) { LockSupport.unpark(thread) }
-                        .also { writer = it }
-                    if (queue.offer(ticket, encoder.bytes, encoder.length)) {
-                        stats.replaced++
-                        if (paced) stats.preEncodeOverwrites++
-                    } else if (paced && busy) stats.preEncodedFrames++
+                    var offered = queue.tryOffer(ticket, encoder.bytes, encoder.length)
+                    if (offered == LatestFrameWriter.Offer.DRAIN) {
+                        // An ACK started the staged frame while we painted a safety edge.
+                        // The sole producer must retire the first buffer before copying again.
+                        val at = SystemClock.elapsedRealtime()
+                        collectWrite(at)
+                        if (ticket.epoch != outputEpoch || ticket.revision != delivery.revision)
+                            return maxOf(at, nextRetryAllowedMs)
+                        offered = queue.tryOffer(ticket, encoder.bytes, encoder.length)
+                    }
+                    when (offered) {
+                        LatestFrameWriter.Offer.REPLACED -> {
+                            stats.replaced++
+                            if (paced) stats.preEncodeOverwrites++
+                        }
+                        LatestFrameWriter.Offer.ADDED -> if (paced && busy) stats.preEncodedFrames++
+                        LatestFrameWriter.Offer.CLOSED -> return Long.MAX_VALUE
+                        LatestFrameWriter.Offer.DRAIN -> return SystemClock.elapsedRealtime()
+                    }
                     submitted = ticket
                     return Long.MAX_VALUE
                 }

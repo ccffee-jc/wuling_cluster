@@ -90,7 +90,8 @@ class WallpaperModelTest {
         invalid { video.copy(speed = 0f) }
         invalid { video.copy(dim = 101) }
         invalid { video.copy(startMs = video.endMs) }
-        invalid { video.copy(fps = 60) }
+        assertEquals(60, video.copy(fps = 60).fps)
+        invalid { video.copy(fps = 61) }
         invalid { photo.copy(offsetY = Float.NaN) }
         invalid { photo.copy(zoom = 6f) }
         invalid { photo.copy(overlay = "#GHI") }

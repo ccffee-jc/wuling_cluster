@@ -11,6 +11,7 @@ import org.wulingcluster.sdk.NavTurnStatus
 /** 原车 Binder 单独持有候选。停止、断连、车道撤销不能清空其它来源。仅 reducer 线程访问。 */
 internal class OemRouteOverlay {
     private var guide: NavGuideData? = null
+    val hasGuide: Boolean get() = guide != null
     private var suppliedEta = false
     private var lanes: NavLaneData? = null
     private var tmc: NavTmcData? = null
