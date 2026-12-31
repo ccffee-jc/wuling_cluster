@@ -144,6 +144,8 @@ def preview_copy(archive, stage):
                     for style in [rule["style"], *rule.get("additionalStyles", [])]:
                         if style.get("kind") == "video":
                             style.update(kind="image", asset=style.pop("poster"))
+                            for key in ("fps", "speed", "loop", "startMs", "endMs"):
+                                style.pop(key, None)
             raw = wctheme.encode(layout)
         path = dest / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -207,6 +209,7 @@ def render(args):
                             "-d", compiled, "-cp", runtime_cp, HERE / "render/ImportSmoke.java"],
                            cwd=stage, check=True)
             subprocess.run([*jvm, f"-DthemeZip={preview_archive}", f"-Dshots={shots}", f"-Dapk={apk}",
+                            f"-DperformanceSamples={str(args.performance_samples).lower()}",
                             f"-DappVersionCode={version}", f"-DdefaultModels={','.join(wctheme.DEFAULT_MODELS)}",
                             f"-Dicons={res / 'assets/f510s_icons'}", "-Drobolectric.offline=true",
                             f"-Drobolectric.dependency.dir={deps}", "-Xmx1536m", "-cp", runtime_cp,
@@ -227,6 +230,8 @@ def render(args):
             scenes.extend(f"target-{n}" for n in range(1, 8))
             import theme_check
             scenes.extend(f"p{n}" for n in theme_check.CAT["pages"])
+            if args.performance_samples:
+                scenes.extend(["fps60", "fps15"])
             expected = [f"{model}-{scene}.png" for model in models for scene in scenes]
             if "EQ100" in models:
                 expected.extend(["EQ100-ambient.png", "EQ100-tail.png"])
@@ -240,6 +245,8 @@ def render(args):
         raise
     summary = "封面副本，未测试视频解码" if posters else "重新导出的主题包"
     print(f"渲染通过 · {len(frames)} 张截图及{summary} · {out}")
+    if args.performance_samples:
+        print("fps60、fps15 使用模拟数据，仅验证布局，未测量投屏帧率。")
 
 
 def main():
@@ -259,6 +266,8 @@ def main():
     parser.add_argument("--gradle-home", default=env.get("GRADLE_HOME"),
                         help="Gradle 8.11.1 安装目录，默认 GRADLE_HOME 或 wrapper 缓存")
     parser.add_argument("--temp-root", type=Path, help="已有的临时目录，Windows 上请使用简短的 ASCII 路径")
+    parser.add_argument("--performance-samples", action="store_true",
+                        help="每车型另存 fps60、fps15 两张模拟性能数据截图，仅验证布局")
     render(parser.parse_args())
 
 

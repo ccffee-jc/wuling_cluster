@@ -102,6 +102,7 @@ enum class NavStateKind {
 sealed interface ParsedNavEvent {
     val source: NavChannelSource
     val protocolId: Int
+    val oemBroadcast: Boolean get() = false
 
     data class GuideUpdate(
         override val source: NavChannelSource,
@@ -116,7 +117,7 @@ sealed interface ParsedNavEvent {
         val hasRoundabout: Boolean = guide.roundAboutNum > 0,
         val hasNextRoad: Boolean = true,
         val hasSegmentDistance: Boolean = true,
-        val oemBroadcast: Boolean = false,
+        override val oemBroadcast: Boolean = false,
         // PSMap 附加回调只补充当前引导，不续期，也不能启动导航。
         val partialGuide: Boolean = false,
     ) : ParsedNavEvent
@@ -129,7 +130,7 @@ sealed interface ParsedNavEvent {
         val isSimulation: Boolean = false,
         val curRoadName: String = "",
         val location: NavLocationData? = null,
-        val oemBroadcast: Boolean = false,
+        override val oemBroadcast: Boolean = false,
         val crossMapFlag: Int? = null,
     ) : ParsedNavEvent
 
@@ -139,18 +140,21 @@ sealed interface ParsedNavEvent {
         val lanes: NavLaneData,
         val singleDirAdvisedMask: Int = 0,
         val hasNaviLaneSignature: Boolean = false,
+        override val oemBroadcast: Boolean = false,
     ) : ParsedNavEvent
 
     data class ManeuverVectorUpdate(
         override val source: NavChannelSource,
         override val protocolId: Int,
         val maneuver: NavManeuverVectorData,
+        override val oemBroadcast: Boolean = false,
     ) : ParsedNavEvent
 
     data class TmcUpdate(
         override val source: NavChannelSource,
         override val protocolId: Int,
         val tmc: NavTmcData,
+        override val oemBroadcast: Boolean = false,
     ) : ParsedNavEvent
 
     data class RouteOverviewUpdate(
@@ -158,24 +162,28 @@ sealed interface ParsedNavEvent {
         override val protocolId: Int,
         val overview: NavRouteOverviewData,
         val initialTmc: NavTmcData? = null,
+        override val oemBroadcast: Boolean = false,
     ) : ParsedNavEvent
 
     data class TrafficLightUpdate(
         override val source: NavChannelSource,
         override val protocolId: Int,
         val light: NavTrafficLightData,
+        override val oemBroadcast: Boolean = false,
     ) : ParsedNavEvent
 
     data class CameraUpdate(
         override val source: NavChannelSource,
         override val protocolId: Int,
         val camera: NavCameraAlertData,
+        override val oemBroadcast: Boolean = false,
     ) : ParsedNavEvent
 
     data class SafetyFacilityUpdate(
         override val source: NavChannelSource,
         override val protocolId: Int,
         val safety: NavSafetyAlertData,
+        override val oemBroadcast: Boolean = false,
     ) : ParsedNavEvent
 
     data class LocationUpdate(
@@ -183,12 +191,14 @@ sealed interface ParsedNavEvent {
         override val protocolId: Int,
         val location: NavLocationData,
         val curRoadName: String = "",
+        override val oemBroadcast: Boolean = false,
     ) : ParsedNavEvent
 
     data class RoadNameUpdate(
         override val source: NavChannelSource,
         override val protocolId: Int,
         val curRoadName: String,
+        override val oemBroadcast: Boolean = false,
     ) : ParsedNavEvent
 
     data class UnhandledPacket(
@@ -302,7 +312,7 @@ object AmapNavProtocolParser {
         val raw = reader.getValue("DATA_JSON") as? String
         val body = raw?.let { broadcastObject(it, keyType) }
         val fields = BroadcastFields(reader, body)
-        return when (keyType) {
+        val event = when (keyType) {
             BC_GUIDE -> parseBroadcastGuide(fields, source, keyType)
             BC_STATE -> parseBroadcastState(fields, source, keyType)
             BC_TRAFFIC_LIGHT -> if (isBroadcastLanePayload(fields)) {
@@ -331,6 +341,20 @@ object AmapNavProtocolParser {
                 }
             }
             else -> ParsedNavEvent.UnhandledPacket(source, keyType)
+        }
+        // DATA_JSON 附件沿用封装引导的来源。旧版 60021/EXT_DATA 也用于官方高德的灯组交叉确认。
+        if (source != NavChannelSource.BROADCAST || body == null) return event
+        return when (event) {
+            is ParsedNavEvent.LanesUpdate -> event.copy(oemBroadcast = true)
+            is ParsedNavEvent.ManeuverVectorUpdate -> event.copy(oemBroadcast = true)
+            is ParsedNavEvent.TmcUpdate -> event.copy(oemBroadcast = true)
+            is ParsedNavEvent.RouteOverviewUpdate -> event.copy(oemBroadcast = true)
+            is ParsedNavEvent.TrafficLightUpdate -> event.copy(oemBroadcast = true)
+            is ParsedNavEvent.CameraUpdate -> event.copy(oemBroadcast = true)
+            is ParsedNavEvent.SafetyFacilityUpdate -> event.copy(oemBroadcast = true)
+            is ParsedNavEvent.LocationUpdate -> event.copy(oemBroadcast = true)
+            is ParsedNavEvent.RoadNameUpdate -> event.copy(oemBroadcast = true)
+            else -> event
         }
     }
 

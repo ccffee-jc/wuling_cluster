@@ -78,7 +78,8 @@ class ExportThemeCatalog {
         var docs = new JSONObject().put("signals",entries).put("numeric",numbers)
             .put("lamps",lamps).put("pages",pages).put("instrumentConditions",InstrumentSignals.INSTANCE.getConditions())
             .put("conditions",labels).put("conditionPatterns",patterns);
-        System.out.print(new JSONObject().put("catalog",catalog).put("docs",docs).put("basic",basic));
+        System.out.print(new JSONObject().put("catalog",catalog).put("docs",docs).put("basic",basic)
+            .put("wallpaperFps",WallpaperStyle.Companion.getFPS_OPTIONS()));
     }
 }
 """
@@ -102,6 +103,31 @@ def export(root):
                                        "--class-path",os.pathsep.join(map(str,classes)),str(java)])
     return json.loads(raw.decode("utf-8"))
 
+def check_layout_schema(path, catalog, fps):
+    """Cross-check hand-maintained options before writing generated data."""
+    from wallpaper import CHOICES
+    if not path.is_file():
+        raise SystemExit(f"缺少 V2 布局规范 {path}")
+    defs = json.loads(path.read_bytes()).get("$defs", {})
+    expected = {
+        ("drawing", "component"): list(catalog["components"]),
+        ("motion", "kind"): catalog["motions"],
+        ("shape", "kind"): [name.removeprefix("SHAPE_") for name in catalog["shapes"]],
+        ("wallpaperStyle", "fps"): fps,
+        ("wallpaperStyle", "rotation"): list(CHOICES["rotation"]),
+        ("wallpaperStyle", "speed"): list(CHOICES["speed"]),
+    }
+    errors = []
+    if fps != list(CHOICES["fps"]):
+        errors.append(f"wallpaper.py 帧率 {CHOICES['fps']}，App 为 {fps}")
+    for (section, field), values in expected.items():
+        enum = defs.get(section, {}).get("properties", {}).get(field, {}).get("enum")
+        if not isinstance(enum, list) or sorted(enum) != sorted(values):
+            errors.append(f"{path.name} {section}.{field} 为 {enum}，预期 {values}")
+    if errors:
+        raise SystemExit("请先同步以下选项，再校验或生成目录\n" + "\n".join(errors))
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--android-root",type=Path,default=SKILL.parents[2]/"headunit_adapter/android")
@@ -110,6 +136,7 @@ def main():
     root = args.android_root.resolve()
     output = export(root)
     catalog = output["catalog"]
+    check_layout_schema(root.parent/"docs/theme-v2/layout.schema.json", catalog, output["wallpaperFps"])
     catalog["canvas"] = [1280,480]
     catalog["official"] = ["NAV_BACKDROP","NAV_LEFT_WING","NAVIGATION","NAV_RIGHT_WING","NAV_BAY","NAV_ODO","NAV_TOP_BAR"]
     if not set(catalog["official"]) <= set(catalog["components"]):
@@ -147,5 +174,6 @@ def main():
     if len(set().union(*menus)) != sum(map(len, menus)):
         raise SystemExit("组件 ID 重复")
     print(f"templates={len(menus[-1])}  entries={sum(map(len, menus))}")
+    print("wallpaperFps=" + ",".join(map(str, output["wallpaperFps"])))
 if __name__ == "__main__":
     main()
