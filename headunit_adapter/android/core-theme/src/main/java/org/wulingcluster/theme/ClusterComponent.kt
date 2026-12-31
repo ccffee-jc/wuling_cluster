@@ -103,7 +103,7 @@ enum class ClusterComponent(
         val y = when {
             isSafetyTopBar -> 0
             native && this == ENERGY_FLOW -> 57
-            native && (this == NAV_LEFT_WING || this == NAV_RIGHT_WING || this == NAVIGATION) -> 104
+            native && (this == NAV_LEFT_WING || this == NAV_RIGHT_WING || this == NAVIGATION || this == NAV_MAP) -> 104
             native && this == NAV_ODO -> 418
             native && this == NAV_BAY -> 230
             else -> (canvasHeight - h) / 2

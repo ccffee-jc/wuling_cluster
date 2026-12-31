@@ -3,11 +3,14 @@ package org.wulingcluster.theme
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import kotlin.math.cos
 import kotlin.math.floor
@@ -26,15 +29,20 @@ import kotlin.math.sin
  *   - 离屏 `Bitmap` 缓存，仅尺寸/日夜/定位/路线/瓦片变化时重绘，保证 `XG10` MJPEG 帧率稳定。
  */
 internal object F410sNavMapArtwork {
+    private const val SAFE_TOP_BAR_Y = 104
     private val lock = Any()
     private var tileProvider: F410sMapTileProvider? = null
     private var tileProviderDirPath: String = ""
     private var cachedBitmap: Bitmap? = null
     private var cachedW = 0
     private var cachedH = 0
+    private var cachedTopY = SAFE_TOP_BAR_Y
     private var cachedIsDay = true
     private var cachedVersion = -1L
     private var cachedPreview = false
+    private val topFadePaint = Paint().apply {
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+    }
     private var lastMatchedSegIdx = -1
     private var lastRoutePathId = 0L
     private var hasSmoothedBearing = false
@@ -82,6 +90,7 @@ internal object F410sNavMapArtwork {
         height: Int,
         isDay: Boolean,
         isPreview: Boolean = false,
+        widgetTopY: Int = SAFE_TOP_BAR_Y,
     ) {
         if (width < 40 || height < 40) return
         val route = F410sNavMapState.route
@@ -94,6 +103,7 @@ internal object F410sNavMapArtwork {
         synchronized(lock) {
             val needRedraw = cachedBitmap == null || cachedBitmap!!.isRecycled ||
                 cachedW != width || cachedH != height ||
+                cachedTopY != widgetTopY ||
                 cachedIsDay != isDay || cachedVersion != ver ||
                 cachedPreview != isPreview
             if (needRedraw) {
@@ -111,11 +121,22 @@ internal object F410sNavMapArtwork {
                 }
                 val off = Canvas(target)
                 off.drawColor(0, PorterDuff.Mode.CLEAR)
+                val safeTopLocal = (SAFE_TOP_BAR_Y - widgetTopY).coerceAtLeast(0).toFloat()
                 if (hasRoute) {
-                    renderOverlay(off, width.toFloat(), height.toFloat(), isDay, route!!)
+                    renderOverlay(off, width.toFloat(), height.toFloat(), isDay, route!!, safeTopLocal)
                 } else {
                     renderEditorPreview(off, width.toFloat(), height.toFloat(), isDay)
                 }
+                if (safeTopLocal > 0f && hasRoute) {
+                    val fadeStart = (safeTopLocal - 12f).coerceAtLeast(0f)
+                    val fadeEnd = (safeTopLocal + 22f).coerceAtMost(height.toFloat())
+                    topFadePaint.shader = LinearGradient(
+                        0f, fadeStart, 0f, fadeEnd,
+                        Color.TRANSPARENT, Color.BLACK, Shader.TileMode.CLAMP,
+                    )
+                    off.drawRect(0f, 0f, width.toFloat(), fadeEnd, topFadePaint)
+                }
+                cachedTopY = widgetTopY
                 cachedIsDay = isDay
                 cachedVersion = ver
                 cachedPreview = isPreview
@@ -133,6 +154,7 @@ internal object F410sNavMapArtwork {
         h: Float,
         isDay: Boolean,
         route: F410sGlobalRouteData.RouteSnapshot,
+        safeTopLocal: Float,
     ) {
         val dp = min(w / 420f, h / 260f).coerceIn(0.65f, 1.8f)
         val fix = F410sNavMapState.fix
@@ -202,17 +224,14 @@ internal object F410sNavMapArtwork {
 
         if (effectiveMode == F410sNavMapState.MODE_HEADING_UP || effectiveMode == F410sNavMapState.MODE_NORTH_UP) {
             val kmh = (fix?.speedMps ?: 0f) * 3.6f
-            zoom = when {
-                kmh >= 75f -> 15
-                kmh >= 40f -> 16
-                else -> 17
-            }
+            // 低速/静止默认 z=16 且 renderScale 上限 1.05，缩小乡道底图 3–5m 偏差的像素感并扩大路口视野
+            zoom = if (kmh >= 80f) 15 else 16
             refWX = F410sMapTileProvider.lonToWorldX(egoDrawLon, zoom)
             refWY = F410sMapTileProvider.latToWorldY(egoDrawLat, zoom)
             anchorX = w * 0.5f
             anchorY = if (rotated) h * 0.72f else h * 0.55f
             rotateDeg = if (rotated) -bearing else 0f
-            renderScale = (0.95f * dp).coerceIn(0.75f, 1.45f)
+            renderScale = (0.95f * dp).coerceIn(0.75f, 1.05f)
         } else {
             val padX = 20f * dp
             val padY = 16f * dp
@@ -278,10 +297,10 @@ internal object F410sNavMapArtwork {
             canvas.drawPath(donePath, stroke)
         }
         if (fwdStarted) {
-            stroke.strokeWidth = 8.4f * dp
+            stroke.strokeWidth = 10.5f * dp
             stroke.color = 0xFF15803D.toInt()
             canvas.drawPath(routePath, stroke)
-            stroke.strokeWidth = 5.4f * dp
+            stroke.strokeWidth = 6.8f * dp
             stroke.color = 0xFF22C55E.toInt()
             canvas.drawPath(routePath, stroke)
         }
@@ -323,8 +342,9 @@ internal object F410sNavMapArtwork {
         }
         canvas.restore()
 
-        // 4. 屏幕正向不透明路名胶囊与电子眼/设施标签
-        drawUprightLabels(canvas, w, h, anchorX, anchorY, rotateDeg, zoom, refWX, refWY, renderScale, route, progress, isDay, dp)
+        // 4. 屏幕正向不透明路名胶囊与电子眼/设施标签（自动避开顶栏安全区）
+        val minLabelY = max(20f * dp, safeTopLocal + 16f * dp)
+        drawUprightLabels(canvas, w, h, anchorX, anchorY, rotateDeg, zoom, refWX, refWY, renderScale, route, progress, isDay, dp, minLabelY)
 
         // 5. 自车小蓝箭头（车头朝上/北朝上模式，轻量不遮挡官方车模）
         if (hasEgo && (effectiveMode == F410sNavMapState.MODE_HEADING_UP || effectiveMode == F410sNavMapState.MODE_NORTH_UP)) {
@@ -404,6 +424,7 @@ internal object F410sNavMapArtwork {
         zoom: Int, refWX: Double, refWY: Double, renderScale: Float,
         r: F410sGlobalRouteData.RouteSnapshot, p: F410sGlobalRouteData.RouteProgress?,
         isDay: Boolean, dp: Float,
+        minLabelY: Float,
     ) {
         val rad = Math.toRadians(rotateDeg.toDouble())
         val cosR = cos(rad)
@@ -426,7 +447,7 @@ internal object F410sNavMapArtwork {
             val ly = (F410sMapTileProvider.latToWorldY(m.lat, zoom) - refWY) * renderScale
             val sx = (anchorX + lx * cosR - ly * sinR).toFloat()
             val sy = (anchorY + lx * sinR + ly * cosR).toFloat()
-            if (sx < 28f * dp || sx > w - 28f * dp || sy < 16f * dp || sy > h - 12f * dp) continue
+            if (sx < 28f * dp || sx > w - 28f * dp || sy < minLabelY || sy > h - 12f * dp) continue
             val lbl = if (m.isCamera && m.value1 > 0) "${m.label()} ${m.value1}" else m.label()
             val tw = text.measureText(lbl)
             val box = RectF(sx - tw * 0.5f - 4f * dp, sy - 16f * dp, sx + tw * 0.5f + 4f * dp, sy - 2f * dp)
@@ -439,7 +460,7 @@ internal object F410sNavMapArtwork {
         }
 
         // 路名胶囊（优先取当前/前方可视路段，避免因起终点超出视窗或碰撞自车而漏绘）
-        val roadPickYs = floatArrayOf(h * 0.34f, h * 0.52f, h * 0.20f)
+        val roadPickYs = floatArrayOf(max(h * 0.34f, minLabelY + 12f * dp), h * 0.52f, max(h * 0.20f, minLabelY + 12f * dp))
         for (i in startLink until r.links.size) {
             val lk = r.links[i]
             if (lk.name.isEmpty() || !drawnNames.add(lk.name)) continue
@@ -455,7 +476,7 @@ internal object F410sNavMapArtwork {
                 val ly = (F410sMapTileProvider.latToWorldY(r.latLons[idx * 2], zoom) - refWY) * renderScale
                 val px = (anchorX + lx * cosR - ly * sinR).toFloat()
                 val py = (anchorY + lx * sinR + ly * cosR).toFloat()
-                if (px in (36f * dp)..(w - 36f * dp) && py in (20f * dp)..(h - 24f * dp)) {
+                if (px in (36f * dp)..(w - 36f * dp) && py in minLabelY..(h - 24f * dp)) {
                     sx = px
                     sy = py
                     found = true

@@ -161,11 +161,11 @@ internal class F410sMapTileProvider(
         val px = IntArray(w * h)
         bmp.getPixels(px, 0, w, 0, 0, w, h)
 
-        val bldDark = 0x2694AFD2
-        val bldLight = 0x2664748B
-        val roadDarkRgb = 0xDCEBFB
+        val bldDark = 0x2294AFD2
+        val bldLight = 0x2064748B
+        val roadDarkRgb = 0xBFD2E8
         val roadWhiteLightRgb = 0xFFFFFF
-        val roadEdgeLightRgb = 0x334155
+        val roadEdgeLightRgb = 0x475569
 
         for (i in px.indices) {
             val c = px[i]
@@ -183,16 +183,16 @@ internal class F410sMapTileProvider(
                 px[i] = if (isDay) bldLight else bldDark
                 continue
             }
-            // 道路/边线抗锯齿透明度映射（提高细路与县乡道连续清晰度）
+            // 柔化非主路线瓦片道路对比度，保留连续参考路网且不放大乡道底图 3–5m 偏差
             if (isDay) {
                 if (r >= 249 && g >= 249 && b >= 249) {
-                    px[i] = (0xE0 shl 24) or roadWhiteLightRgb
+                    px[i] = (0xB8 shl 24) or roadWhiteLightRgb
                 } else {
-                    val alpha = ((bgDist - 2) * 165 / 14).coerceIn(48, 175)
+                    val alpha = ((bgDist - 2) * 120 / 16).coerceIn(32, 118)
                     px[i] = (alpha shl 24) or roadEdgeLightRgb
                 }
             } else {
-                val alpha = ((bgDist - 2) * 215 / 11).coerceIn(72, 205)
+                val alpha = ((bgDist - 2) * 145 / 12).coerceIn(42, 132)
                 px[i] = (alpha shl 24) or roadDarkRgb
             }
         }

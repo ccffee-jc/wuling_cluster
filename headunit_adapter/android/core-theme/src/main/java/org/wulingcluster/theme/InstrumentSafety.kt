@@ -45,7 +45,7 @@ internal class InstrumentSafety {
             return
         }
         if (kind == ClusterComponent.NAV_MAP) {
-            F410sNavMapArtwork.draw(canvas, widget.width, widget.height, !state.themeDark, isPreview)
+            F410sNavMapArtwork.draw(canvas, widget.width, widget.height, !state.themeDark, isPreview, widgetTopY = widget.y)
             return
         }
         if (kind == ClusterComponent.ENERGY_FLOW) {
