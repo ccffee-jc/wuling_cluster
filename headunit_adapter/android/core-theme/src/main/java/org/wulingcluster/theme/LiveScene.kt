@@ -338,7 +338,8 @@ class LiveScene(val theme: ThemePackage) {
         val clockPoll = legacySignals && old != null && old.clockText != s.clockText
         val musicChanged = usesMusic && (mediaDirty == true || oldMedia !== newMedia && oldMedia != newMedia)
         val playing = newMedia?.snapshot?.let { it.hasTrack && it.playbackState == L31MusicSnapshot.PLAYBACK_PLAYING } == true
-        val progressDue = playing && now >= nextMediaCheck
+        // Only a visibly scrolling synchronized line needs positions between media samples.
+        val progressDue = playing && (now >= nextMediaCheck || advanceMotion && effects.any { it.needsLyricTick })
         previousMediaValues = mediaValues
         if (!index.media.isEmpty) {
             // Read once before applying visibility rules, including inherited media conditions.
@@ -383,7 +384,8 @@ class LiveScene(val theme: ThemePackage) {
                 runtimeDeadline = now + 1000L - wall % 1000L
                 RuntimeBindings.sample(wall)
             } else if (runtimeActive) bindings.runtime else emptyMap()
-            bindings = BindingFrame(if (navActive) nav else ClusterNavSnapshot.EMPTY, now, newMedia, values, selectedBay, alerts)
+            bindings = BindingFrame(if (navActive) nav else ClusterNavSnapshot.EMPTY, now, newMedia,
+                values, selectedBay, alerts, mediaValues.lyrics)
             if (alertsChanged) candidates.or(index.alerts)
             if (bayRulesChanged) candidates.or(index.bayRules)
             if (runtimeDue) candidates.or(index.runtime)

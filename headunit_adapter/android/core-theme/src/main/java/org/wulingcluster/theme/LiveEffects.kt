@@ -98,8 +98,11 @@ internal class LiveEffect(val index: Int, private val source: ThemeWidget, priva
     // The renderer knows the measured glyph width. A short title should never keep a
     // static dashboard awake. A changed title is measured on its first normal paint.
     var scrolling = false
+    private val syncedLyric = source.visual == BasicTemplates.SYNCED_LYRIC && source.binding == "media_lyric_current"
+    private var lineMoving = false
+    val needsLyricTick get() = syncedLyric && scrolling && lineMoving && area != null
     val needsTick get() = frame != null && (player.needsMotion || alphaLoop ||
-        area != null && (loop || scrolling))
+        area != null && (loop || scrolling && (!syncedLyric || lineMoving)))
     var deadline = Long.MAX_VALUE
         private set
     var frame: EffectFrame? = null
@@ -126,6 +129,12 @@ internal class LiveEffect(val index: Int, private val source: ThemeWidget, priva
         if (next == null) {
             if (before != null) player.clear()
             scrolling = false
+        }
+        // Retain the width measurement while paused. A seek can move the same line back
+        // from its final position, even when there was no reason to paint the pause itself.
+        if (syncedLyric) {
+            val phase = next?.scroll
+            lineMoving = ThemeMediaState.playing && phase != null && phase > 0f && phase < .9f
         }
         val blink = player.blinkHalfMs
         deadline = if (next != null && blink != null) now + blink - now % blink else Long.MAX_VALUE

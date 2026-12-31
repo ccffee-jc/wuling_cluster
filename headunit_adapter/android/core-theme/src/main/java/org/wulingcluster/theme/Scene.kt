@@ -36,15 +36,14 @@ object Signals {
                 "media_position_text" to "已播放时间",
                 "media_remaining_text" to "剩余时间",
                 "media_duration_text" to "总时长文本",
-                "media_lyric_prev" to "上一句歌词",
-                "media_lyric_current" to "当前歌词",
-                "media_lyric_next" to "下一句歌词",
                 "drive_mode" to "驾驶模式（中文）",
                 "lamp_primary" to "当前灯光",
                 "fault_codes" to "故障告警灯位图（非 DTC）",
                 "fault_active" to "存在已识别故障告警灯",
             )
             .apply {
+                for (offset in -LyricBindings.MAX_OFFSET..LyricBindings.MAX_OFFSET)
+                    put(LyricBindings.key(offset), LyricBindings.label(offset))
                 putAll(InstrumentSignals.names)
                 for ((key, title) in org.wulingcluster.sdk.ClusterLampLabels.names) put("lamp.$key", "指示灯 · $title")
                 putAll(NavBindingSignals.names)
@@ -74,14 +73,15 @@ object Signals {
                 "media_position_text" -> "media.position_text"
                 "media_remaining_text" -> "media.remaining_text"
                 "media_duration_text" -> "media.duration_text"
-                "media_lyric_prev" -> "media.lyric_prev"
-                "media_lyric_current" -> "media.lyric_current"
-                "media_lyric_next" -> "media.lyric_next"
                 "drive_mode" -> "vehicle.drive_mode"
                 "lamp_primary" -> "vehicle.lamp_primary"
                 "fault_codes" -> "vehicle.fault_codes"
                 "fault_active" -> "vehicle.fault_active"
-                else -> if ('.' in it) it else "vehicle.$it"
+                else -> when {
+                    LyricBindings.offset(it) != null -> LyricBindings.wire(it)
+                    '.' in it -> it
+                    else -> "vehicle.$it"
+                }
             }
         }
     val numeric =
@@ -199,6 +199,14 @@ internal fun validThemeCondition(
     }
 }
 
+private fun ThemeWidget.validateLyricOverflow() {
+    if (overflow == "ellipsis") {
+        require(type == WidgetType.TEXT && LyricBindings.offset(binding) != null) {
+            "仅歌词文字支持超出省略 · $label"
+        }
+    }
+}
+
 object SceneFormat {
     private val metadata =
         listOf("id", "label", "parentId", "locked", "visible", "topSafety", "zIndex")
@@ -214,6 +222,7 @@ object SceneFormat {
     private val visibilityProperties = setOf("type", "condition", "page")
 
     fun encode(node: ThemeWidget): JSONObject {
+        node.validateLyricOverflow()
         val body = node.toJson()
         val meta = JSONObject()
         metadata.forEach { meta.put(it, body.remove(it)) }
@@ -270,7 +279,7 @@ object SceneFormat {
             }
         }
         require(flat.getString("id").isNotBlank())
-        return ThemeWidget.fromJson(flat)
+        return ThemeWidget.fromJson(flat).also { it.validateLyricOverflow() }
     }
 }
 
@@ -323,7 +332,7 @@ class Scene(val theme: ThemePackage) {
 
     init {
         val m = theme.manifest
-        require(m.width in 32..4096 && m.height in 32..2160 && m.minRuntime in 1..4)
+        require(m.width in 32..4096 && m.height in 32..2160 && m.minRuntime in 1..ThemeManifest.SUPPORTED_RUNTIME)
         require(nodes.size == theme.widgets.size && "" !in nodes && nodes.size <= 1000) {
             "节点标识重复或数量超限"
         }
@@ -361,6 +370,7 @@ class Scene(val theme: ThemePackage) {
                 ) {
                     "节点属性无效：${n.label}"
                 }
+                n.validateLyricOverflow()
                 n.effects?.validate(n)
                 require(n.wallpaper == null || n.width.toLong() * n.height <= 2_097_152) {
                     "${n.label} 壁纸区域不能超过 2097152 像素"

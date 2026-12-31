@@ -966,21 +966,6 @@
       "title": "总时长文本"
     },
     {
-      "id": "media.lyric_prev",
-      "legacy": "media_lyric_prev",
-      "title": "上一句歌词"
-    },
-    {
-      "id": "media.lyric_current",
-      "legacy": "media_lyric_current",
-      "title": "当前歌词"
-    },
-    {
-      "id": "media.lyric_next",
-      "legacy": "media_lyric_next",
-      "title": "下一句歌词"
-    },
-    {
       "id": "vehicle.drive_mode",
       "legacy": "drive_mode",
       "title": "驾驶模式名称"
@@ -999,6 +984,51 @@
       "id": "vehicle.fault_active",
       "legacy": "fault_active",
       "title": "存在已识别故障告警灯"
+    },
+    {
+      "id": "media.lyric_prev_4",
+      "legacy": "media_lyric_prev_4",
+      "title": "上四句歌词"
+    },
+    {
+      "id": "media.lyric_prev_3",
+      "legacy": "media_lyric_prev_3",
+      "title": "上三句歌词"
+    },
+    {
+      "id": "media.lyric_prev_2",
+      "legacy": "media_lyric_prev_2",
+      "title": "上两句歌词"
+    },
+    {
+      "id": "media.lyric_prev",
+      "legacy": "media_lyric_prev",
+      "title": "上一句歌词"
+    },
+    {
+      "id": "media.lyric_current",
+      "legacy": "media_lyric_current",
+      "title": "当前歌词"
+    },
+    {
+      "id": "media.lyric_next",
+      "legacy": "media_lyric_next",
+      "title": "下一句歌词"
+    },
+    {
+      "id": "media.lyric_next_2",
+      "legacy": "media_lyric_next_2",
+      "title": "下两句歌词"
+    },
+    {
+      "id": "media.lyric_next_3",
+      "legacy": "media_lyric_next_3",
+      "title": "下三句歌词"
+    },
+    {
+      "id": "media.lyric_next_4",
+      "legacy": "media_lyric_next_4",
+      "title": "下四句歌词"
     },
     {
       "id": "vehicle.fuel_gauge_percent",

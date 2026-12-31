@@ -101,6 +101,26 @@
                 },
                 "minContains": 0,
                 "maxContains": 1
+              },
+              {
+                "if": {
+                  "contains": {
+                    "required": ["overflow"],
+                    "properties": {"overflow": {"const": "ellipsis"}}
+                  }
+                },
+                "then": {
+                  "allOf": [
+                    {"contains": {"properties": {"type": {"const": "TEXT"}}}},
+                    {"contains": {
+                      "required": ["source"],
+                      "properties": {
+                        "type": {"const": "Binding"},
+                        "source": {"pattern": "^media\\.lyric_(current|(prev|next)(_[234])?)$"}
+                      }
+                    }}
+                  ]
+                }
               }
             ]
           }
@@ -486,10 +506,12 @@
           "maximum": 4
         },
         "overflow": {
+          "description": "ellipsis 仅用于同步歌词文字，需要运行时 5。SCROLL 滚动优先。",
           "enum": [
             "legacy",
             "fit",
-            "clip"
+            "clip",
+            "ellipsis"
           ]
         },
         "component": {

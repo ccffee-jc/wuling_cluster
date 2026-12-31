@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.wulingcluster.sdk.L31LyricLine
 import org.wulingcluster.sdk.L31MusicRenderState
 import org.wulingcluster.sdk.L31MusicSnapshot
 import org.wulingcluster.sdk.L31SubPanelMode
@@ -23,6 +24,35 @@ class SpecialTemplatesTest {
     @After fun reset() {
         ThemeMediaState.reset()
         BindingFrame.current = BindingFrame.empty
+    }
+
+    @Test fun bayLyricsRemainOneMovableGroupUnderTheMusicPageAfterSharing() {
+        val source = OfficialTemplates.create(NAV_BAY)
+        val shared = ThemePackage(source.portableManifest(), ThemePackage.parseWidgets(source.toLayoutJson(), 2))
+        val scene = shared.scene
+        val lyrics = scene.nodes.getValue("music_lyrics")
+        assertEquals(WidgetType.GROUP, lyrics.type)
+        assertEquals("media:bay.music", scene.nodes.getValue(lyrics.parentId).condition)
+        val rows = scene.children.getValue(lyrics.id)
+        assertTrue(rows.all { it.type == WidgetType.TEXT && !it.locked })
+        assertEquals(mapOf("music_prev" to 110, "music_current" to 135, "music_next" to 179,
+            "music_no_lyrics" to 140), rows.associate { it.id to scene.world.getValue(it.id).y })
+
+        val track = music.copy(
+            snapshot = music.snapshot.copy(positionMs = 5_000L, lyricsRevision = 1L),
+            lyrics = listOf(L31LyricLine(0, "前"), L31LyricLine(5_000, "中"), L31LyricLine(10_000, "后")),
+        )
+        val frame = LiveScene(shared)
+        fun shown() = frame.normal.filter { it.parentId == lyrics.id }.map { it.id }
+        frame.update(car, 0L, music = music)
+        assertEquals(listOf("music_no_lyrics"), shown())
+        frame.update(car, 200L, music = track)
+        val three = listOf("music_prev", "music_current", "music_next")
+        assertEquals(three, shown())
+        frame.update(car.copy(activeLamps = listOf("vehicle_fault")), 400L, music = track)
+        assertTrue(shown().isEmpty())
+        frame.update(car, 600L, music = track)
+        assertEquals(three, shown())
     }
 
     @Test fun editableBayRespondsToPrefsAndAcknowledgmentWithoutAnotherMediaFrame() {

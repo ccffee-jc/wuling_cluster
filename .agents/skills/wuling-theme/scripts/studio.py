@@ -4,7 +4,7 @@ import templates
 import json
 from pathlib import Path
 
-from theme_check import CAT, condition_ok, require, parse_theme_json
+from theme_check import CAT, LYRIC_LINES, check_lyric_overflow, condition_ok, require, parse_theme_json
 
 STUDIO = json.loads((Path(__file__).resolve().parents[1] / "references/studio.json").read_text("utf-8"))
 TEMPLATES = templates.palette()
@@ -20,7 +20,7 @@ NUMBERS = set("zIndex anchor opacity fontSize precision blinkMs cornerRadius min
               "stroke borderWidth borderOpacity".split())
 STRINGS = set("label parentId format fontPath align overflow colorDark colorLight accentColor lampKey "
               "assetDark assetLight imageFit slotName dynamic visual borderColorDark borderColorLight".split())
-OPTIONS = {"align": ("left","center","right"), "overflow": ("fit","clip","legacy"),
+OPTIONS = {"align": ("left","center","right"), "overflow": ("fit","clip","legacy","ellipsis"),
            "imageFit": ("fit","crop","stretch")}
 
 
@@ -199,6 +199,27 @@ def set_field(n, opt):
     target[field] = value
 
 
+def change_lyric_line(n, d, old, new, auto_condition):
+    """Only follow the original lyric guard, leaving unrelated conditions and styles in place."""
+    vis = sub(n, "Visibility")
+    guard = vis.get("condition", "")
+    if auto_condition and (guard == "has:" + old or old == "media.lyric_current" and guard == "media:lyrics"):
+        vis["condition"] = "has:" + new if new in LYRIC_LINES else ""
+    if new not in LYRIC_LINES and d.get("overflow") == "ellipsis":
+        d["overflow"] = "fit"
+    if new in LYRIC_LINES and n.get("label") == CAT["signals"][old]:
+        n["label"] = CAT["signals"][new]
+    # A timed current-line scroll would otherwise turn into a looping ticker on a neighbour.
+    if old == "media.lyric_current" and d.get("visual") == "native.music.lyric":
+        fx = d.get("effects", {})
+        motions = fx.get("motions", [])
+        if any(m["kind"] == "SCROLL" for m in motions):
+            fx["motions"] = [m for m in motions if m["kind"] != "SCROLL"]
+            if not fx["motions"]:
+                fx.pop("motions")
+            d.pop("visual")
+
+
 def configure(n, args):
     if args.parent is not None:
         n["parentId"] = "" if args.parent == "-" else args.parent
@@ -206,6 +227,9 @@ def configure(n, args):
         require(min(args.box[2:]) >= 1, "节点宽高应为正整数")
         n["transform"].update(zip(("x","y","width","height"), args.box))
     d = drawing(n)
+    old_source = sub(n,"Binding").get("source")
+    if args.bind is not None and old_source in LYRIC_LINES and args.bind != old_source:
+        change_lyric_line(n, d, old_source, args.bind, args.condition is None)
     apply_effects(d, args)
     if args.bind is not None:
         source = args.bind
@@ -216,7 +240,7 @@ def configure(n, args):
         if kind == "TEXT":
             if source == "vehicle.speed":
                 n["topSafety"] = True
-            if source != sub(n,"Binding").get("source"):
+            if source != old_source and not (old_source in LYRIC_LINES and source in LYRIC_LINES):
                 d["format"] = "文字" if source == "-" else "%s"
                 if source not in CAT["numeric"]:
                     d.pop("precision", None)
@@ -232,7 +256,6 @@ def configure(n, args):
                 d.update(min=-100 if source=="vehicle.power_pct" else 0,
                          max=180 if source=="vehicle.speed" else 100)
             elif source != sub(n,"Binding").get("source"):
-                old_source = sub(n,"Binding").get("source")
                 d.setdefault("min", -100 if old_source=="vehicle.power_pct" else 0)
                 d.setdefault("max", 180 if old_source=="vehicle.speed" else 100)
         n["components"] = [c for c in n["components"] if c["type"] != "Binding"]
@@ -250,6 +273,7 @@ def configure(n, args):
             n["components"].append(dict(type="Visibility",page=page,condition=cond))
     for opt in args.set:
         set_field(n, opt)
+    check_lyric_overflow(d, sub(n, "Binding").get("source"), n["id"])
 
 
 def create(args, existing=()):

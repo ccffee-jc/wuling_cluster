@@ -116,8 +116,15 @@
       ]
     },
     {
-      "id": "music_prev", "label": "上一句歌词", "parentId": "music", "zIndex": 10, "locked": false,
-      "transform": {"x": 0, "y": 110, "width": 304, "height": 25},
+      "id": "music_lyrics", "label": "同步歌词", "parentId": "music", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 110, "width": 304, "height": 110},
+      "components": [
+        {"type": "GROUP", "max": 100, "min": 0, "overflow": "fit"}
+      ]
+    },
+    {
+      "id": "music_prev", "label": "上一句歌词", "parentId": "music_lyrics", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 0, "width": 304, "height": 25},
       "components": [
         {"type": "TEXT", "visual": "native.bay.text", "fontSize": 17, "align": "left", "colorDark": "#a6bfd4", "colorLight": "#405b70", "params": {"textSize": 17, "lyric": true, "colorRole": "sub", "lineHeight": 25, "baseline": 18}, "max": 100, "min": 0, "overflow": "fit"},
         {"source": "media.lyric_prev", "type": "Binding"},
@@ -125,8 +132,8 @@
       ]
     },
     {
-      "id": "music_current", "label": "当前歌词", "parentId": "music", "zIndex": 10, "locked": false,
-      "transform": {"x": 0, "y": 135, "width": 304, "height": 40},
+      "id": "music_current", "label": "当前歌词", "parentId": "music_lyrics", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 25, "width": 304, "height": 40},
       "components": [
         {"type": "TEXT", "visual": "native.music.lyric", "bold": true, "align": "left", "colorDark": "#e1f1fb", "colorLight": "#193d55", "params": {"textSize": 24, "lyric": true, "colorRole": "lyric", "lineHeight": 40, "baseline": 30}, "effects": {"motions": [{"kind": "SCROLL", "durationMs": 5800}], "states": [{"colorDark": "#a6bfd4", "conditions": ["eq:media.playing:0"], "colorLight": "#405b70"}]}, "max": 100, "min": 0, "overflow": "fit"},
         {"source": "media.lyric_current", "type": "Binding"},
@@ -134,16 +141,16 @@
       ]
     },
     {
-      "id": "music_no_lyrics", "label": "暂无歌词", "parentId": "music", "zIndex": 10, "locked": false,
-      "transform": {"x": 0, "y": 140, "width": 304, "height": 40},
+      "id": "music_no_lyrics", "label": "暂无歌词", "parentId": "music_lyrics", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 30, "width": 304, "height": 40},
       "components": [
         {"type": "TEXT", "visual": "native.bay.text", "format": "暂无歌词", "fontSize": 17, "align": "left", "colorDark": "#a6bfd4", "colorLight": "#405b70", "params": {"textSize": 17, "lyric": true, "colorRole": "sub", "lineHeight": 40, "baseline": 25}, "max": 100, "min": 0, "overflow": "fit"},
         {"condition": "missing:media.lyric_current", "page": -1, "type": "Visibility"}
       ]
     },
     {
-      "id": "music_next", "label": "下一句歌词", "parentId": "music", "zIndex": 10, "locked": false,
-      "transform": {"x": 0, "y": 179, "width": 304, "height": 28},
+      "id": "music_next", "label": "下一句歌词", "parentId": "music_lyrics", "zIndex": 10, "locked": false,
+      "transform": {"x": 0, "y": 69, "width": 304, "height": 28},
       "components": [
         {"type": "TEXT", "visual": "native.bay.text", "fontSize": 18, "align": "left", "colorDark": "#a6bfd4", "colorLight": "#405b70", "params": {"textSize": 18, "lyric": true, "colorRole": "sub", "lineHeight": 28, "baseline": 20}, "max": 100, "min": 0, "overflow": "fit"},
         {"source": "media.lyric_next", "type": "Binding"},

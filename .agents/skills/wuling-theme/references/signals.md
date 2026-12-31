@@ -60,6 +60,21 @@ python -B "$tool" list lamps
 - `app:connected` 表示 10011 车况通道在线，`app:video` 表示 10010 图像控制通道在线。连接后仍应检查车况新鲜度。
 - `vehicle.fault_codes` 是当前已确认故障告警灯的位图，不能替代诊断故障码。查看完整灯字用 `vehicle.lamp_words`。`vehicle.lamp_words_active` 在任意灯字非零时成立，包含 READY。
 
+## 多行歌词
+
+把每句放在独立的 `TEXT` 节点上。`media.lyric_current` 读取当前句，`media.lyric_prev` 和 `media.lyric_next` 读取相邻句。向前或向后再取第 2、3、4 句时追加后缀 `_2`、`_3` 或 `_4`。前奏先显示首句，缺失的相对句留空。原厂只提供单句时仅有当前句可用。歌曲总行数 `media.lyric_count` 和当前行号 `media.lyric_index` 都是读数。
+
+例如为 `TPL_LYRICS` 上下各加一行，保留中间三句的默认样式。给扩展行设置 `has:` 条件和省略号。示例以 420 × 94 的模板为基础，新增两行各预留 26 像素。修改前先确认目标区域有足够空间。
+
+```powershell
+python -B "$tool" add work/draft TPL_LYRICS --id verse --box 430 180 420 94
+python -B "$tool" add work/draft TEXT --parent verse --id before2 --box 2 -26 416 23 --bind media.lyric_prev_2 --condition has:media.lyric_prev_2 --set fontSize=16 --set align=center --set overflow=ellipsis
+python -B "$tool" add work/draft TEXT --parent verse --id after2 --box 2 97 416 23 --bind media.lyric_next_2 --condition has:media.lyric_next_2 --set fontSize=16 --set align=center --set overflow=ellipsis
+python -B "$tool" fit work/draft verse
+```
+
+每个新增信号和歌词省略号均需要运行时 5。原有三个绑定仍可独立使用。显示条件和状态样式也可以用 `has:media.lyric_next_2` 或 `missing:media.lyric_next_2`，不能用数值比较或作为仪表数值源。换绑相对句时，工具保留文字格式，更新与旧绑定匹配的 `has:` 或当前句的 `media:lyrics` 显示条件，并保留其他自定义条件。当前句改绑邻句时清除随本句滚动。需要覆盖显隐规则时，显式传入 `--condition`。
+
 ## 核对本地目录
 
 仓库内先准备对应源码的 Android Debug 编译结果。将 `"$scripts"` 指向技能的 `scripts` 目录，然后执行 `python -B "$scripts/sync_catalog.py" --check`。安装版可追加 `--android-root "路径/headunit_adapter/android"`。检查不一致时说明应用版本和技能目录的差异。仅在维护技能时去掉 `--check` 同步 `references/catalog.json`、`references/studio.json`、模板、车模和工程信号说明，随后重新校验。基础节点和预设见 `references/studio.json`。

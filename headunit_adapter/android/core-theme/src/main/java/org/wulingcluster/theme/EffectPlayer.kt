@@ -26,7 +26,7 @@ internal class EffectPlayer {
     private var styled: ThemeWidget? = null
     private var projected: ThemeWidget? = null
     private var lastTime = -1L
-    private var singleLine: String? = null
+    private var singleLine: LyricWindow? = null
     private var singlePosition = 0L
     private val moving = BooleanArray(EffectKind.entries.size)
     private val values = FloatArray(EffectKind.entries.size) { Float.NaN }
@@ -122,16 +122,15 @@ internal class EffectPlayer {
      * Single-line bridges publish a new current line at time zero. Their line elapsed
      * time starts at the first observation, not at the start of the song. */
     private fun lyricPhase(fallbackMs: Int): Float {
-        val frame = BindingFrame.current
-        val position = ThemeMediaState.positionMs
-        val start = frame.number("media.lyric_start_ms")?.toLong() ?: return 0f
-        val end = frame.number("media.lyric_end_ms")?.toLong()
-        val single = start == 0L && frame.number("media.lyric_count") == 1f
+        val media = ThemeMediaState.current
+        val position = media.positionMs
+        val start = media.lyrics.startMs ?: return 0f
+        val end = media.lyrics.nextMs ?: media.durationMs.takeIf { it > 0L }
+        val single = media.lyrics.single
         if (single) {
-            val current = ThemeMediaState.lyricCurrent
-            if (current != singleLine || position < singlePosition) {
+            if (media.lyrics !== singleLine || position < singlePosition) {
                 singlePosition = position
-                singleLine = current
+                singleLine = media.lyrics
             }
         } else singleLine = null
         val elapsed = position - if (single) singlePosition else start

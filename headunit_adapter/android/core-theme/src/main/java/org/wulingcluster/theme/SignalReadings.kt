@@ -21,9 +21,10 @@ object SignalReadings {
         return try {
             val runtime = if (keys.any { it.isRuntimeBinding }) RuntimeBindings.sample() else emptyMap()
             val bay = if (keys.any { it.isBayBinding }) L31AuroraWingLogic.selectedBay(vehicle, prefs, music) else null
-            BindingFrame.current = BindingFrame(nav, now, music, runtime, bay, AlertSnapshot.read(vehicle))
             ThemeMediaState.current = ThemeMediaState.empty
             if (music != null && keys.any { it.isMediaBinding }) ThemeMediaState.update(music, now, copyCover = false)
+            BindingFrame.current = BindingFrame(nav, now, music, runtime, bay, AlertSnapshot.read(vehicle),
+                ThemeMediaState.current.lyrics)
             keys.mapNotNull { id ->
                 val key = Signals.legacy(id)
                 val label = labels[key] ?: return@mapNotNull null

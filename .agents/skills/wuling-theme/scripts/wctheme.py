@@ -17,7 +17,7 @@ sys.dont_write_bytecode = True
 import studio
 import components
 import templates
-from theme_check import CAT, KNOWN, require, verify_scene, parse_theme_json as parse
+from theme_check import CAT, EXTENDED_LYRICS, KNOWN, require, verify_scene, parse_theme_json as parse
 
 M = 1024 * 1024
 RESERVED = {"nav_fullbleed_hud", "music_fullscreen_stage", "apple_triple_cluster"}
@@ -33,11 +33,25 @@ RUNTIME4_SIGNALS.update(k for k in CAT["signals"] if k.startswith("alert.") or k
 RUNTIME4_CONDITIONS = {"state:tire_warning", "state:flow_engine_on", "state:flow_engine_off", "model:EQ100", "state:eq100_ambient"}
 
 
+def signal_runtime(key):
+    if key in EXTENDED_LYRICS:
+        return 5
+    return 4 if key in RUNTIME4_SIGNALS else 2
+
+
+def condition_runtime(condition):
+    if condition.startswith("media:bay.") or condition in RUNTIME4_CONDITIONS:
+        return 4
+    return signal_runtime(condition.partition(":")[2].partition(":")[0])
+
+
 def layout_runtime(doc):
     """Use V2 wire fields, including hidden nodes and group visibility rules."""
     runtime = 2
     for node in doc["nodes"]:
         for part in node["components"]:
+            if part.get("overflow") == "ellipsis":
+                return 5
             params = part.get("params") or {}
             if isinstance(params,str):
                 params = parse(params) if params else {}
@@ -45,19 +59,20 @@ def layout_runtime(doc):
                     params.get("colorRole") in CAT["colorRoles"] or
                     (part.get("params") not in (None,"") and part.get("component") in ("NAVIGATION","NAV_LANES","ASSIST_ROAD")) or
                     (part.get("dynamic")=="media.cover" and not (part.get("assetDark") or part.get("assetLight")))):
-                return 4
-            if part["type"] == "Binding" and part["source"] in RUNTIME4_SIGNALS:
-                return 4
+                runtime = max(runtime, 4)
+            if part["type"] == "Binding":
+                runtime = max(runtime, signal_runtime(part["source"]))
             if part["type"] == "Visibility":
-                cond = part.get("condition", "")
-                if cond.startswith("media:bay.") or cond in RUNTIME4_CONDITIONS or cond.partition(":")[2].partition(":")[0] in RUNTIME4_SIGNALS:
-                    return 4
+                runtime = max(runtime, condition_runtime(part.get("condition", "")))
+            for state in part.get("effects", {}).get("states", []):
+                for condition in state.get("conditions", []):
+                    runtime = max(runtime, condition_runtime(condition))
             if part.get("component") == "CAR":
                 if params.get("source") and ("ambient" in params.get("lights", {}) or
                         any(k.startswith("ambient+") for k in params.get("combinations", {}))):
-                    return 4
+                    runtime = max(runtime, 4)
             if "wallpaper" in part:
-                runtime = 3
+                runtime = max(runtime, 3)
     return runtime
 
 
@@ -176,8 +191,8 @@ def validate(path, preview=None, *, draft=False, overlay=None):
     ident = manifest["id"]
     require(re.fullmatch(r"[A-Za-z0-9_-]{1,128}",ident) and manifest["name"].strip(), "主题 ID 或名称错误")
     runtime = manifest.get("minRuntime", 1)
-    require(manifest["schemaVersion"] == 2 and type(runtime) is int and 1 <= runtime <= 4,
-            "仅支持 V2，minRuntime 须为 1 至 4 的整数")
+    require(manifest["schemaVersion"] == 2 and type(runtime) is int and 1 <= runtime <= 5,
+            "仅支持 V2，minRuntime 须为 1 至 5 的整数")
     if ident.startswith("preset_") or ident in RESERVED:
         notes.append("内置 ID 会被应用重命名。新主题建议换用独立 ID")
     for field,limit in (("version",64),("minAppVersionName",64),("name",256),("author",256),
@@ -202,7 +217,7 @@ def validate(path, preview=None, *, draft=False, overlay=None):
     eq100 = manifest.get("modelId") == "EQ100" or "EQ100" in variants
     uses_advanced = advanced(main)
     require(isinstance(variants,dict) and len(variants)<=32, "变体数量或类型错误")
-    floor = 4 if runtime == 4 or eq100 or RUNTIME4_SIGNALS.intersection(needs) else layout_runtime(main)
+    floor = max(4 if eq100 else 2, layout_runtime(main), *map(signal_runtime, needs))
     for target, key in variants.items():
         require(re.fullmatch("[A-Za-z0-9_-]{1,64}",target),f"变体 ID 无效 {target}")
         require(key.startswith("variants/") and key.endswith(".json"), f"变体路径错误 {key}")
@@ -215,8 +230,8 @@ def validate(path, preview=None, *, draft=False, overlay=None):
 
     code = manifest.get("minAppVersionCode", 1)
     require(type(code) is int and 1 <= code <= 2147483647, "minAppVersionCode 须为正整数")
-    wanted = max(code, 10004 if floor==4 else 10002 if uses_advanced else 1)
-    declared = max(runtime,floor)
+    declared = max(runtime, floor)
+    wanted = max(code, 10004 if declared >= 4 else 10002 if uses_advanced else 1)
     name = (f"{wanted // 10000}.{wanted // 100 % 100}.{wanted % 100}"
             if wanted>=10000 else manifest.get("minAppVersionName",""))
     if runtime<floor or code<wanted or manifest.get("minAppVersionName","")!=name:
@@ -224,7 +239,7 @@ def validate(path, preview=None, *, draft=False, overlay=None):
             manifest.update(minRuntime=declared, minAppVersionCode=wanted, minAppVersionName=name)
             files["manifest.json"] = encode(manifest)
             notes.append(f"打包时将声明 minRuntime={declared}，最低 App 版本 {name}（{wanted}），布局保持 V2")
-        elif floor>=3:
+        elif floor >= 3 or declared >= 4:
             require(False, f"此主题须声明 minRuntime={declared}、minAppVersionCode={wanted}、minAppVersionName={name}")
         else:
             notes.append("旧主题兼容导入，重新打包时将补齐版本下限")

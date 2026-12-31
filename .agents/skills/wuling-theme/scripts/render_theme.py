@@ -222,7 +222,8 @@ def render(args):
             frames = list(shots.glob("*.png"))
             scenes = ("day night adas acc120 alert ev idle door reverse charging tires navigation cruise "
                       "cruise-day camera violation interval expired no-media invalid "
-                      "fault faults reminder new-alert paused gold regen cruise-lanes").split()
+                      "fault faults reminder new-alert paused gold regen cruise-lanes "
+                      "lyrics-first lyrics-last lyrics-single lyrics-empty").split()
             scenes.extend(f"target-{n}" for n in range(1, 8))
             import theme_check
             scenes.extend(f"p{n}" for n in theme_check.CAT["pages"])

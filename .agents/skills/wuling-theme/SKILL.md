@@ -27,6 +27,7 @@ python -B "$tool" list motions
 python -B "$tool" list colors
 python -B "$tool" list categories
 python -B "$tool" list signals 胎压
+python -B "$tool" list signals 歌词
 python -B "$tool" list signals --category app
 python -B "$tool" list numeric --category nav
 python -B "$tool" list conditions 巡航
@@ -35,7 +36,7 @@ python -B "$tool" list conditions 跟车
 python -B "$tool" list lamps
 ```
 
-- APP 的 97 个固定入口共用 `list components`。含 9 个基础节点、多状态图片、1 个车速组预设、7 种图形、46 个原生仪表和 33 个官方模板。`list basic`、`list shapes`、`list instruments`、`list templates` 可分开查。当前源码目录含 563 个数据绑定、384 个数值源、266 个固定条件和 8 种条件表达式。新加的宝骏信号需要配套基座，旧版应用可用范围请以对应版本的目录为准。
+- APP 的 97 个固定入口共用 `list components`。含 9 个基础节点、多状态图片、1 个车速组预设、7 种图形、46 个原生仪表和 33 个官方模板。`list basic`、`list shapes`、`list instruments`、`list templates` 可分开查。当前源码目录含 569 个数据绑定、384 个数值源、266 个固定条件和 8 种条件表达式。新加的宝骏信号需要配套基座，旧版应用可用范围请以对应版本的目录为准。
 - 要编辑组件内部时先读 [分层、状态与行为](references/layers.md)。用 `add 草稿 TPL_MUSIC --id song` 直接生成可编辑音乐卡片，用 `expand 草稿 节点ID` 转换已有原生仪表。用 `tree 草稿 --root song` 取得真实子 ID，再 `edit`。保持原生布局更新时用 `MUSIC`。单独做一张卡片用 `new-component`，成组复用用 `group`、`fit`、`resize`、`save-component`、`insert`。图形、状态、行为和角色色可用 `--state`、`--motion`、`--effects`、`--role` 调整。
 - `list categories` 统计当前信号目录。按 `--category` 查各类 `signals` 和 `numeric`，用 `list conditions` 查固定条件与模板。参考 [信号、条件和素材联动](references/signals.md) 区分仪表、导航、媒体与 App 状态。主题只展示 App 公开的数据，无法直接调用所有 App 功能。区分目录支持、模拟验证与实车实际提供。
 - `variant 工作目录 F410S` 复制主布局作为单独的云海变体。按实时车型切换局部内容用 `--condition model:F410S`，云朵全布局用 `variant 工作目录 EQ100`，局部用 `--condition model:EQ100`，贯穿灯用 `--condition state:eq100_ambient`。云朵按纯电设计。
@@ -44,7 +45,7 @@ python -B "$tool" list lamps
 - `wallpaper` 给 `BACKGROUND` 或 `NAV_BACKDROP` 设置纯色、渐变、图片及 MP4 壁纸。支持无损裁剪、调色、遮罩、日夜和驾驶状态联动。参见 [壁纸工具](references/wallpaper.md)。本地 MP4 需要独立封面，模拟器的壁纸截图只使用封面。
 - 生成工作流程、属性、分组、素材、分页规则见 [编辑器用法](references/studio.md) 和 [数据与布局规则](references/authoring.md)。大批量生成时可深拷贝 `references/studio.json` 的 `basic`、`states`、`presets` 和 `references/catalog.json` 的 `components`、`shapes`。UTF-8 写回，保持 ID 唯一和正确的父子关系。
 - 有匹配的 Android Debug 编译结果时，运行 `python -B "$scripts/sync_catalog.py" --check` 只读比对信号、条件、组件、图形、角色色、行为、灯位、页号及内置模板和车模文件。`$scripts` 代表技能 `scripts` 目录。仓库内默认推断工程位置，安装到其他目录后用 `--android-root` 指定工程。省略 `--check` 会重写目录文件，只有在用户要求更新技能时才执行。
-- 需要核对版本时以目标工程的 `headunit_adapter/android` 下 `app` 的 `StudioState.kt`、`ComponentChooser.kt`、`Inspector.kt` 和 `core-theme` 的编解码、校验及绘制代码为准。场景壁纸至少需要运行时 3、App 1.0.2（10002）。使用新绘制层、状态行为、角色色、告警与副舱信号、云朵专用资料、油表比例、能量流或新增油耗绑定时需运行时 4、App 1.0.4（10004）或更高版本。打包会按主布局、全部变体和必需信号提升清单下限。旧版展开布局按原有节点保留。
+- 需要核对版本时以目标工程的 `headunit_adapter/android` 下 `app` 的 `StudioState.kt`、`ComponentChooser.kt`、`Inspector.kt` 和 `core-theme` 的编解码、校验及绘制代码为准。场景壁纸至少需要运行时 3、App 1.0.2（10002）。使用新绘制层、状态行为、角色色、告警与副舱信号、云朵专用资料、油表比例、能量流或新增油耗绑定时需运行时 4、App 1.0.4（10004）或更高版本。读取上、下第 2 至 4 句歌词或启用歌词省略号时，[多行歌词](references/signals.md#多行歌词)需要运行时 5，最低基座版本号仍为 10004。打包会按主布局、全部变体和必需信号提升清单下限。旧版展开布局按原有节点保留。
 
 下面是一套独立仪表的完整起点。只在需要该布局时照用。车速弧表、数字与单位同心，智驾道路独立工作，无需导航组件。
 

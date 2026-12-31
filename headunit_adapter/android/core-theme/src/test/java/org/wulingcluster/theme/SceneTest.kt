@@ -73,6 +73,23 @@ class SceneTest {
     }
 
     @Test
+    fun ellipsisIsPortableOnlyForLyricText() {
+        val lyric = ThemeWidget("line", "歌词", WidgetType.TEXT, 0, 0, 64, 32, overflow = "ellipsis",
+            binding = LyricBindings.key(-4))
+        assertEquals(lyric, SceneFormat.decode(SceneFormat.encode(lyric)))
+        val oldFormat = SceneFormat.encode(lyric)
+        oldFormat.getJSONArray("components").getJSONObject(1).put("source", "media.title")
+        assertThrows(IllegalArgumentException::class.java) { SceneFormat.decode(oldFormat) }
+        val unrelated = listOf(
+            lyric.copy(binding = "media_title"), lyric.copy(binding = ""), lyric.copy(type = WidgetType.IMAGE)
+        )
+        for (invalid in unrelated) {
+            assertThrows(IllegalArgumentException::class.java) { pkg.copy(widgets = listOf(invalid)).scene }
+            assertThrows(IllegalArgumentException::class.java) { SceneFormat.encode(invalid) }
+        }
+    }
+
+    @Test
     fun constraintsAndResize() {
         BuiltInPresets.all().forEach {
             assertTrue(it.scene.problems(profile).toString(), it.scene.problems(profile).isEmpty())

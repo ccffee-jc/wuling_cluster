@@ -88,7 +88,7 @@ def check_drawing(d, key, notes):
     flags(d, "bold reverse modeTint", key)
     if "blinkMs" in d:
         bounded(d["blinkMs"], 0, 2147483647, key + ".blinkMs")
-    for name, options in (("align", ("left", "center", "right")), ("overflow", ("fit", "clip", "legacy")),
+    for name, options in (("align", ("left", "center", "right")), ("overflow", ("fit", "clip", "legacy", "ellipsis")),
                           ("imageFit", ("fit", "contain", "crop", "stretch"))):
         require(name not in d or d[name] in options, f"{key}.{name} 不支持 {d.get(name)}")
     for name, limit in (("slotName", 128), ("visual", 128), ("dynamic", 64), ("format", 512)):

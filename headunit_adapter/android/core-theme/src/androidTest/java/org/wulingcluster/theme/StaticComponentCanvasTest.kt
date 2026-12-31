@@ -3,6 +3,7 @@ package org.wulingcluster.theme
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import java.io.ByteArrayOutputStream
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -138,6 +139,25 @@ class StaticComponentCanvasTest {
             assertArrayEquals("shared $c", raw, draw(received, state, prefs))
             assertPausedPalette(draw(edited, state, prefs), c, if (c.dark) Color.MAGENTA else c.sub)
         }
+    }
+
+    @Test fun lyricEllipsisUsesMeasuredWidthAndLeavesScrollingTextIntact() {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 24f }
+        val prefix = "测试"
+        val width = paint.measureText(prefix + "…").toInt() + 2
+        val line = ThemeWidget("lyric", "歌词", WidgetType.TEXT, 10, 4, width, 52,
+            binding = LyricBindings.key(0), overflow = "ellipsis", fontSize = paint.textSize)
+        fun frame(w: ThemeWidget) = draw(ThemePackage(ThemeManifest("ellipsis", "省略", width = 320, height = 60), listOf(w)))
+        fun reference(text: String) = frame(line.copy(binding = "", format = text, overflow = "clip"))
+        media = paused.copy(lyrics = listOf(L31LyricLine(0, prefix + "🚗测试长句")))
+        // The remaining space cannot accommodate a supplementary character.
+        assertArrayEquals(reference(prefix + "…"), frame(line))
+        assertArrayEquals(reference(""), frame(line.copy(width = 1)))
+        val scroll = line.copy(visual = BasicTemplates.SYNCED_LYRIC,
+            effects = WidgetEffects(motions = listOf(WidgetMotion(EffectKind.SCROLL, durationMs = 5800))))
+        assertArrayEquals(frame(scroll.copy(overflow = "clip")), frame(scroll))
+        media = paused.copy(lyrics = listOf(L31LyricLine(0, prefix)))
+        assertArrayEquals(reference(prefix), frame(line))
     }
 
     @Test fun editorPaintsTheSameFrameButOnlyExposesRealDocumentIds() {

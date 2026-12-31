@@ -102,26 +102,35 @@ private val runtime4VehicleSignals = setOf(
 /** Feature floors match the repository validator. Check even non-current layouts
  * so switching vehicles cannot silently drop part of an installed theme. */
 internal fun ThemePackage.portableManifest(): ThemeManifest {
-    require(manifest.minRuntime in 1..4) { "不支持主题运行时 ${manifest.minRuntime}" }
-    fun requiresV4(wire: String) = wire in runtime4VehicleSignals || wire.isAlertBinding
+    require(manifest.minRuntime in 1..ThemeManifest.SUPPORTED_RUNTIME) { "不支持主题运行时 ${manifest.minRuntime}" }
     // A multi-model store listing can include EQ100 even if the layout uses no new features.
-    val needsRuntime4 = manifest.modelId == "EQ100" || "EQ100" in manifest.variants ||
-        manifest.requiredSignals.any(::requiresV4)
+    val needsRuntime4 = manifest.modelId == "EQ100" || "EQ100" in manifest.variants
     var runtime = maxOf(if (needsRuntime4) 4 else 2, manifest.minRuntime)
     var advanced = false
+    fun inspectSignal(key: String) {
+        if (key.isEmpty()) return
+        val wire = Signals.wire(key)
+        when {
+            kotlin.math.abs(LyricBindings.offset(wire) ?: 0) >= 2 -> runtime = maxOf(runtime, 5)
+            wire in runtime4VehicleSignals || wire.isAlertBinding -> runtime = maxOf(runtime, 4)
+        }
+    }
+    manifest.requiredSignals.forEach(::inspectSignal)
     fun inspectLayout(layout: ThemePackage) {
         for (widget in layout.widgets) {
+            inspectSignal(widget.binding)
+            if (widget.condition.isNotEmpty()) inspectSignal(VisibilityRule(widget).key)
+            widget.effects?.sources?.forEach(::inspectSignal)
+            if (widget.overflow == "ellipsis") runtime = maxOf(runtime, 5)
             if (widget.effects != null || widget.colorRole != null || widget.visual.startsWith("native.") ||
-                requiresV4(Signals.wire(widget.binding)) || widget.condition == "state:tire_warning" ||
+                widget.condition == "state:tire_warning" ||
                 widget.condition == "state:flow_engine_on" || widget.condition == "state:flow_engine_off" ||
                 widget.condition == "model:EQ100" || widget.condition == "state:eq100_ambient" ||
                 widget.carSkin?.images?.keys?.any { it.substringBefore('+') == InstrumentSignals.ambient.key } == true ||
-                widget.condition.startsWith("media:bay.") ||
-                requiresV4(Signals.wire(widget.condition.substringAfter(':').substringBefore(':'))) ||
                 (widget.params.isNotBlank() && widget.component in listOf(
                     ClusterComponent.NAVIGATION, ClusterComponent.NAV_LANES, ClusterComponent.ASSIST_ROAD)) ||
                 (widget.dynamic == DYNAMIC_COVER && widget.assetDark.isBlank() && widget.assetLight.isBlank()))
-                runtime = 4
+                runtime = maxOf(runtime, 4)
             if (widget.wallpaper != null) runtime = maxOf(3, runtime)
             if (widget.wallpaper != null || widget.type == WidgetType.INSTRUMENT ||
                 widget.dynamic.isNotBlank() || widget.borderWidth > 0f) advanced = true

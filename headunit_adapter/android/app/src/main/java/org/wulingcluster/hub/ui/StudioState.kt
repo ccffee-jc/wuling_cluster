@@ -154,6 +154,9 @@ internal class StudioState(initial: ThemePackage, val scopeRoot: String = "") {
     var vehicleModel by mutableStateOf(initial.manifest.modelId.takeIf { it in ComponentSamples.models } ?: "F510S")
     var navPreview by mutableStateOf(NavigationPreview.NAVIGATION)
     var previewMusic by mutableStateOf(true)
+    var musicDemo by mutableStateOf(StudioMusicSample())
+    val sampleMusic get() = if (previewMusic) musicDemo else null
+    var showMusicControls by mutableStateOf(false)
     var previewBay by mutableStateOf<L31SubPanelMode?>(null)
     var driving by mutableStateOf("N")
     var scenario by mutableIntStateOf(0)

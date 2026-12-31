@@ -140,12 +140,16 @@ internal fun StudioContent(s: StudioState, back: () -> Unit, applied: () -> Unit
         Column(Modifier.fillMaxSize().background(BizColors.Bg)) {
             Bar {
                 Action("‹ 继续编辑") { s.popup = "" }
+                if (!s.showMusicControls && (s.doc.usesMusicWidgets || s.doc.usesNavBay)) {
+                    Action("模拟歌词") { s.openMusicSimulation() }
+                }
                 Action(if (s.dark) "夜间" else "日间") { s.dark = !s.dark }
                 Hub.platform.profile.pages.forEach { page ->
                     Action("第 $page 页", selected = s.page == page) { s.page = page }
                 }
             }
             StudioCanvas(s, Modifier.weight(1f).fillMaxWidth(), previewOnly = true)
+            if (s.showMusicControls) StudioMusicControls(s)
         }
         return
     }
@@ -211,7 +215,7 @@ internal fun StudioContent(s: StudioState, back: () -> Unit, applied: () -> Unit
                         if (!s.editingComponent) Action("性能检查") { s.popup = "performance" }
                     }
                     StudioCanvas(s, Modifier.weight(1f).fillMaxWidth())
-                    Bar {
+                    if (s.showMusicControls) StudioMusicControls(s) else Bar {
                         Action("适应") {
                             s.zoom = 1f
                             s.pan = Offset.Zero
@@ -359,7 +363,13 @@ private fun Simulation(s: StudioState, close: () -> Unit) {
     }
     StudioDialog("模拟车况 · 仅供预览", close) {
         LazyColumn(Modifier.heightIn(max = 580.dp)) {
-            item { VehicleExamples(s) }
+            item {
+                Action("音乐与歌词 · 在画布上模拟播放和拖动进度", Modifier.fillMaxWidth()) {
+                    s.openMusicSimulation()
+                    close()
+                }
+                VehicleExamples(s)
+            }
             item {
                 Bar {
                     listOf("行驶", "驻车", "能量回收", "低电量").forEachIndexed { i, name ->
@@ -568,14 +578,14 @@ private fun StudioCanvas(s: StudioState, modifier: Modifier, previewOnly: Boolea
     val m = s.doc.manifest
     val assets = LocalContext.current.applicationContext.assets
     val customPrefs = previewVisualPrefs(s.doc, s.previewBay)
-    val music = if (s.previewMusic) ComponentSamples.music else null
-    val renderer = remember(assets, customPrefs, music) {
+    val music = s.sampleMusic
+    val renderer = remember(assets, customPrefs) {
         ThemeCanvasRenderer().apply {
             setIconProvider(AssetClusterIconProvider(assets))
-            setL31MusicDataSource(music)
             if (customPrefs != null) setL31VisualPrefs(customPrefs)
         }
     }
+    SideEffect { renderer.setL31MusicDataSource(music) }
     val demoNow = ComponentSamples.PREVIEW_TIME_MS
     val clock = rememberEffectClock(s.doc)
     val demoNav = remember(s.doc.usesNavigationWidgets, s.navPreview) {
@@ -858,14 +868,20 @@ private fun ThemeMetadataEditor(m: ThemeManifest, close: () -> Unit, save: (Them
     }
 }
 
-// Only invalidate the canvas, not the inspector and node tree. Keep the simulated media
-// position frozen while clocks animate the user-authored effects.
+// Only invalidate the canvas. Synchronized lyric scrolling uses the music sample's
+// position and should not start a second animation loop while the sample is paused.
 @Composable
 private fun rememberEffectClock(doc: ThemePackage): LongState {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val clock = remember { mutableLongStateOf(ComponentSamples.PREVIEW_TIME_MS) }
-    val timed = remember(doc) { doc.widgets.any { it.effects?.timed == true ||
-        it.effects?.motions?.any { m -> m.smoothingMs > 0 } == true } }
+    val timed = remember(doc) {
+        doc.widgets.any { w ->
+            val fx = w.effects ?: return@any false
+            val lyricOnly = w.visual == "native.music.lyric" && w.binding == "media_lyric_current" &&
+                fx.motions.all { it.kind == EffectKind.SCROLL } && fx.states.none { it.blinkMs > 0 }
+            !lyricOnly && (fx.timed || fx.motions.any { it.smoothingMs > 0 })
+        }
+    }
     LaunchedEffect(lifecycle, timed) {
         if (timed) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (isActive) {

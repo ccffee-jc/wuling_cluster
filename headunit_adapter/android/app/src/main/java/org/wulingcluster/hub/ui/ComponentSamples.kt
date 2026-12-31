@@ -96,25 +96,7 @@ internal object ComponentSamples {
         )
     }
 
-    val music: L31MusicDataSource = object : L31MusicDataSource {
-        private val state = L31MusicRenderState(
-            snapshot = L31MusicSnapshot(
-                title = "曲目名称示例", artist = "歌手名称示例", hasTrack = true,
-                playbackState = L31MusicSnapshot.PLAYBACK_PAUSED,
-                positionMs = 90_000L, durationMs = 225_000L, bridgeAvailable = true,
-                sourcePkg = "local.preview", lyricsRevision = 1L,
-            ),
-            lyrics = listOf(
-                L31LyricLine(80_000L, "上一行歌词示例"),
-                L31LyricLine(89_000L, "当前歌词高亮预览"),
-                L31LyricLine(94_000L, "下一行歌词示例"),
-            ),
-            stateVersion = 1L,
-        )
-
-        override fun snapshotMusic() = state
-        override fun musicStateVersion() = state.stateVersion
-    }
+    val music: L31MusicDataSource = StudioMusicSample()
 
     fun vehicle(
         base: StandardVehicleState, model: String, mode: String, scenario: Int, bodyWord: Int,

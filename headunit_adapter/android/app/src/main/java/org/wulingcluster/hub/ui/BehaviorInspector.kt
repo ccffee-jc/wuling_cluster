@@ -421,7 +421,7 @@ private fun StatePreview(
     Spacer(Modifier.height(8.dp))
     val demoTime = ComponentSamples.PREVIEW_TIME_MS
     val nav = remember(s.navPreview) { ComponentSamples.nav(demoTime, s.navPreview) }
-    val music = if (s.previewMusic) ComponentSamples.music else null
+    val music = s.sampleMusic
     val renderer = remember(music) {
         ThemeCanvasRenderer().apply { setL31MusicDataSource(music) }
     }

@@ -101,7 +101,7 @@ class WallpaperModelTest {
         invalid { ThemePackage(manifest, listOf(bg.copy(type = WidgetType.LAMP))).scene }
         invalid { ThemePackage(manifest, listOf(bg.copy(width = 8192))).scene }
         assertEquals(1, ThemePackage(manifest.copy(minRuntime = 4), listOf(bg)).scene.nodes.size)
-        for (unsupported in listOf(0, 5)) {
+        for (unsupported in listOf(0, ThemeManifest.SUPPORTED_RUNTIME + 1)) {
             invalid { ThemePackage(manifest.copy(minRuntime = unsupported), listOf(bg)).scene }
         }
     }
@@ -115,7 +115,7 @@ class WallpaperModelTest {
         assertEquals(4, current.manifest.minRuntime)
         assertEquals(10004, current.manifest.minAppVersionCode)
         assertEquals("1.0.4", current.manifest.minAppVersionName)
-        val future = source.copy(manifest = manifest.copy(minRuntime = 5))
+        val future = source.copy(manifest = manifest.copy(minRuntime = ThemeManifest.SUPPORTED_RUNTIME + 1))
         assertThrows(IllegalArgumentException::class.java) { storage.save(future) }
         assertThrows(IllegalArgumentException::class.java) { storage.exportZip(future, ByteArrayOutputStream()) }
         val oversized = source.copy(widgets = listOf(source.widgets.single().copy(label = "x".repeat(4 * 1024 * 1024))))

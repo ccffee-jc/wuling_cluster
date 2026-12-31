@@ -11,11 +11,19 @@ DRAW = set("GROUP BACKGROUND IMAGE TEXT ARC_GAUGE PROGRESS_BAR LAMP PAGE_CARD VI
 DOORS = set("front_left front_right rear_left rear_right tail".split())
 LIGHTS = set("low_beam high_beam turn_left turn_right position rear_fog brake reverse ambient".split())
 KNOWN = set(CAT["signals"]) | {"lamp." + key for key in CAT["lamps"]}
+EXTENDED_LYRICS = {f"media.lyric_{side}_{n}" for side in ("prev", "next") for n in range(2, 5)}
+LYRIC_LINES = {"media.lyric_prev", "media.lyric_current", "media.lyric_next"} | EXTENDED_LYRICS
 
 
 def require(ok, message):
     if not ok:
         raise ValueError(message)
+
+
+def check_lyric_overflow(drawing, source, key):
+    if drawing.get("overflow") == "ellipsis":
+        require(drawing["type"] == "TEXT" and source in LYRIC_LINES,
+                f"{key} 的 ellipsis 仅适用于绑定同步歌词的文字")
 
 
 def parse_theme_json(raw):
@@ -230,6 +238,7 @@ def verify_scene(layout, w, h, title, asset, notes, draft=False, *, standalone=F
         fx = d.get("effects", {})
         source = kinds["Binding"]["source"] if "Binding" in kinds else ""
         check_string(source, 128, key + ".source")
+        check_lyric_overflow(d, source, key)
         require("Binding" not in kinds or not visible or source in KNOWN, f"{key} 无效绑定 {source}，请查 list signals")
         vis = kinds.get("Visibility", {})
         require("Binding" not in kinds or set(kinds["Binding"]) == {"type","source"},

@@ -15,6 +15,8 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.SystemClock
+import android.text.TextPaint
+import android.text.TextUtils
 import org.wulingcluster.sdk.ClusterNavSnapshot
 import org.wulingcluster.sdk.L31Constants
 import org.wulingcluster.sdk.L31MusicDataSource
@@ -50,9 +52,11 @@ class ThemeCanvasRenderer {
     private val footprints = mutableMapOf<String, Rect>()
     private class TextRun {
         val ink = Rect()
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG)
         var initialized = false
         var baselineSize = -1f
+        // Compare the unabridged signal on subsequent frames, even for a truncated label.
+        var sourceText = ""
         var text = ""
         var advance = 0f
         var style: ThemeWidget? = null
@@ -185,7 +189,7 @@ class ThemeCanvasRenderer {
     }
 
     /**
-     * 路线 A：把音乐桥接快照换算成 `media.*` 信号值（歌名/歌手/状态/进度/时间/三行歌词）。
+     * 路线 A：把音乐桥接快照换算成 `media.*` 信号值（歌名/歌手/状态/进度/时间/相对歌词）。
      * 直接渲染与预览使用此入口。实时合成由 LiveScene 按当前页面的媒体依赖统一更新。
      */
     fun syncMusicSignals(nowElapsedMs: Long = SystemClock.elapsedRealtime()): Boolean {
@@ -433,7 +437,7 @@ class ThemeCanvasRenderer {
                     else textRuns[w.id]?.let { run ->
                         val style = pose.widget
                         val text = resolveBindingText(style, state)
-                        if (style.modeTint || style != run.style || text != run.text || pose.colorActive != run.colorActive) {
+                        if (style.modeTint || style != run.style || text != run.sourceText || pose.colorActive != run.colorActive) {
                             run.initialized = false
                             layoutText(run, theme, style, state, text, pose.colorActive)
                         }
@@ -446,7 +450,7 @@ class ThemeCanvasRenderer {
                     textRuns.remove(w.id)
                 } else {
                     val text = resolveBindingText(w, state)
-                    if (!toggled && !w.modeTint && run?.text == text) return@dirtyWidgets
+                    if (!toggled && !w.modeTint && run?.sourceText == text) return@dirtyWidgets
                     if (run != null) damage.cover(run.ink)
                     val next = run ?: TextRun().also { textRuns[w.id] = it }
                     layoutText(next, theme, w, state, text)
@@ -1229,6 +1233,7 @@ class ThemeCanvasRenderer {
         run: TextRun, theme: ThemePackage, w: ThemeWidget, state: StandardVehicleState,
         text: String = resolveBindingText(w, state), colorActive: Boolean = false,
     ) {
+        run.sourceText = text
         run.text = text
         run.colorActive = colorActive
         run.style = w
@@ -1266,6 +1271,16 @@ class ThemeCanvasRenderer {
         p.isSubpixelText = bay?.lyric == true
         if (bay != null) run.text = bay.fit(p, text, w.width)
         val scroll = w.effects?.motions?.any { it.kind == EffectKind.SCROLL } == true
+        if (w.overflow == "ellipsis") {
+            // Only fit the height. A scroll animation still needs the full text and advance.
+            if (p.fontSpacing > w.height) p.textSize *= w.height / p.fontSpacing
+            if (!scroll && p.measureText(text) > w.width) {
+                run.text = if (p.measureText("…") > w.width) "" else
+                    TextUtils.ellipsize(text, p, w.width.toFloat(), TextUtils.TruncateAt.END)
+                        .toString().ifEmpty { "…" }
+                if (run.text.isEmpty()) return
+            }
+        }
         var advance = if (scroll || p.textAlign != Paint.Align.LEFT || w.overflow == "fit")
             p.measureText(run.text) else 0f
         if (w.overflow == "fit" && bay == null) {
@@ -2099,11 +2114,8 @@ internal fun resolveBindingText(w: ThemeWidget, st: StandardVehicleState): Strin
         "lamp_primary" -> RuntimeSignals.primaryLamp(st)
         "fault_active" -> RuntimeSignals.faultActive(st).toInt()
         "fault_codes" -> RuntimeSignals.faultCodes(st)
-        "media_title", "media_artist", "media_state", "media_playing", "media_has_track",
-        "media_position_ms", "media_duration_ms", "media_progress", "media_position_text",
-        "media_remaining_text", "media_duration_text", "media_lyric_prev",
-        "media_lyric_current", "media_lyric_next" -> ThemeMediaState.text(w.binding) ?: ""
         else -> when {
+            w.binding.startsWith("media_") -> ThemeMediaState.text(w.binding) ?: ""
             w.binding.startsWith("lamp.") || w.binding.startsWith("tire_kpa_") || w.binding.startsWith("tire_temp_") ->
                 Signals.number(w.binding, st)?.toInt() ?: "—"
             '.' in w.binding -> BindingFrame.current.text(w.binding) ?: "—"

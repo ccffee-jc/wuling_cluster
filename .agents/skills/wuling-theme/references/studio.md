@@ -24,7 +24,7 @@ python -B "$tool" check work/empty --boxes
 | 类型 | 用法 |
 | --- | --- |
 | `GROUP` | 空节点或分组。先创建父节点，子项指定 `--parent 组ID`。新子项默认从父级局部原点开始。 |
-| `TEXT` | 固定文字用 `--set "format=行驶里程"`。实时数据使用 `--bind vehicle.trip_km --set "format=%s km" --set precision=1`。换绑会重置格式，按新单位重设。`--bind -` 恢复固定文字。 |
+| `TEXT` | 固定文字用 `--set "format=行驶里程"`。实时数据使用 `--bind vehicle.trip_km --set "format=%s km" --set precision=1`。换绑会重置格式，同步歌词各句之间换绑保留格式。`--bind -` 恢复固定文字。 |
 | `IMAGE` | 先把图片复制到主题的 `assets/`，再用 `--set assetDark=assets/night.png --set assetLight=assets/day.png --set imageFit=fit`。可设 `lampKey`。 |
 | `STATE_IMAGE` | 用 `--state` 按条件选图，未命中时默认隐藏。状态素材也会进入资源索引。 |
 | `BACKGROUND` | 可设置日夜色、图片、圆角和描边。全屏底默认锁定、层级 -100，需直角时指定 `cornerRadius=0`。透明程度用 `opacity` 控制。 |
@@ -42,7 +42,7 @@ python -B "$tool" check work/empty --boxes
 - `--set` 形如 `--set label=右仪表 --set zIndex=20 --set locked=false --set visible=true --set topSafety=true --set opacity=90`。每项单独传参，带空格的字段整体加引号。布尔值用小写 true / false。`--set anchor=4` 将锚点设为正中。改变锚点或父级后用 `--box` 明确给出新局部位置，防止画面漂移。`--parent -` 返回根级。
 - `--condition` 和 `--page` 对所有基础和仪表组件有效，分组可叠加条件。`--condition always --page -1` 可清除本节点限制。`--variant F510C` 仅写入清单已声明的对应变体。默认只改主布局。用 `variant work/empty F410S` 从当前主布局创建完整变体，再用 `edit work/empty vehicle --variant F410S --box 560 110 180 260` 单独调整。后续主布局修改不会自动同步到已有变体。
 - 同层级移序可调整 `zIndex`，等值按 `nodes` 顺序绘制。批量对齐、分布、分组或解组时可直接读写工作副本的 `layout.json`。先用 `check --draft --boxes` 获取世界坐标。保持位置的局部坐标等于原世界位置减去新父级原点及锚点偏移。复制子树需逐个更新 ID、父级和槽名。删除分组前确定保留还是删除子项。重排后重新检查。
-- 文字可设 `fontPath`、`fontSize`、`bold`、`align`（left / center / right）和 `overflow`（fit / clip / legacy）。仪表可设 `reverse`、`min`、`max`。切换为油量重置量程为 0–100，其他换绑要复核单位和量程。车速、挡位及重点状态注意日夜对比度和 `accentColor`。开启 `modeTint` 后主题的强调色参与标准模式显示。
+- 文字可设 `fontPath`、`fontSize`、`bold`、`align`（left / center / right）和 `overflow`（fit / clip / legacy）。[同步歌词文字](signals.md#多行歌词)还可用 `--set overflow=ellipsis`，需运行时 5。`SCROLL` 优先滚动，要显示省略号先去掉滚动行为。仪表可设 `reverse`、`min`、`max`。切换为油量重置量程为 0–100，其他换绑要复核单位和量程。车速、挡位及重点状态注意日夜对比度和 `accentColor`。开启 `modeTint` 后主题的强调色参与标准模式显示。
 - `vehicle.gear_strip`、`vehicle.odo_trip`、`vehicle.soc_range`、`vehicle.odo_short`、`vehicle.powertrain_mode` 和 `vehicle.page_label` 使用内置格式或绘制方式。`vehicle.fault_active` 只检查已识别的故障告警位，返回 0 或 1。READY 单独点亮不会触发，可用 `state:fault_active` 控制显示。原始灯字可用 `vehicle.fault_codes` 查看。要显示车辆提示，优先 `ALERTS` 或 `vehicle.fault_popup`。
 
 ## 针对具体用途

@@ -5,34 +5,27 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import android.graphics.Typeface
-import org.wulingcluster.sdk.L31LyricLine
 import org.wulingcluster.sdk.L31MusicRenderState
 import org.wulingcluster.sdk.L31MusicSnapshot
 
 /** 逐句时间轴。只在歌词变化时整理顺序，每帧从播放位置定位，跳播、倍速和暂停都沿用播放器时钟。 */
 internal class NavBayLyrics {
-    private var source: List<L31LyricLine>? = null
-    private var lines: List<L31LyricLine> = emptyList()
+    private var lyrics = LyricWindow.EMPTY
     private var snapshot: L31MusicSnapshot? = null
     private var previousFrame = 0L
     private var singleElapsed = 0L
-    private var single = false
-    private var active = -1
     private var position = 0L
 
-    val prev get() = lines.getOrNull(active - 1)?.text.orEmpty()
-    val current get() = lines.getOrNull(active)?.text.orEmpty()
-    val next get() = lines.getOrNull(active + 1)?.text.orEmpty()
+    val prev get() = lyrics.text(-1)
+    val current get() = lyrics.text(0)
+    val next get() = lyrics.text(1)
     @Volatile var isScrolling = false
         private set
 
     fun reset() {
-        source = null
-        lines = emptyList()
+        lyrics = LyricWindow.EMPTY
         snapshot = null
-        active = -1
         singleElapsed = 0L
-        single = false
         isScrolling = false
     }
 
@@ -42,50 +35,33 @@ internal class NavBayLyrics {
         val newTrack = old == null || old.sourceEpoch != snap.sourceEpoch || old.trackRevision != snap.trackRevision ||
             old.sourcePkg != snap.sourcePkg || old.title != snap.title || old.artist != snap.artist
         val now = elapsedMs.coerceAtLeast(0L)
-        if (newTrack || source != music.lyrics || old?.lyricsRevision != snap.lyricsRevision) {
-            val previousSingle = if (single) current else ""
-            lines = normalize(music.lyrics)
-            single = lines.size == 1 && lines[0].timeMs == 0L
-            // 厂商单句回退的时间固定为 0，不能把整首进度当成本句进度。
-            if (newTrack || !single || previousSingle != lines[0].text) {
-                singleElapsed = 0L
-                previousFrame = now
-            }
-        }
-        source = music.lyrics
-        if (single && old?.playbackState == L31MusicSnapshot.PLAYBACK_PLAYING) {
+        position = snap.estimatePositionMs(now)
+        val previous = lyrics
+        lyrics = previous.select(music, position)
+        // Single-line sources always report time zero. Measure from observation instead.
+        if (newTrack || !lyrics.single || !previous.single || previous.text(0) != current) {
+            singleElapsed = 0L
+        } else if (old?.playbackState == L31MusicSnapshot.PLAYBACK_PLAYING) {
             val delta = (now - previousFrame).coerceIn(0L, MAX_SPAN)
             singleElapsed = (singleElapsed + delta).coerceAtMost(MAX_SPAN)
         }
         previousFrame = now
         snapshot = snap
         isScrolling = false
-        position = snap.estimatePositionMs(now)
-        if (lines.isEmpty()) {
-            active = -1
-            return
-        }
-        var lo = 0
-        var hi = lines.size
-        while (lo < hi) {
-            val mid = (lo + hi) ushr 1
-            if (lines[mid].timeMs <= position) lo = mid + 1 else hi = mid
-        }
-        // 前奏期间先显示首句，等到时间戳后再滚动。
-        active = maxOf(0, lo - 1)
     }
 
     /** 返回向左平移的像素数。无下一时间戳时以约 48 px/s 匀速移动并限制最长滚动时间。 */
     fun offsetPx(overflow: Float, frozen: Boolean): Float {
         isScrolling = false
         val snap = snapshot ?: return 0f
-        if (active < 0 || !overflow.isFinite() || overflow <= 0f) return 0f
-        val start = lines[active].timeMs
+        if (!overflow.isFinite() || overflow <= 0f) return 0f
+        val start = lyrics.startMs ?: return 0f
+        val single = lyrics.single
         val elapsed = if (single) singleElapsed else position - start
         if (elapsed < 0L) return 0f
-        val following = lines.getOrNull(active + 1)
+        val following = lyrics.nextMs
         val span = if (following != null) {
-            (following.timeMs - start).coerceAtMost(MAX_SPAN)
+            (following - start).coerceAtMost(MAX_SPAN)
         } else {
             (overflow * (1000f / 48f) + 900f).toLong().coerceIn(1800L, MAX_SPAN)
         }
@@ -98,25 +74,6 @@ internal class NavBayLyrics {
         isScrolling = !frozen && snap.playbackState == L31MusicSnapshot.PLAYBACK_PLAYING
         if (elapsed <= hold) return 0f
         return overflow * ((elapsed - hold).toFloat() / (end - hold))
-    }
-
-    private fun normalize(raw: List<L31LyricLine>): List<L31LyricLine> {
-        if (raw.isEmpty()) return emptyList()
-        val result = ArrayList<L31LyricLine>(raw.size)
-        for (item in raw) {
-            val text = item.text.trim()
-            if (text.isNotEmpty()) result.add(L31LyricLine(item.timeMs.coerceAtLeast(0L), text))
-        }
-        result.sortBy { it.timeMs }
-        // 同一时间的最后一条与现有歌词选择规则一致，邻句必须有不同的时间戳。
-        var count = 0
-        for (i in result.indices) {
-            val item = result[i]
-            if (count > 0 && result[count - 1].timeMs == item.timeMs) count--
-            result[count++] = item
-        }
-        if (count < result.size) result.subList(count, result.size).clear()
-        return result
     }
 
     private companion object {

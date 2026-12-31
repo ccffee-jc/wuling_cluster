@@ -62,6 +62,56 @@ class ThemeStoreTest {
         }
     }
 
+    @Test fun legacyLyricLinesRemainCompatibleUnlessUsingNewFeatures() {
+        val line = ThemeWidget("line", "歌词", WidgetType.TEXT, 330, 100, 400, 40)
+        for (offset in -4..4) {
+            val source = LyricBindings.key(offset)
+            val doc = base.copy(widgets = listOf(speed, line.copy(binding = source)))
+            val restored = ThemeArchive(tmp.newFolder()).importZip(zip(doc))
+            assertEquals(source, restored.widgets.last().binding)
+            val m = restored.manifest
+            val extended = offset !in -1..1
+            assertEquals(2, m.schemaVersion)
+            assertEquals(if (extended) 5 else 2, m.minRuntime)
+            assertEquals(if (extended) 10004 else 1, m.minAppVersionCode)
+            m.checkCompatibility("F510S", 10004)
+            if (extended) {
+                assertEquals("1.0.4", m.minAppVersionName)
+                assertThrows(IllegalArgumentException::class.java) { m.checkCompatibility("F510S", 10003) }
+            }
+        }
+        val ellipsis = line.copy(binding = "media_lyric_current", overflow = "ellipsis")
+        val restored = ThemeArchive(tmp.newFolder()).importZip(zip(base.copy(widgets = listOf(speed, ellipsis))))
+        assertEquals("ellipsis", restored.widgets.last().overflow)
+        assertEquals(5, restored.manifest.minRuntime)
+        assertEquals(10004, restored.manifest.minAppVersionCode)
+    }
+
+    @Test fun detectsDistantLyricsInConditionsVariantsAndRequiredSignals() {
+        val line = ThemeWidget("line", "歌词", WidgetType.TEXT, 330, 100, 400, 40)
+        val required = base.manifest.copy(requiredSignals = listOf("media.lyric_next_2"))
+        assertEquals(5, base.copy(manifest = required).portableManifest().minRuntime)
+        val state = StateStyle(listOf("missing:media.lyric_prev_3"), hidden = true)
+        val variant = listOf(speed, line.copy(effects = WidgetEffects(states = listOf(state))))
+        val dir = tmp.newFolder()
+        val file = File(dir, "variants/s.json")
+        file.parentFile!!.mkdirs()
+        file.writeText(base.copy(widgets = variant).toLayoutJson()
+            .put("width", 1280).put("height", 480).toString())
+        val archive = ThemeArchive(tmp.newFolder())
+        val restored = archive.importZip(zip(base.copy(
+            rootDirPath = dir.absolutePath,
+            manifest = base.manifest.copy(variants = mapOf("F510S" to "variants/s.json")),
+        )))
+        assertEquals(5, restored.manifest.minRuntime)
+        assertEquals(variant, restored.variant("F510S").widgets)
+
+        // A later Runtime 4 feature must never override a higher floor.
+        val hidden = line.copy(visible = false, condition = "has:media.lyric_next_4")
+        val fallback = line.copy(id = "alert", binding = "alert.title")
+        assertEquals(5, base.copy(widgets = listOf(speed, hidden, fallback)).portableManifest().minRuntime)
+    }
+
     @Test fun storeNeverRelaxesAnArchivesRequirements() {
         val minimum = base.manifest.copy(
             minAppVersionCode = 20000, minAppVersionName = "2.0.0",
@@ -111,7 +161,8 @@ class ThemeStoreTest {
             assertNotEquals(id, restored.manifest.id)
             assertEquals(original.widgets, restored.widgets)
             assertEquals(original.assets(), restored.assets())
-            assertEquals(10002, restored.manifest.minAppVersionCode)
+            assertEquals(id, original.manifest.minRuntime, restored.manifest.minRuntime)
+            assertEquals(id, maxOf(10002, original.manifest.minAppVersionCode), restored.manifest.minAppVersionCode)
         }
     }
 }

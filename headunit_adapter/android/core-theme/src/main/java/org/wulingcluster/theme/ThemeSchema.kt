@@ -249,7 +249,7 @@ data class ThemeManifest(
     val thirdPartyNotices: List<String> = emptyList(),
 ) {
     fun checkCompatibility(model: String, appVersionCode: Long) {
-        require(schemaVersion in 1..2 && minRuntime in 1..4) { "请升级仪表基座，当前不支持该主题格式" }
+        require(schemaVersion in 1..2 && minRuntime in 1..SUPPORTED_RUNTIME) { "请升级仪表基座，当前不支持该主题格式" }
         require(minAppVersionCode in 1..appVersionCode) {
             val version = minAppVersionName.ifBlank { "内部版本 $minAppVersionCode" }
             "此主题需要仪表基座 $version 或更高版本"
@@ -280,6 +280,8 @@ data class ThemeManifest(
         }
 
     companion object {
+        const val SUPPORTED_RUNTIME = 5
+
         fun fromJson(o: JSONObject): ThemeManifest {
             fun strings(key: String, maxCount: Int): List<String> {
                 if (!o.has(key)) return emptyList()

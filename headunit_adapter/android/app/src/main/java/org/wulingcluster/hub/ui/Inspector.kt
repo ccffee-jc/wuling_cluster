@@ -182,13 +182,7 @@ internal fun PaintField(name: String, color: String, change: (String) -> Unit) {
 @Composable
 private fun TextProperties(s: StudioState, n: ThemeWidget) {
     Pick("数据源", n.binding, mapOf("" to "固定文字") + Signals.names) { binding ->
-        s.edit {
-            it.copy(
-                binding = binding,
-                format = if (binding.isEmpty()) "文字" else "%s",
-                topSafety = it.topSafety || binding == "speed_kmh",
-            )
-        }
+        s.edit { it.bindText(binding) }
     }
     if (
         n.binding !in
@@ -231,7 +225,7 @@ private fun TextProperties(s: StudioState, n: ThemeWidget) {
         Pick("文字对齐", n.align, mapOf("left" to "左对齐", "center" to "居中", "right" to "右对齐")) { v ->
             s.edit { it.copy(align = v) }
         }
-        Pick("溢出", n.overflow, mapOf("fit" to "缩小适应", "clip" to "裁切", "legacy" to "自然宽度")) { v ->
+        if (n.lyricOffset == null) Pick("溢出", n.overflow, mapOf("fit" to "缩小适应", "clip" to "裁切", "legacy" to "自然宽度")) { v ->
             s.edit { it.copy(overflow = v) }
         }
     }
@@ -350,6 +344,7 @@ internal fun Inspector(s: StudioState, modifier: Modifier) {
                         return@panel
                     }
                     val scopeRoot = n.id == s.scopeRoot
+                    LyricActions(s, n)
                     ComponentActions(s, n)
                     if (n.supportsWallpaper) {
                         Action("壁纸 · 裁剪、调色与视频", Modifier.fillMaxWidth(), selected = true) {

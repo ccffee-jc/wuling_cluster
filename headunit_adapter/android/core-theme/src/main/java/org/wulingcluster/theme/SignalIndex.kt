@@ -135,9 +135,9 @@ internal enum class Input {
 internal val String.isTimedMediaSignal: Boolean
     get() = when (this) {
         "media_progress", "media_position_ms", "media_position_text", "media_remaining_text",
-        "media_lyric_prev", "media_lyric_current", "media_lyric_next", "media.lyric_index",
+        "media.lyric_index",
         "media.lyric_start_ms", "media.lyric_end_ms", "media.lyric_progress", "media.remaining_ms" -> true
-        else -> false
+        else -> LyricBindings.offset(this) != null
     }
 
 internal class VisibilityRule(

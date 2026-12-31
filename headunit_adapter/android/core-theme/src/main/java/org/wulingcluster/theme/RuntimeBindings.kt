@@ -244,17 +244,15 @@ internal class BindingFrame(
     val runtime: Map<String, Any?> = emptyMap(),
     val selectedBay: L31RightBayMode? = null,
     val alerts: AlertSnapshot = AlertSnapshot.unavailable,
+    cachedLyrics: LyricWindow = LyricWindow.EMPTY,
 ) {
     private val track = music?.snapshot
     private val hasTrack = track?.hasTrack == true
     private val duration = track?.durationMs?.takeIf { it > 0 && hasTrack }
     private val position = if (hasTrack) track!!.estimatePositionMs(now).coerceAtMost(duration ?: Long.MAX_VALUE) else 0
-    private val lines get() = music?.lyrics.orEmpty()
-    private val lineIndex by lazy(LazyThreadSafetyMode.NONE) {
-        if (hasTrack) lines.indexOfLast { it.timeMs <= position } else -1
-    }
-    private val lineStart get() = lines.getOrNull(lineIndex)?.timeMs
-    private val lineEnd get() = if (lineIndex < 0) null else lines.getOrNull(lineIndex + 1)?.timeMs ?: duration
+    private val lyrics by lazy(LazyThreadSafetyMode.NONE) { cachedLyrics.select(music, position) }
+    private val lineStart get() = lyrics.startMs
+    private val lineEnd get() = if (lineStart == null) null else lyrics.nextMs ?: duration
 
     private fun value(key: String): Any? = when (key) {
         "media.source_package" -> track?.sourcePkg
@@ -269,9 +267,9 @@ internal class BindingFrame(
         "media.bridge_available" -> track?.bridgeAvailable
         "media.unavailable_reason" -> track?.unavailableReason
         "media.has_cover" -> hasTrack && music?.coverBitmap?.isRecycled == false
-        "media.has_lyrics" -> hasTrack && lines.isNotEmpty()
-        "media.lyric_count" -> lines.size.takeIf { hasTrack }
-        "media.lyric_index" -> (lineIndex + 1).takeIf { it > 0 }
+        "media.has_lyrics" -> hasTrack && lyrics.hasLines
+        "media.lyric_count" -> lyrics.sourceCount.takeIf { hasTrack }
+        "media.lyric_index" -> lyrics.sourceNumber
         "media.lyric_start_ms" -> lineStart
         "media.lyric_end_ms" -> lineEnd
         "media.lyric_progress" -> {
@@ -330,13 +328,13 @@ internal class BindingFrame(
             theme: ThemePackage, nav: ClusterNavSnapshot?, now: Long, music: L31MusicRenderState?,
             state: StandardVehicleState? = null, prefs: L31VisualPrefs = L31VisualPrefs(),
         ) {
-            current = BindingFrame(nav ?: ClusterNavSnapshot.EMPTY, now, music,
-                if (theme.usesRuntimeBindings) RuntimeBindings.sample() else emptyMap(),
-                if (theme.usesNavBay && state != null) L31AuroraWingLogic.selectedBay(state, prefs, music) else null,
-                AlertSnapshot.read(state))
             if (theme.usesMusicWidgets || theme.usesMediaAmbient || theme.usesMediaCover) {
                 if (music != null) ThemeMediaState.update(music, now) else ThemeMediaState.reset()
             }
+            current = BindingFrame(nav ?: ClusterNavSnapshot.EMPTY, now, music,
+                if (theme.usesRuntimeBindings) RuntimeBindings.sample() else emptyMap(),
+                if (theme.usesNavBay && state != null) L31AuroraWingLogic.selectedBay(state, prefs, music) else null,
+                AlertSnapshot.read(state), ThemeMediaState.current.lyrics)
         }
     }
 }

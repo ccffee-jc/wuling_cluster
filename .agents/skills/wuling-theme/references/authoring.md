@@ -11,7 +11,7 @@
 | 分拆导航 | `NAV_TURN`、`NAV_LANES`、`NAV_LIMIT`、`NAV_LIGHT`、`NAV_EVENTS`、`NAV_TRIP`、`NAV_TRAFFIC`、`NAV_SERVICE`、`NAV_ROAD` 按需放置。全幅地图 `MAP_FULLBLEED` 依赖 App 注册对应绘制模块，须留意与置顶信息的关系。 |
 | 智驾与安全 | 按需要安排 `CRUISE`、`ALERTS`、`ROAD_MESSAGES`、`TAKEOVER`、`REAR_WARNING`、`LANE_DEPARTURE`、`LANE_CHANGE`、`DRIVER_ASSIST`、`TIRE_STATUS`。用 `NAV_TOP_BAR` 或 `SAFETY_BAR` 留出固定安全区。选用基础灯带时，给 `LAMP` 指定 `--set lampKey=ALL_STRIP --box 0 0 1280 104 --set topSafety=true`，自身及父级保持常显。单灯用 `INDICATOR` 指定 `lampKey`，READY 用 `hv_ready`，高压指示用特殊键 `hv`。 |
 | 动力与能源 | `POWER_STATE`、`ENERGY`、`RANGE`、`CHARGING`、`NAV_RIGHT_WING`。油量原始值 `fuel.bars` 有效范围 0–100，油表指示采用分段映射，不能直接当升数。燃油行可用 `powertrain:PHEV` 条件，功率与功率百分比分别用 `vehicle.power`、`vehicle.power_pct`。 |
-| 音乐、行程和翻页 | 智能副舱 `NAV_BAY` 复用音乐、行程和胎压。独立卡片有 `MUSIC`、`TRIP`，也可用 `COVER`、`TRACK`、`LYRICS`、`MUSIC_PROGRESS`。歌词行数和滚动取决于媒体桥提供的歌词和时间。 |
+| 音乐、行程和翻页 | 智能副舱 `NAV_BAY` 复用音乐、行程和胎压。独立卡片有 `MUSIC`、`TRIP`，也可用 `COVER`、`TRACK`、`LYRICS`、`MUSIC_PROGRESS`。可用[相对句绑定](signals.md#多行歌词)单独排版前后各四句。实际可用句数取决于歌曲的同步歌词。 |
 | 自制仪表 | `NEEDLE`、`TRAIL`、`SEGMENTS` 和基础弧表、进度条都要数值源和合理量程。`POWER_RAIL` 仅使用功率百分比。`modeTint` 用于支持模式配色的组件。 |
 
 复合组件由 App 自行绘制。主题能调节点位置、尺寸、可见性，内部字体、间距及颜色取决于该组件实现。如果要求局部改色或调字号，先核对渲染代码，可用拆分组件实现的再拆。保持用户需要的联动和告警能力。
@@ -81,6 +81,8 @@ p.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf8")
 - 使用 `alert.*`、`bay.currentPage`、`media:bay.*` 或 `state:tire_warning`。
 - 指定 `modelId=EQ100`、声明 `EQ100` 变体、使用 `model:EQ100` 或 `state:eq100_ambient` 条件，或在独立车模中加入 `ambient` 灯图层或组合。通用主题仅在 `supportedModels` 列出云朵不会因此提高下限。
 - 使用 `vehicle.fuel_gauge_percent`、[能量流或油耗新字段](signals.md#能量流和巡航)，包括 `requiredSignals`、绑定和可见条件。发动机状态条件 `state:flow_engine_on` 和 `state:flow_engine_off` 也有相同要求。
+
+使用 `media.lyric_prev_2` 至 `media.lyric_prev_4`、`media.lyric_next_2` 至 `media.lyric_next_4` 或歌词文字的 `overflow=ellipsis` 时需 `minRuntime=5`。最低基座仍为 1.0.4（10004）。只看基座版本号无法判断是否支持，需同时确认运行时等级。
 
 工具按主布局及所有变体检查。打包会在 ZIP 内提升清单下限，保留更高的版本号。检查已有 ZIP 时声明过低会报错，需先解包再重新打包。
 

@@ -34,6 +34,8 @@ internal fun ComponentWindow(parent: StudioState, session: ComponentSession, app
             it.page = parent.page
             it.navPreview = parent.navPreview
             it.previewMusic = parent.previewMusic
+            it.musicDemo = parent.musicDemo
+            it.showMusicControls = parent.showMusicControls
             it.previewBay = parent.previewBay
             it.electric = parent.electric
             it.demoGear = parent.demoGear

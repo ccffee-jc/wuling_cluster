@@ -124,9 +124,7 @@ internal class MediaValues(
     val positionText: String = "--:--",
     val remainingText: String = "--:--",
     val durationText: String = "--:--",
-    val lyricPrev: String = "",
-    val lyricCurrent: String = "",
-    val lyricNext: String = "",
+    val lyrics: LyricWindow = LyricWindow.EMPTY,
     val coverBitmap: Bitmap? = null,
     val coverRevision: Long = 0L,
     val coverSource: Bitmap? = null,
@@ -144,10 +142,7 @@ internal class MediaValues(
             "media_position_text" -> positionText
             "media_remaining_text" -> remainingText
             "media_duration_text" -> durationText
-            "media_lyric_prev" -> lyricPrev
-            "media_lyric_current" -> lyricCurrent
-            "media_lyric_next" -> lyricNext
-            else -> null
+            else -> LyricBindings.offset(key)?.let { lyrics.text(it) }
         }
 
     fun number(key: String): Float? =
@@ -183,9 +178,9 @@ object ThemeMediaState {
     val positionText: String get() = current.positionText
     val remainingText: String get() = current.remainingText
     val durationText: String get() = current.durationText
-    val lyricPrev: String get() = current.lyricPrev
-    val lyricCurrent: String get() = current.lyricCurrent
-    val lyricNext: String get() = current.lyricNext
+    val lyricPrev: String get() = current.lyrics.text(-1)
+    val lyricCurrent: String get() = current.lyrics.text(0)
+    val lyricNext: String get() = current.lyrics.text(1)
     val coverBitmap: Bitmap? get() = current.coverBitmap
     val coverRevision: Long get() = current.coverRevision
 
@@ -212,27 +207,11 @@ object ThemeMediaState {
                 snap.playbackState == L31MusicSnapshot.PLAYBACK_STOPPED -> "已停止"
                 else -> "无音乐"
             }
-        var p = ""
-        var c = ""
-        var n = ""
-        if (has) {
-            val lines = render.lyrics
-            if (lines.isNotEmpty()) {
-                val idx = lines.indexOfLast { it.timeMs <= pos }
-                if (idx < 0) {
-                    c = lines.first().text
-                    n = lines.getOrNull(1)?.text ?: ""
-                } else {
-                    p = lines.getOrNull(idx - 1)?.text ?: ""
-                    c = lines[idx].text
-                    n = lines.getOrNull(idx + 1)?.text ?: ""
-                }
-            }
-        }
+        val old = current
+        val lyrics = old.lyrics.select(render, pos)
         val t = if (has) snap.title.ifBlank { "--" } else "--"
         val ar = if (has) snap.artist.ifBlank { "--" } else "--"
         // Reuse the formatted labels until the displayed second changes.
-        val old = current
         val posTxt = when {
             !has -> "--:--"
             old.hasTrack && pos / 1000L == old.positionMs / 1000L -> old.positionText
@@ -256,13 +235,13 @@ object ThemeMediaState {
         }
         val changed = has != old.hasTrack || isPlaying != old.playing || t != old.title || ar != old.artist ||
             state != old.stateText || pos != old.positionMs || dur != old.durationMs ||
-            p != old.lyricPrev || c != old.lyricCurrent || n != old.lyricNext || coverChanged
+            lyrics !== old.lyrics || coverChanged
         if (changed || render.stateVersion != old.version) {
             current = MediaValues(
                 version = render.stateVersion, hasTrack = has, playing = isPlaying,
                 title = t, artist = ar, stateText = state, positionMs = pos, durationMs = dur,
                 progress = prog, positionText = posTxt, remainingText = remTxt, durationText = durTxt,
-                lyricPrev = p, lyricCurrent = c, lyricNext = n,
+                lyrics = lyrics,
                 coverBitmap = copy, coverRevision = revision, coverSource = source,
             )
         }

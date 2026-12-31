@@ -43,9 +43,15 @@ object Verify {
             positionCapturedElapsedMs = 1000, lyricsRevision = 1, coverRevision = 1
         ),
         lyrics = listOf(
+            L31LyricLine(24000, "上四句示例"),
+            L31LyricLine(32000, "上三句示例"),
+            L31LyricLine(40000, "上两句示例"),
             L31LyricLine(48000, "橙色的天桥在身后"),
             L31LyricLine(55000, "风把云吹向了远方"),
-            L31LyricLine(65000, "落日倒映在江面上")
+            L31LyricLine(65000, "落日倒映在江面上"),
+            L31LyricLine(72000, "下两句示例"),
+            L31LyricLine(80000, "下三句示例"),
+            L31LyricLine(88000, "下四句示例 · 长文字超出边界时检查省略号和行间距"),
         ),
         coverBitmap = cover, coverRevision = 1, stateVersion = 1
     ) }
@@ -224,6 +230,12 @@ object Verify {
         shot("reminder", fault, mode = L31SubPanelMode.TRIP, acknowledged = oldAlerts)
         shot("new-alert", faults, mode = L31SubPanelMode.TRIP, acknowledged = oldAlerts)
         shot("paused", base, track = paused)
+        shot("lyrics-first", base, track = playback.copy(
+            snapshot = playback.snapshot.copy(positionMs = playback.lyrics.first().timeMs)))
+        shot("lyrics-last", base, track = playback.copy(
+            snapshot = playback.snapshot.copy(positionMs = playback.lyrics.last().timeMs)))
+        shot("lyrics-single", base, track = playback.copy(lyrics = listOf(L31LyricLine(0, "原厂单句示例"))))
+        shot("lyrics-empty", base, track = playback.copy(lyrics = emptyList()))
         shot("gold", base, tone = L31ColorTone.GOLD)
         shot("regen", base.copy(
             powerKw = -15, powerPct = -22, powerRaw = if (eq100) 3950 else 870,

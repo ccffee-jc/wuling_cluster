@@ -122,7 +122,7 @@ private val previewGate = Mutex()
 
 private suspend fun compareFrames(
     doc: ThemePackage, converted: ThemePackage, source: ThemeWidget, state: StandardVehicleState,
-    icons: AssetClusterIconProvider, prefs: L31VisualPrefs?, navPreview: NavigationPreview, music: Boolean,
+    icons: AssetClusterIconProvider, prefs: L31VisualPrefs?, navPreview: NavigationPreview, music: StudioMusicSample?,
 ): Comparison = withContext(Dispatchers.Default) {
     previewGate.withLock {
         val (width, height) = conversionSize(source.width, source.height)
@@ -140,7 +140,7 @@ private suspend fun compareFrames(
             try {
                 renderer.setIconProvider(icons)
                 if (prefs != null) renderer.setL31VisualPrefs(prefs)
-                if (music) renderer.setL31MusicDataSource(ComponentSamples.music)
+                renderer.setL31MusicDataSource(music)
                 renderer.showAllIconsPreview = false
                 renderer.preview(canvas, pkg, state, elapsedMs = now, navSnapshot = nav,
                     navRoadFrozenPhase = 0f, fixedDateText = date)
@@ -178,7 +178,7 @@ internal fun ConversionPreview(s: StudioState, source: ThemeWidget, converted: T
     val state by remember(s, dark, model) { derivedStateOf { s.preview.copy(themeDark = dark, modelId = model) } }
     val prefs = previewVisualPrefs(doc, s.previewBay)
     val nav = s.navPreview
-    val music = s.previewMusic
+    val music = s.sampleMusic
     val result by key(doc, converted, source, state, prefs, nav, music) {
         produceState<Result<Comparison>?>(null) {
             value = try {
