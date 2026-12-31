@@ -74,6 +74,7 @@ private data class ComponentChoice(
         ClusterComponent.POWER_STATE -> "READY HV 经济+ 运动 模式"
         ClusterComponent.ENERGY -> "能源 电池 能源卡片 SOC"
         ClusterComponent.ENERGY_FLOW -> "能量流 混动 PHEV 发动机 车轮 电池 回收 发电 F510C F510S F410S 宝骏 云海 星光"
+        ClusterComponent.NAV_MAP -> "大疆版地图导航 大疆 卓驭 DJI NOHD 地图 瓦片 建筑 路线 小地图 导航 0-Hook 车头朝上 F410S 宝骏 云海"
         ClusterComponent.MUSIC -> "音乐卡片 歌词 封面"
         ClusterComponent.TIRE_STATUS -> "胎压卡片 轮胎 胎温"
         ClusterComponent.TRACK -> "歌曲名称 歌名 歌手"

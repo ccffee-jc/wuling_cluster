@@ -37,10 +37,15 @@ internal class InstrumentSafety {
         state: StandardVehicleState,
         elapsedMs: Long,
         iconProvider: ClusterIconProvider?,
+        isPreview: Boolean = false,
     ) {
         if (kind == ClusterComponent.INDICATOR) {
             val slot = Bar.standaloneSlot(widget.lampKey, state, elapsedMs) ?: return
             Bar.drawStandalone(canvas, slot, state, iconProvider, widget.width, widget.height)
+            return
+        }
+        if (kind == ClusterComponent.NAV_MAP) {
+            F410sNavMapArtwork.draw(canvas, widget.width, widget.height, !state.themeDark, isPreview)
             return
         }
         if (kind == ClusterComponent.ENERGY_FLOW) {

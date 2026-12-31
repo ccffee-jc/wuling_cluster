@@ -18,6 +18,7 @@ import org.wulingcluster.sdk.ClusterNavDataSource
 import org.wulingcluster.sdk.ClusterNavSnapshot
 import org.wulingcluster.sdk.NavChannelSource
 import org.wulingcluster.sdk.NavConnectionState
+import org.wulingcluster.sdk.NavMode
 import kotlin.random.Random
 
 /**
@@ -100,6 +101,7 @@ class AmapNavBridgeClient(
     private var broadcastReceiver: BroadcastReceiver? = null
     private var receiverRegistered = false
     private var oem: OemNavigationConnector? = null
+    private var navMapTracker: NoHookNavMapTracker? = null
 
     private val reconnectRunnable = Runnable {
         if (!started) return@Runnable
@@ -166,6 +168,9 @@ class AmapNavBridgeClient(
                     if (started && reducerHandler === red) {
                         val previous = cachedSnapshot
                         cachedSnapshot = snapshot
+                        if (previous.mode != snapshot.mode) {
+                            navMapTracker?.setNavigating(snapshot.mode == NavMode.NAVIGATING)
+                        }
                         if (changed) {
                             onSnapshotChanged(snapshot)
                         } else if ((snapshot.diagnostics.connectionState == NavConnectionState.READY &&
@@ -190,6 +195,8 @@ class AmapNavBridgeClient(
         }
 
         io.post {
+            val session = synchronized(connLock) { if (io === ioHandler) pump else null }
+            if (session != null) startNavMapTrackerOnIo(session, io)
             attemptBindOnIo()
             synchronized(connLock) {
                 if (started && ioHandler === io && oem == null) {
@@ -211,6 +218,7 @@ class AmapNavBridgeClient(
         val oldConn: ServiceConnection?
         val oldReceiver: BroadcastReceiver?
         val wasRegistered: Boolean
+        val oldNavMapTracker: NoHookNavMapTracker?
 
         synchronized(connLock) {
             if (!started) return
@@ -226,6 +234,7 @@ class AmapNavBridgeClient(
             oldConn = activeServiceConn
             oldReceiver = broadcastReceiver
             wasRegistered = receiverRegistered
+            oldNavMapTracker = navMapTracker
 
             ioHandler = null
             ioThread = null
@@ -241,9 +250,11 @@ class AmapNavBridgeClient(
             activeServiceConn = null
             broadcastReceiver = null
             receiverRegistered = false
+            navMapTracker = null
             cachedSnapshot = ClusterNavSnapshot.EMPTY
             onSnapshotChanged(cachedSnapshot)
         }
+        oldNavMapTracker?.stop()
 
         oldIoHandler?.removeCallbacksAndMessages(null)
         oldReducerHandler?.removeCallbacksAndMessages(null)
@@ -349,6 +360,27 @@ class AmapNavBridgeClient(
             count++
         }
         return if (map.isEmpty()) null else MapNavExtraReader(map)
+    }
+
+    private fun startNavMapTrackerOnIo(session: NavReducerPump, io: Handler) {
+        val tracker = NoHookNavMapTracker(
+            context = appContext,
+            ioHandler = io,
+            onChanged = {
+                synchronized(connLock) {
+                    if (started && pump === session) {
+                        onSnapshotChanged(cachedSnapshot)
+                    }
+                }
+            },
+            onLog = onLog,
+        )
+        synchronized(connLock) {
+            if (pump !== session) return
+            navMapTracker = tracker
+        }
+        tracker.setNavigating(cachedSnapshot.mode == NavMode.NAVIGATING)
+        tracker.start()
     }
 
     private fun attemptBindOnIo() {
