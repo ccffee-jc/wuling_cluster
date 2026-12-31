@@ -98,10 +98,28 @@ class AmapNavBridgeClient(
     private var activeServiceConn: ServiceConnection? = null
     private var broadcastReceiver: BroadcastReceiver? = null
     private var receiverRegistered = false
+    private var psmapAidlClient: PsmapAidlClient? = null
 
     private val reconnectRunnable = Runnable {
         if (!started) return@Runnable
         attemptBindOnIo()
+    }
+
+    private val naviKeepaliveRunnable = object : Runnable {
+        override fun run() {
+            val io: Handler
+            val aidl: PsmapAidlClient?
+            synchronized(connLock) {
+                if (!started) return
+                io = ioHandler ?: return
+                aidl = psmapAidlClient
+            }
+            if (aidl?.refreshGuidingState() == true) {
+                aidl.emitCachedGuideKeepaliveIfNeeded()
+                aidl.emitCachedTmcKeepaliveIfNeeded()
+            }
+            io.postDelayed(this, 5_000L)
+        }
     }
 
     override fun snapshot(): ClusterNavSnapshot = cachedSnapshot
@@ -175,6 +193,8 @@ class AmapNavBridgeClient(
         io.post {
             val session = synchronized(connLock) { if (io === ioHandler) pump else null } ?: return@post
             registerBroadcastReceiverOnIo(session)
+            startPsmapAidlClientOnIo(session)
+            io.postDelayed(naviKeepaliveRunnable, 5_000L)
             attemptBindOnIo()
         }
         installedAmapVersion = detectInstalledVersion()
@@ -192,6 +212,7 @@ class AmapNavBridgeClient(
         val oldConn: ServiceConnection?
         val oldReceiver: BroadcastReceiver?
         val wasRegistered: Boolean
+        val oldAidlClient: PsmapAidlClient?
 
         synchronized(connLock) {
             if (!started) return
@@ -207,6 +228,7 @@ class AmapNavBridgeClient(
             oldConn = activeServiceConn
             oldReceiver = broadcastReceiver
             wasRegistered = receiverRegistered
+            oldAidlClient = psmapAidlClient
 
             ioHandler = null
             ioThread = null
@@ -220,9 +242,11 @@ class AmapNavBridgeClient(
             activeServiceConn = null
             broadcastReceiver = null
             receiverRegistered = false
+            psmapAidlClient = null
             cachedSnapshot = ClusterNavSnapshot.EMPTY
             onSnapshotChanged(cachedSnapshot)
         }
+        oldAidlClient?.stop()
 
         oldIoHandler?.removeCallbacksAndMessages(null)
         oldReducerHandler?.removeCallbacksAndMessages(null)
@@ -327,6 +351,24 @@ class AmapNavBridgeClient(
             count++
         }
         return if (map.isEmpty()) null else MapNavExtraReader(map)
+    }
+
+    private fun startPsmapAidlClientOnIo(session: NavReducerPump) {
+        val client = PsmapAidlClient(
+            context = appContext,
+            onEvent = { ev ->
+                if (pump === session) {
+                    session.event { ev }
+                }
+            },
+            onGuidingChanged = { },
+            onLog = onLog,
+        )
+        synchronized(connLock) {
+            if (pump !== session) return
+            psmapAidlClient = client
+        }
+        client.start()
     }
 
     private fun attemptBindOnIo() {
