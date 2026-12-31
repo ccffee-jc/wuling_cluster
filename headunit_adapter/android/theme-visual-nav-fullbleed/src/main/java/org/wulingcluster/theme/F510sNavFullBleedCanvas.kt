@@ -137,7 +137,7 @@ class F510sNavFullBleedCanvas(
                 drawFloatingPills(canvas, skin, snap, hasLight, nowMs)
             } else if (mode == NavMode.CRUISE) {
                 val count = if (showTrafficLight) cruiseLights.resolve(snap.trafficLight, nowMs) else 0
-                if (showCruiseHud) drawCruiseHud(canvas, skin, snap, count > 0)
+                if (showCruiseHud) drawCruiseHud(canvas, skin, snap)
                 if (count > 0) drawCruiseLights(canvas, count)
                 drawFloatingPills(canvas, skin, snap, hasLight = false, nowMs = nowMs)
             }
@@ -789,9 +789,9 @@ class F510sNavFullBleedCanvas(
         }
     }
 
-    private fun drawCruiseHud(canvas: Canvas, skin: Skin, snap: ClusterNavSnapshot, hasLights: Boolean) {
+    private fun drawCruiseHud(canvas: Canvas, skin: Skin, snap: ClusterNavSnapshot) {
         val name = snap.guide?.curRoadName?.takeIf { it.isNotBlank() } ?: return
-        val label = if (hasLights) name else "道路巡航 · $name"
+        val label = name
         val tp = style.text(17f, skin.cardText, bold = true)
         val measured = tp.measureText(label)
         val text = if (measured > 420f) style.fit(label, 420f) else label

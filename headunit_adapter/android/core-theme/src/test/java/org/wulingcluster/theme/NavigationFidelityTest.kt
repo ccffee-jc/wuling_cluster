@@ -54,7 +54,7 @@ class NavigationFidelityTest {
         assertTrue(wide.height > row.height)
         val noLight = shown(cruise, 3500L)
         assertTrue(noLight.any { it.binding == "nav.curRoadName" })
-        assertTrue(noLight.any { it.format == "道路巡航" })
+        assertFalse(noLight.any { it.format == "道路巡航" })
     }
 
     @Test fun standbyConnectionHintAndBackoffUpdatesRetainNativeRules() {
