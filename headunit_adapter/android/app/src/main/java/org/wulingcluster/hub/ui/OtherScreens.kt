@@ -42,6 +42,7 @@ import org.wulingcluster.protocol.TargetRegistry
 import org.wulingcluster.protocol.Xg10Protocol
 import org.wulingcluster.renderer.ClusterCompositorEngine
 import org.wulingcluster.renderer.JpegBudgetController
+import org.wulingcluster.sdk.AverageConsumption
 import org.wulingcluster.sdk.StandardVehicleState
 import org.wulingcluster.sdk.VideoChannel
 import org.wulingcluster.theme.InstrumentSignals
@@ -176,6 +177,9 @@ fun DataBusScreen() {
                     Text("实时车况", color = BizColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                     KeyVal("车速 / 挡位 / 模式", "${vehicle.speedKmh} km/h · ${vehicle.gear} · ${vehicle.driveModeReading()}")
                     KeyVal("实时功率 / SOC", "${vehicle.powerKw} kW (${vehicle.powerPct}%) · ${vehicle.soc}%")
+                    if (AverageConsumption.supports(vehicle.modelId)) {
+                        KeyVal("近 50 km 平均电耗", vehicle.last50KmElectricKwhPer100Km?.let { "$it kWh/100 km" } ?: "—")
+                    }
                     when (vehicle.modelId) {
                         "EQ100" -> {
                             KeyVal("电机转速", vehicle.motorSpeedRpm?.let { "$it rpm" } ?: "—")
@@ -184,7 +188,6 @@ fun DataBusScreen() {
                             KeyVal("独立限速显示", vehicle.separateSpeedLimitKmh?.let { "$it km/h" } ?: "—")
                         }
                         "F410S" -> {
-                            KeyVal("近 50 km 平均电耗", vehicle.last50KmElectricKwhPer100Km?.let { "$it kWh/100 km" } ?: "—")
                             if (vehicle.driverAssist?.chargingPage == 3) {
                                 KeyVal("充电功率", vehicle.chargingPowerKw?.let { "$it kW" } ?: "—")
                                 KeyVal("预计充满还需", vehicle.chargeMinutesRemaining?.let {
@@ -234,7 +237,7 @@ private fun HybridEnergyPanel(vehicle: StandardVehicleState) {
             KeyVal("能量流图中的发动机", InstrumentSignals.text("energy_flow_engine", vehicle) ?: "—")
             KeyVal("瞬时油耗", vehicle.instantFuelLPer100Km?.let { fuel(it) } ?: "暂无独立读数")
             KeyVal("近 50 km 平均油耗", fuel(vehicle.last50KmFuelLPer100Km))
-            if (vehicle.modelId == "F410S") KeyVal("综合油耗", fuel(vehicle.combinedFuelLPer100Km))
+            KeyVal("综合油耗", fuel(vehicle.combinedFuelLPer100Km))
             if (vehicle.modelId == "F510C") KeyVal("累计平均油耗", fuel(vehicle.cumulativeFuelLPer100Km))
         }
     }

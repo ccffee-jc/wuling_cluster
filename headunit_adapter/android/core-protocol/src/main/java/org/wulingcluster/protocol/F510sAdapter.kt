@@ -15,6 +15,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import org.wulingcluster.sdk.AverageConsumption
 import org.wulingcluster.sdk.DriverAssistState
 import org.wulingcluster.sdk.F510Tpms
 import org.wulingcluster.sdk.StandardVehicleState
@@ -1243,7 +1244,8 @@ class F510sAdapter(
                     p10.getShort(0x32).toInt() and 0xFFFF else null,
                 avgFuelRaw = p10.getShort(0x2C).toInt() and 0xFFFF,
                 avgElectricRaw = p10.getShort(0x2E).toInt() and 0xFFFF,
-                combinedFuelRaw = if (yunhai && powertrainCode == 1) p10.getShort(0x30).toInt() and 0xffff else null,
+                combinedFuelRaw = if (powertrainCode == 1 && AverageConsumption.reportsCombinedFuel(device.modelId))
+                    p10.getShort(0x30).toInt() and 0xFFFF else null,
                 chargeMinutesRemaining = if (yunhai && assist?.chargingPage == 3)
                     (p10.getShort(0x28).toInt() and 0xffff).takeIf { it < 60000 } else null,
                 pageStatusWord = p10.getInt(0x40).toLong() and 0xFFFF_FFFFL,

@@ -165,9 +165,14 @@ internal object ComponentSamples {
                 kw < 0 -> 3
                 else -> 8
             },
-            avgFuelRaw = if (hybrid) 52 else null,
-            avgElectricRaw = when { eq100 -> null; yunhai -> 643; else -> 143 },
-            combinedFuelRaw = if (yunhai && hybrid) 47 else null,
+            avgFuelRaw = when { !hybrid -> null; yunhai -> 52; else -> 19 },
+            avgElectricRaw = when { eq100 -> null; yunhai -> 643; else -> 571 },
+            combinedFuelRaw = when {
+                !hybrid -> null
+                yunhai -> 47
+                model == "F510S" -> 39
+                else -> null
+            },
             chargeMinutesRemaining = if (yunhai && charging) 84 else null,
             motorSpeedRpm = if (eq100) (if (charging || parking) 0 else 3200) else null,
             batteryVoltageV = if (eq100) 396 else null,

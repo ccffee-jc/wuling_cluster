@@ -68,10 +68,19 @@ python -B "$tool" node TEXT --bind app.confirmation.total --condition has:app.co
 
 分区信号为 `vehicle.radar_zone_1` 至 `vehicle.radar_zone_12`，0 灭、1 绿、2 黄、3 红。车头向上时从左向右，前排为 9、1、2、3、4、10，后排为 11、5、6、7、8、12。隐藏或无效分区留空。原生导航道路有告警、车道或目标时先画这些内容，自制图层也要为它们留位。`vehicle.rear_sound_requested` 仅表示后方音效请求，不能代替雷达读数。
 
+## 星光、星光 S 和云海的近 50 km 能耗
+
+配套基座支持 F510C、F510S 和 F410S。旧基座可能只为云海提供电耗与综合油耗。用 `has:vehicle.combined_fuel_l_per_100km` 等有效性条件控制读数和单位，保留有效的 0。云朵 EQ100 没有这组数据。
+
+| 主题绑定 | 用途 |
+| --- | --- |
+| `vehicle.last_50km_electric_kwh_per_100km` | 纯电及混动平均电耗，单位 kWh/100 km，允许负值。`vehicle.avg_electric_raw` 是原始字，例如 571 表示 7.1 |
+| `vehicle.last_50km_fuel_l_per_100km` | 混动平均油耗，单位 L/100 km |
+| `vehicle.combined_fuel_l_per_100km` | 混动综合油耗，单位 L/100 km。星光 S、云海读独立数值，星光由基座按原车规则折算，主题无需自行计算 |
+
 ## 宝骏云海 F410S
 
 - 云海城市领航与其他车型的记忆领航共用 `state:memory_driving`。用 `vehicle.memory_driving` 显示文字，`vehicle.memory_driving_code` 查看原码。自制图标需配合 `model:F410S` 区分含义。
-- `vehicle.last_50km_electric_kwh_per_100km` 为近 50 km 电耗，允许负值。混动的 `vehicle.combined_fuel_l_per_100km` 为综合油耗，单独显示。
 - 在充电中用 `vehicle.charging_power_kw` 和 `vehicle.charge_minutes_remaining`，分别显示功率和预计剩余分钟。仅接枪、已充满或数据无效时隐藏读数。电量条低电量颜色跟随 `on:soc_low`，个性化驾驶模式用 `drive:P`，陡坡缓降用 `state:hdc_green` 或 `state:hdc_red`。
 
 ## 宝骏云朵 EQ100
@@ -87,7 +96,7 @@ python -B "$tool" node TEXT --bind app.confirmation.total --condition has:app.co
 - 原生 `ENERGY_FLOW` 需要运行时 5。直接绑定下列能量流信号需要运行时 4。仅 F510C、F510S、F410S 的有效混动数据有值。纯电、失联或未上报时隐藏，云朵 EQ100 按纯电处理。
 - 星光、星光 S、云海混动版用 `vehicle.energy_flow_code` 选择 0–13 的能量流素材。例如 `eq:vehicle.energy_flow_code:3` 只在原厂工况 3 显示。无数据时隐藏图层，工况 0 仍是有效值。
 - `vehicle.energy_flow_engine` 显示原厂能量流图中的发动机状态，`vehicle.energy_flow_engine_active` 提供 1 或 0。发动机图标可使用 `state:flow_engine_on` 和 `state:flow_engine_off`。没有有效工况时两个条件都不成立。不要用 EV/HEV 模式替代发动机工作指示，也不要据此推算喷油量。
-- `vehicle.last_50km_fuel_l_per_100km` 为近 50 km 平均油耗，`vehicle.cumulative_fuel_l_per_100km` 为星光 F510C 累计平均油耗。`vehicle.instant_fuel_l_per_100km` 只接收独立瞬时读数，目前 XG10 实车帧没有已确认来源。用 `has:vehicle.instant_fuel_l_per_100km` 控制读数和单位同时出现。
+- `vehicle.cumulative_fuel_l_per_100km` 为星光 F510C 累计平均油耗。`vehicle.instant_fuel_l_per_100km` 只接收独立瞬时读数，目前 XG10 实车帧没有已确认来源。用 `has:vehicle.instant_fuel_l_per_100km` 控制读数和单位同时出现。
 - 高德巡航收到明确无秒绿灯时，方向灯条件仍成立，例如 `nav:light.straight.green`。用 `has:nav.light.straight.seconds` 控制数字和秒单位，避免显示 0 秒。巡航车道由 `NAVIGATION`、`NAV_LANES` 和全幅地图按有效车道数据绘制，未指定推荐车道时不高亮。
 
 ## 在车机上核对读数

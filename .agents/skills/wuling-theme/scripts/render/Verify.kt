@@ -110,7 +110,7 @@ object Verify {
         tireKpa = intArrayOf(235, 240, 238, 239), tireTempC = intArrayOf(29, 29, 28, 28),
         activeLamps = listOf("hv_ready"), lampWord1 = 1L, vehicleFresh = true, allowDisp = true,
         animDone = true, dispMode = 2, instrumentMonth = 12, instrumentDay = 28, instrumentSecond = 4,
-        frameSequence = 1200, frameFlags = 0, powerRaw = 1140, avgFuelRaw = 52, avgElectricRaw = 143,
+        frameSequence = 1200, frameFlags = 0, powerRaw = 1140,
         pageStatusWord = 0L, soundWord = 0L, soundWordHigh = 0L, mcuVersionMajor = 1, mcuVersionMinor = 2
     )
 
@@ -162,9 +162,14 @@ object Verify {
         // EQ100 is EV only. Its raw power zero is 4100 and its secondary frame carries a part number.
         val base = if (eq100) sample.copy(
             powertrain = "EV", powertrainCode = 0, fuelBars = 0, fuelRangeKm = 0, evRangeKm = 318,
-            avgFuelRaw = null, avgElectricRaw = null, powerRaw = 4220, powerPct = 12,
+            powerRaw = 4220, powerPct = 12,
             soundWord = null, soundWordHigh = null, mcuVersionMajor = null, mcuVersionMinor = null,
-        ) else sample.copy(energyFlowRaw = 8)
+        ) else sample.copy(
+            energyFlowRaw = 8,
+            avgFuelRaw = if (model == "F410S") 52 else 19,
+            avgElectricRaw = if (model == "F410S") 643 else 571,
+            combinedFuelRaw = when (model) { "F410S" -> 47; "F510S" -> 39; else -> null },
+        )
         fun shot(
             name: String, state: StandardVehicleState, nav: ClusterNavSnapshot = route,
             mode: L31SubPanelMode = L31SubPanelMode.MUSIC, music: Boolean = true,
@@ -224,7 +229,8 @@ object Verify {
         shot("acc120", base.copy(speedKmh = 120, driverAssist = acc), route.copy(guide = guide.copy(limitedSpeed = 120)))
         shot("alert", base.copy(adasPopupId = 5, driverAssist = warning), mode = L31SubPanelMode.TPMS)
         shot("ev", base.copy(
-            themeDark = false, powertrain = "EV", powertrainCode = 0, avgFuelRaw = null, fuelBars = 0, fuelRangeKm = 0, evRangeKm = 318
+            themeDark = false, powertrain = "EV", powertrainCode = 0, avgFuelRaw = null, combinedFuelRaw = null,
+            fuelBars = 0, fuelRangeKm = 0, evRangeKm = 318
         ), mode = L31SubPanelMode.TRIP)
         val parked = base.copy(gear = "P", speedKmh = 0, powerKw = 0, powerRaw = if (eq100) 4100 else 1020,
             powerPct = 0, energyFlowRaw = if (eq100) null else 0)

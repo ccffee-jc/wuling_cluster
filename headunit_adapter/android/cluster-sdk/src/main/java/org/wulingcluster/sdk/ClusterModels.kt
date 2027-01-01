@@ -2,6 +2,7 @@ package org.wulingcluster.sdk
 
 import android.os.Parcel
 import android.os.Parcelable
+import kotlin.math.roundToInt
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -107,6 +108,24 @@ object F510Tpms {
     fun hasReading(code: Int) = code == 0 || isAlert(code)
 }
 
+/** 原厂近 50 km 能耗页。云朵的相同字节用于车身和电量。 */
+object AverageConsumption {
+    fun reportsCombinedFuel(modelId: String) = modelId == "F510S" || modelId == "F410S"
+    fun supports(modelId: String) = modelId == "F510C" || reportsCombinedFuel(modelId)
+
+    internal fun starlightCombined(fuelRaw: Int?, electricRaw: Int?): Double? {
+        // 原厂允许一个字明确报 0xFFFF 时只计另一项。缺字段的旧快照不能按此规则补零。
+        if (fuelRaw == null || electricRaw == null || fuelRaw !in 0..0xFFFF || electricRaw !in 0..0xFFFF) return null
+        if (fuelRaw == 0xFFFF && electricRaw == 0xFFFF) return null
+        val fuel = if (fuelRaw == 0xFFFF) 0f else fuelRaw / 10f
+        // 保持原厂浮点运算次序，最后才按仪表精度保留一位小数。
+        val electric = if (electricRaw == 0xFFFF) 0f else (electricRaw / 10f - 50f).coerceAtMost(52.3f)
+        val factor = if (electric < 0f) 0.3215 else 0.2869
+        val total = (fuel + (electric * factor).toFloat()).coerceAtLeast(0f)
+        return (total.toDouble() * 10).roundToInt() / 10.0
+    }
+}
+
 /** 车型无关的归一化标准车况模型（由各车型 Adapter 解码输出） */
 data class StandardVehicleState(
     val modelId: String = "F510S",
@@ -157,7 +176,7 @@ data class StandardVehicleState(
     val frameFlags: Int? = null, // 帧头标志
     val powerRaw: Int? = null, // 原始功率字，星光 0x20，云朵 0x10
     val avgFuelRaw: Int? = null, // pkt10[0x2C]，近 50 km 平均油耗，保留原始无效码
-    val avgElectricRaw: Int? = null, // pkt10[0x2E]，目前仅云海确认电耗换算
+    val avgElectricRaw: Int? = null, // pkt10[0x2E]，近 50 km 平均电耗，500 表示零
     val pageStatusWord: Long? = null, // 星光 0x40..43 仅诊断。云朵 0x36 低三位才是真实页码
     val soundWordHigh: Long? = null, // 第二个声音请求字，云朵 0x4C，其他车型 0x54
     val instrumentMonth: Int? = null, // 星光 pkt11[0x06]，云朵日期和时间来自 pkt10[0x25..2B]
@@ -176,7 +195,7 @@ data class StandardVehicleState(
     val batteryCurrentA: Int? = null,
     val separateSpeedLimitKmh: Int? = null, // 云朵 ADAS_SpdLimit，独立于道路标志和 ACC
     val soundWordExtra: Long? = null, // 云朵第三个声音请求字 0x50
-    val combinedFuelRaw: Int? = null, // 云海混动 pkt10[0x30]，与近 50 km 油耗分开
+    val combinedFuelRaw: Int? = null, // 星光 S、云海混动 pkt10[0x30]。星光 F510C 没有此原值
     val chargeMinutesRemaining: Int? = null, // 云海充电中 pkt10[0x28]
     val soundProcessingSkipped: Boolean? = null, // 原厂跳过本帧音效处理，声音字仍保留供诊断
 ) {
@@ -200,9 +219,13 @@ data class StandardVehicleState(
 
     val last50KmFuelLPer100Km: Double? get() = fuelAverage(avgFuelRaw)
     val combinedFuelLPer100Km: Double?
-        get() = if (modelId == "F410S") fuelAverage(combinedFuelRaw) else null
+        get() = when {
+            AverageConsumption.reportsCombinedFuel(modelId) -> fuelAverage(combinedFuelRaw)
+            modelId == "F510C" && hasHybridData -> AverageConsumption.starlightCombined(avgFuelRaw, avgElectricRaw)
+            else -> null
+        }
     val last50KmElectricKwhPer100Km: Double?
-        get() = avgElectricRaw?.takeIf { modelId == "F410S" && vehicleFresh != false && it in 0..0xfffe }
+        get() = avgElectricRaw?.takeIf { AverageConsumption.supports(modelId) && vehicleFresh != false && it in 0..0xfffe }
             ?.let { (it.coerceAtMost(1023) - 500) / 10.0 }
     private val yunhaiCharging: Boolean
         get() = modelId == "F410S" && vehicleFresh != false && driverAssist?.chargingPage == 3
@@ -356,7 +379,7 @@ data class StandardVehicleState(
         put("energyFlowEngineActive", energyFlowEngineActive ?: JSONObject.NULL)
         put("last50KmFuelLPer100Km", last50KmFuelLPer100Km ?: JSONObject.NULL)
         put("last50KmElectricKwhPer100Km", last50KmElectricKwhPer100Km ?: JSONObject.NULL)
-        put("combinedFuelRaw", combinedFuelRaw?.takeIf { modelId == "F410S" && hasHybridData } ?: JSONObject.NULL)
+        put("combinedFuelRaw", combinedFuelRaw?.takeIf { AverageConsumption.reportsCombinedFuel(modelId) && hasHybridData } ?: JSONObject.NULL)
         put("combinedFuelLPer100Km", combinedFuelLPer100Km ?: JSONObject.NULL)
         put("chargeMinutesRemaining", chargeMinutesRemaining?.takeIf { yunhaiCharging && it in 0..59999 } ?: JSONObject.NULL)
         put("chargingPowerKw", chargingPowerKw ?: JSONObject.NULL)
@@ -474,7 +497,7 @@ data class StandardVehicleState(
                     ?.takeIf { it >= 0.0 && it.toFloat().isFinite() },
                 avgFuelRaw = unsigned("avgFuelRaw", 65535L)?.toInt(),
                 avgElectricRaw = unsigned("avgElectricRaw", 65535L)?.toInt(),
-                combinedFuelRaw = if (live && model == "F410S" && unsigned("powertrainCode", 255) == 1L &&
+                combinedFuelRaw = if (live && AverageConsumption.reportsCombinedFuel(model) && unsigned("powertrainCode", 255) == 1L &&
                     o.optString("powertrain") == "PHEV") unsigned("combinedFuelRaw", 65535)?.toInt() else null,
                 chargeMinutesRemaining = if (live && model == "F410S" && assist?.chargingPage == 3)
                     unsigned("chargeMinutesRemaining", 59999)?.toInt() else null,
