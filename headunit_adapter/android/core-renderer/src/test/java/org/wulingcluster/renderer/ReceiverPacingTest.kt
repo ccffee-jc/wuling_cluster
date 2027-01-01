@@ -17,7 +17,7 @@ class ReceiverPacingTest {
         repeat(20) { receipt(41) }
         assertEquals(41L, pacing.ackP75Ms)
         assertEquals(30, pacing.fps(30))
-        assertEquals(23, pacing.fps(23))
+        assertEquals(30, pacing.fps(23))
         repeat(4) { receipt(160) }
         assertEquals(41L, pacing.ackP75Ms)
         assertEquals(0, pacing.tier)
@@ -31,13 +31,11 @@ class ReceiverPacingTest {
     @Test
     fun slowWindowsReduceOneTierAtATimeAndCannotExceedTheLastTier() {
         repeat(4) { receipt(160) }
-        for ((tier, fps, quality) in listOf(
-            Triple(1, 25, 86), Triple(2, 20, 82), Triple(3, 15, 78), Triple(4, 10, 72)
-        )) {
+        for ((tier, quality) in listOf(1 to 86, 2 to 82, 3 to 78, 4 to 72)) {
             assertEquals(tier - 1, pacing.tier)
             receipt(160)
             assertEquals(tier, pacing.tier)
-            assertEquals(fps, pacing.fps(30))
+            assertEquals(30, pacing.fps(60))
             assertEquals(quality, pacing.targetQuality(auto, true))
             assertEquals(quality, pacing.targetQuality(auto, false))
             assertEquals(65, pacing.targetQuality(65, true))
@@ -46,7 +44,7 @@ class ReceiverPacingTest {
         }
         repeat(32) { receipt(200) }
         assertEquals(4, pacing.tier)
-        assertEquals(10, pacing.fps(30))
+        assertEquals(30, pacing.fps(30))
     }
 
     @Test

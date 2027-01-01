@@ -11,8 +11,47 @@ import org.wulingcluster.protocol.Xg10Protocol
 import org.wulingcluster.theme.DirtyRects
 import org.wulingcluster.theme.PriorityRegions
 
+/** A fixed-rate worker retains a complete JPEG and its input until the next conversion.
+ * Never reuse an unprotected fallback, a changed lamp map, or a partially compared image.
+ */
+internal object FixedJpegComparison {
+    fun sameProtection(blocks: Int, previous: ByteArray, current: ByteArray?): Boolean =
+        if (current == null) blocks == 0 else blocks > 0 && previous.contentEquals(current)
+
+    // Native reports 0 = untouched, 1 = identical Y/U/V, 2 = changed for each 320 x 16 strip.
+    fun identical(strips: ByteArray) = strips.size == 120 && strips.all { it.toInt() == 1 }
+}
+
+/** After a large scene change, compress the following frames normally. This only
+ * skips comparison work. It never skips a conversion, encoding job or send deadline.
+ */
+internal class FullFrameComparisonPolicy {
+    private var remaining = 0
+
+    fun shouldCompare(): Boolean {
+        if (remaining == 0) return true
+        remaining--
+        return false
+    }
+
+    fun observed(strips: ByteArray) {
+        if (strips.count { it.toInt() == 2 } > 60) remaining = 7
+    }
+}
+
 /** Worker-owned encoder. One I420 or NV21 buffer holds the last complete converted frame. */
-internal class FrameEncoder(private val bitmap: Bitmap) {
+internal class FrameEncoder(private var bitmap: Bitmap) {
+    private val frameWidth = bitmap.width
+    private val frameHeight = bitmap.height
+
+    // A different canvas can never use the old damage list, restart base or refinement.
+    fun bindFullFrame(source: Bitmap, full: DirtyRects) {
+        check(full.full && source.width == frameWidth && source.height == frameHeight)
+        bitmap = source
+        hasRefinedPixels = false
+        invalidate(full)
+    }
+
     private class JpegBuffer : ByteArrayOutputStream(96 * 1024) {
         val bytes
             get() = buf
@@ -40,7 +79,8 @@ internal class FrameEncoder(private val bitmap: Bitmap) {
 
     private val metrics = IntArray(3)
     private val stripFlags = ByteArray(120)
-    private val refinedMask = ByteArray(80 * 30)
+    private val comparison = FullFrameComparisonPolicy()
+    private val savedMask = ByteArray(80 * 30)
     private var hasRefinedPixels = false
     private var restartBase = false
     private var previousQuality = 0
@@ -134,7 +174,7 @@ internal class FrameEncoder(private val bitmap: Bitmap) {
         val mask = priority.mask
         if (mask == null) {
             if (protectedBlocks != 0) return false
-        } else if (protectedBlocks == 0 || !mask.contentEquals(refinedMask)) return false
+        } else if (protectedBlocks == 0 || !mask.contentEquals(savedMask)) return false
         if (!convert(window, true, mask)) return false
         return stripFlags.none { it.toInt() == 2 }
     }
@@ -164,20 +204,41 @@ internal class FrameEncoder(private val bitmap: Bitmap) {
         priority: PriorityRegions = PriorityRegions(),
         maxBytesExclusive: Int = JpegBudgetController.DEFAULT_MAX_BYTES_EXCLUSIVE,
         refinement: Boolean = false,
+        compareFixed: Boolean = false,
     ): Boolean {
         val start = System.nanoTime()
         hasRefinedPixels = false
+        val savedLength = length
         length = 0
         overBudgetBytes = 0
-        backend = "NONE"
-        restart = false
         duplicate = false
-        protectedBlocks = 0
         if (maxBytesExclusive <= 1) return false
         val capacity = minOf(Xg10Protocol.MAX_JPEG_BYTES, maxBytesExclusive - 1)
         val mask = if (window.mode == ClusterOutputMode.FULL_THEME &&
             window.x == 0 && window.y == 0 && window.width == 1280 && window.height == 480
         ) priority.mask else null
+        // Only the asynchronous, full-canvas path owns both the previous YUV and its JPEG.
+        // A hit skips compression, never session, revision or delivery checks. No timer or queue
+        // threshold can defer a changing frame. Comparison is fused with the normal conversion.
+        if (compareFixed && !allowRestart && !refinement && !restart && jpegMode != 2 &&
+            !yuvCurrent && rectCount == 0 && cachedWindow == window &&
+            window.mode == ClusterOutputMode.FULL_THEME && window.x == 0 && window.y == 0 &&
+            window.width == 1280 && window.height == 480 && savedLength in 1..capacity &&
+            previousQuality == quality && FixedJpegComparison.sameProtection(protectedBlocks, savedMask, mask) &&
+            comparison.shouldCompare()
+        ) {
+            if (!convert(window, true, mask)) return false
+            if (FixedJpegComparison.identical(stripFlags)) {
+                length = savedLength
+                duplicate = true
+                stats.reusedJpeg(System.nanoTime() - start)
+                return true
+            }
+            comparison.observed(stripFlags)
+        }
+        backend = "NONE"
+        restart = false
+        protectedBlocks = 0
         val useRestart =
             mask == null && restartAvailable &&
                 allowRestart &&
@@ -275,9 +336,9 @@ internal class FrameEncoder(private val bitmap: Bitmap) {
             bytes = buffer.bytes
             length = buffer.size()
         }
-        if (refinement) {
-            mask?.copyInto(refinedMask)
-            hasRefinedPixels = true
+        if (refinement || compareFixed) {
+            mask?.copyInto(savedMask)
+            hasRefinedPixels = refinement
         }
         stats.encode(converted - start, System.nanoTime() - converted)
         return true

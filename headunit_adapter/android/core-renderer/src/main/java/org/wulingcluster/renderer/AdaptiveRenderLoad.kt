@@ -12,6 +12,11 @@ internal class AdaptiveRenderLoad {
     val musicMs: Long get() = interval(250, 500, 1000)
     val ambientMs: Long get() = interval(100, 250, 1000)
     val previewMs: Long get() = interval(100, 200, 500)
+    // In fixed projection, the car display has priority over the duplicate local Surface.
+    // Standalone previews keep their existing cadence.
+    fun previewIntervalMs(fixedRate: Int) =
+        if (fixedRate > 0) interval(150, 300, 500) else previewMs
+
     val motionMs: Long get() = minOf(roadMs, 100L)
 
     private fun interval(normal: Long, reduced: Long, minimal: Long) = when (tier) {
@@ -30,8 +35,13 @@ internal class AdaptiveRenderLoad {
     var wallpaperReason = "normal"
         private set
 
-    fun wallpaperFps(now: Long, ceiling: Int, inBackoff: Boolean, failures: Int, qualityReduced: Boolean): Int {
-        if (inBackoff || failures >= 2 || stalledWindows >= 3) {
+    fun wallpaperFps(
+        now: Long, ceiling: Int, inBackoff: Boolean, failures: Int, qualityReduced: Boolean,
+        fixed: Boolean = false,
+    ): Int {
+        // Slow receipts alone must not suppress a fixed-rate movie. Hard failures still hold.
+        if (fixed && holdReason.startsWith("sustained-")) posterUntil = 0L
+        if (inBackoff || failures >= 2 || (!fixed && stalledWindows >= 3)) {
             posterUntil = now + 10_000L
             holdReason = when {
                 inBackoff -> "send-backoff"
@@ -41,12 +51,14 @@ internal class AdaptiveRenderLoad {
         }
         wallpaperReason = when {
             now < posterUntil -> holdReason
+            fixed -> "fixed"
             failures > 0 || qualityReduced -> "jpeg-budget"
             tier > 0 || stalledWindows > 0 -> pressure ?: "recovery"
             else -> "normal"
         }
         return when {
             now < posterUntil -> 0
+            fixed -> ceiling
             stalledWindows > 0 -> minOf(ceiling, 5)
             tier >= 2 || failures > 0 || qualityReduced -> minOf(ceiling, 8)
             tier == 1 -> minOf(ceiling, 15)

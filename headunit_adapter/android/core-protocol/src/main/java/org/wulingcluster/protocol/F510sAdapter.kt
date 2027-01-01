@@ -88,6 +88,7 @@ class F510sAdapter(
     @Volatile private var gateSplashInFlight = false
     @Volatile private var seenFirstTelemThisConn = false
     private var helloTick = 0L
+    private val decodedRate = DecodedFrameRate()
     private val powerCycle = InstrumentPowerCycle()
 
     // A START ack echoes the request seq on both the F510S firmware and simulator.
@@ -154,7 +155,10 @@ class F510sAdapter(
             updateLink {
                 it.copy(
                     port10010Connected = false,
+                    decodedFps = null,
                     port10011Connected = false,
+                    local10010 = null,
+                    local10011 = null,
                     vehicleFresh = false,
                     sessionReady = false,
                 )
@@ -249,6 +253,7 @@ class F510sAdapter(
     }
 
     private fun resetControl() {
+        decodedRate.reset()
         if (oemPause.active) desiredGateOn = true
         oemPause.detach(resumeTimerOnReconnect = persistGateEnabled)
         returnGesture.resetSequence()
@@ -321,7 +326,8 @@ class F510sAdapter(
         val seq = seq10010.getAndIncrement()
         stopRequest = Pending(seq, elapsedMs())
         if (!send10010(Xg10Protocol.MSG_STOP_SESSION, seq = seq)) stopRequest = null
-        updateLink { it.copy(sessionReady = false, outputFps = 0f) }
+        decodedRate.reset()
+        updateLink { it.copy(sessionReady = false, outputFps = 0f, decodedFps = null) }
     }
 
     @Synchronized
@@ -365,7 +371,7 @@ class F510sAdapter(
     override fun sendConfirmedFrame(
         session: Int, sample: VehicleSample, jpegBytes: ByteArray, length: Int,
         restart: Boolean, receipt: VideoReceipt,
-    ) = sendFrame(session, sample, jpegBytes, true, length, restart, receipt)
+    ) = sendFrame(session, sample, jpegBytes, !receipt.sampled || receipt.forceAck, length, restart, receipt)
 
     private fun sendFrame(
         session: Int, sample: VehicleSample, jpegBytes: ByteArray, wantAck: Boolean,
@@ -399,21 +405,26 @@ class F510sAdapter(
                 return false
             }
             seq = seq10010.getAndIncrement()
+            if (receipt != null && receipt.state != VideoReceipt.State.WAITING) return false
+            val now = elapsedMs()
+            val requireAck = wantAck || !firstFrameConfirmed || videoGate.needsSample ||
+                probe.status == RestartSupport.PROBING || (restart && probe.status != RestartSupport.ACCEPTED)
+            // The monitor also requests an ACK on every turn or critical vehicle edge.
+            write = latency.begin(seq, sample, requireAck, now)
+            flags = if (requireAck || write.requestAck) Xg10Protocol.FLAG_WANT_ACK else 0
             if (receipt != null && !videoGate.reserve(
-                    connEpoch10010.get(), session, sample.generation, seq, elapsedMs(), length, receipt,
+                    connEpoch10010.get(), session, sample.generation, seq, now, length, receipt,
+                    requireAck = flags != 0,
                 )
-            ) return false
+            ) {
+                latency.complete(write, false, now)
+                return false
+            }
             if (restart) {
-                probe.sent(session, seq, elapsedMs())
+                probe.sent(session, seq, now)
                 publishRestartSupport()
             }
             if (firstFrame == null) firstFrame = seq
-            val requireAck = wantAck || !firstFrameConfirmed || probe.status == RestartSupport.PROBING
-            write = latency.begin(seq, sample, requireAck, elapsedMs())
-            flags =
-                if (requireAck || write.requestAck)
-                    Xg10Protocol.FLAG_WANT_ACK
-                else 0
         }
         // Never hold the vehicle-state monitor across a potentially blocking JPEG write.
         // The single writer rechecks the session under the wire lock before emitting bytes.
@@ -426,6 +437,7 @@ class F510sAdapter(
                 listener.onProtocolLog("warn", "视频写入 失败，耗时 ${finished - write.issuedAt} ms")
             }
             if (!ok || session != activeSession) return false
+            if (flags == 0) receipt?.written()
             lastFrameKb = length / 1024f
             totalSentFrames++
             fpsWindowFrames++
@@ -469,6 +481,7 @@ class F510sAdapter(
     private fun checkTimeouts() {
         val now = elapsedMs()
         expireProbe(now)
+        if (decodedRate.expire(now)) updateLink { it.copy(decodedFps = null) }
         val dt = now - fpsWindowStart
         if (activeSession != null && dt >= 1000L) {
             val fps = fpsWindowFrames * 1000f / dt
@@ -520,6 +533,7 @@ class F510sAdapter(
                 dispMode = 0,
                 port10011Connected = it.port10011Connected && !disconnect,
                 remote10011 = if (disconnect) "" else it.remote10011,
+                local10011 = if (disconnect) null else it.local10011,
             )
         }
         if (wasFresh) listener.onProtocolLog("warn", "$reason，停止会话并恢复原车仪表")
@@ -616,6 +630,7 @@ class F510sAdapter(
             updateLink {
                 it.copy(
                     port10010Connected = true,
+                    decodedFps = null,
                     // 0x03 声明只属于给出它的控制连接，重连后重新按软件号识别。
                     deviceInfo =
                         if (it.deviceInfo.detectedBy == DEVICE_INFO_SOURCE)
@@ -626,6 +641,7 @@ class F510sAdapter(
                         else it.deviceInfo,
                     restartSupport = probe.status,
                     remote10010 = remote,
+                    local10010 = sock.localAddress,
                     vehicleFresh = false,
                     animDone = false,
                     allowDisp = false,
@@ -666,6 +682,7 @@ class F510sAdapter(
                                 ) {
                                     if (activeSession != null)
                                         listener.onProtocolLog("warn", "视频会话 仪表已退出显示")
+                                    decodedRate.reset()
                                     videoGate.reset()
                                     resetPageBursts()
                                     startRequest = null
@@ -680,6 +697,8 @@ class F510sAdapter(
                                         sessionReady = activeSession != null,
                                         outputFps = if (activeSession == null) 0f else it.outputFps,
                                         clusterDecodedFrames = t.decodedFrames,
+                                        decodedFps = if (activeSession == null) null
+                                            else decodedRate.observe(t.uptimeMs, t.decodedFrames, elapsedMs()),
                                         clusterErrFrames = t.errFrames,
                                         deviceInfo =
                                             it.deviceInfo.copy(
@@ -746,7 +765,9 @@ class F510sAdapter(
                     updateLink {
                         it.copy(
                             port10010Connected = false,
+                            decodedFps = null,
                             remote10010 = "",
+                            local10010 = null,
                             animDone = false,
                             allowDisp = false,
                             sessionReady = false,
@@ -952,7 +973,9 @@ class F510sAdapter(
                 return
             }
             invalidateVehicle("车况通道更换", disconnect = true)
-            updateLink { it.copy(port10011Connected = true, remote10011 = remote) }
+            updateLink {
+                it.copy(port10011Connected = true, remote10011 = remote, local10011 = sock.localAddress)
+            }
         }
         listener.onProtocolLog("ok", "10011 车身通道已连入: $remote")
 

@@ -24,6 +24,11 @@ internal class PriorityGrid {
     var count = 0
         private set
 
+    fun copyFrom(other: PriorityGrid) {
+        other.blocks.copyInto(blocks)
+        count = other.count
+    }
+
     fun begin(damage: DirtyRects) {
         if (damage.full) {
             blocks.fill(0)
@@ -77,6 +82,9 @@ class PriorityRegions {
 
     val mask: ByteArray? get() = if (grid.count == 0) null else grid.blocks
     val count: Int get() = grid.count
+
+    /** Snapshot only the completed protection map. No canvas or thread-local state is shared. */
+    fun copyFrom(other: PriorityRegions) = grid.copyFrom(other.grid)
 
     fun begin(damage: DirtyRects) {
         grid.begin(damage)

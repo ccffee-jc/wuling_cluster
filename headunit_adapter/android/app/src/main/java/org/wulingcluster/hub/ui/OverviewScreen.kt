@@ -540,7 +540,17 @@ private fun OverviewScreen(
         MainNavigation("home", navigate) {
             val model = if (link.vehicleFresh) link.deviceInfo.displayName
                 else TargetRegistry.byId(selection)?.let { "已选 ${it.displayName}" } ?: "等待识别仪表"
-            Text(model, color = BizColors.TextSecondary, maxLines = 1)
+            Column {
+                Text(model, color = BizColors.TextSecondary, maxLines = 1)
+                val usb by Hub.usbLink.collectWhileStarted()
+                if (usb.slow) {
+                    Text(
+                        "USB 速率低 · ${usb.summary}",
+                        color = BizColors.Warn, fontSize = 12.sp, lineHeight = 16.sp,
+                        fontWeight = FontWeight.SemiBold, maxLines = 1,
+                    )
+                }
+            }
             CompactChip("官方导航 · 矢量仪表", selected = isNavVector) {
                 scope.launch {
                     val err = withContext(Dispatchers.IO) {

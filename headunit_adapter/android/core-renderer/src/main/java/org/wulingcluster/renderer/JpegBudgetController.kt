@@ -52,6 +52,16 @@ class JpegBudgetController(
         val consecutiveFailures: Int,
     )
 
+    // One worker owns the snapshot until the compositor accepts that frame's outcome.
+    internal fun snapshot() = JpegBudgetController(
+        baseQuality, maxJpegBytes, retryBudgetMs, minQuality, maxQuality, dropStep,
+        recoveryStep, recoverySafeBytes, recoveryFrameStreak,
+    ).also {
+        it.effectiveQuality = effectiveQuality
+        it.safeStreak = safeStreak
+        it.consecutiveFailures = consecutiveFailures
+    }
+
     fun currentBaseQuality(): Int = baseQuality
 
     fun currentEffectiveQuality(): Int = effectiveQuality

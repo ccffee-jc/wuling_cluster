@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import android.view.Surface
+import android.widget.Toast
 import kotlinx.coroutines.*
 import org.wulingcluster.sdk.ClusterHubConstants
 import org.wulingcluster.sdk.IClusterDataCallback
@@ -83,6 +84,15 @@ class ClusterHubService : Service() {
             startForegroundNotification()
             foreground = true
             ClusterPower.foregroundResult(null)
+            scope.launch {
+                ClusterHubRuntime.monitorInstrumentUsb { message ->
+                    try {
+                        Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show()
+                    } catch (e: RuntimeException) {
+                        Log.w("ClusterDiagnostics", "无法显示 USB 低速提示", e)
+                    }
+                }
+            }
         } catch (e: RuntimeException) {
             recordFailure("系统未允许前台服务", e)
             stopSelf()

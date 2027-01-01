@@ -265,6 +265,12 @@ internal class WallpaperImports(private val root: File) {
         }
     }
 
+    /** A cancelled batch has its own files until the editor accepts the result. */
+    @Synchronized fun transferTo(editor: WallpaperImports) {
+        pending.forEach { editor.added(it) }
+        pending.clear()
+    }
+
     @Synchronized fun close() {
         closed = true
         pending.forEach(::discard)

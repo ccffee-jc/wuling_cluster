@@ -43,17 +43,18 @@ internal fun WallpaperLibrary(
 ) {
     val context = LocalContext.current
     val root = remember(pkg.rootDirPath) { File(pkg.rootDirPath) }
-    val posters = remember(pkg, known) {
-        (pkg.widgets.flatMap { w -> w.wallpaper?.rules.orEmpty().flatMap { it.styles } } + known)
-            .filter { it.kind == "video" && it.poster.isNotBlank() }
-            .associate { it.asset to it.poster }
+    val videos = remember(pkg, known) {
+        WallpaperVideoDefaults(pkg.widgets.flatMap { w -> w.wallpaper?.rules.orEmpty().flatMap { it.styles } } + known)
     }
+    val posters = videos.posters
     val scope = rememberCoroutineScope()
     var revision by remember { mutableIntStateOf(0) }
     var files by remember { mutableStateOf<List<WallpaperMedia>?>(null) }
     var showStock by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var progress by remember { mutableStateOf("") }
+    var optimizeVideos by remember { mutableStateOf(false) }
+    var importing by remember { mutableStateOf<Job?>(null) }
     var review by remember { mutableStateOf<LibraryResult?>(null) }
     val selected = remember { mutableStateListOf<WallpaperMedia>() }
     val ready = progress.isEmpty() && files != null
@@ -86,18 +87,38 @@ internal fun WallpaperLibrary(
         }
         message = ""
         progress = "准备素材"
-        scope.launch {
+        val optimize = optimizeVideos && videoOnly != false
+        importing = scope.launch {
+            val staged = WallpaperImports(root)
+            var accepted = false
             val report = try {
                 withContext(Dispatchers.IO) {
-                    val batch = WallpaperBatch(root, sources) { media ->
+                    val job = currentCoroutineContext()
+                    var copies = 0
+                    var unchanged = 0
+                    val batch = WallpaperBatch(root, sources, optimize) { media ->
+                        job.ensureActive()
                         require(videoOnly == null || media.video == videoOnly) {
                             if (videoOnly == true) "请选择 MP4 视频" else "请选择图片"
                         }
-                        media.useForWallpaper(pkg, posters, imports)
+                        if (optimize && media.video) {
+                            withWallpaperVideoCopy(media.file, context.cacheDir, { job.ensureActive() }) { copy ->
+                                job.ensureActive()
+                                if (copy == null) {
+                                    media.useForWallpaper(pkg, videos, staged).also { unchanged++ }
+                                } else {
+                                    WallpaperMedia(copy).useForWallpaper(pkg, videos, staged)
+                                        .copy(fps = WallpaperCopyTiming.FPS).also { copies++ }
+                                }
+                            }
+                        } else media.useForWallpaper(pkg, videos, staged)
                     }
                     val problems = mutableListOf<String>()
                     for (i in 0 until count) {
-                        withContext(Dispatchers.Main) { progress = "读取素材  ${i + 1} / $count" }
+                        withContext(Dispatchers.Main) {
+                            val task = if (optimize) "检查素材并生成 30 帧视频副本" else "读取素材"
+                            progress = "$task  ${i + 1} / $count"
+                        }
                         val entry = local.getOrNull(i)
                         try {
                             if (entry != null) batch.add(entry)
@@ -116,18 +137,28 @@ internal fun WallpaperLibrary(
                     }
                     val unique = batch.styles
                     val repeated = count - problems.size - unique.size
+                    if (copies > 0) problems += "已生成 $copies 个 30 帧副本，原视频未更改。"
+                    if (unchanged > 0) problems += "$unchanged 个视频无需降帧，已按原方式导入。"
                     if (repeated > 0) problems += "已合并 $repeated 项重复素材"
                     val bytes = unique.flatMap { listOf(it.asset, it.poster) }.filter { it.isNotEmpty() }
                         .distinct().sumOf { File(root, it).length() }
                     if (bytes >= (88L shl 20)) problems += "所选素材达到 88 MiB。若需导出主题，请减少素材或压缩文件。"
                     LibraryResult(unique, problems)
+                }.also {
+                    staged.transferTo(imports)
+                    accepted = true
                 }
             } catch (cancel: CancellationException) {
+                message = "已取消导入"
                 throw cancel
             } catch (_: Exception) {
                 message = "无法读取素材，请重新扫描并检查存储权限"
                 return@launch
             } finally {
+                if (!accepted) withContext(NonCancellable) {
+                    withContext(Dispatchers.IO) { staged.close() }
+                }
+                importing = null
                 progress = ""
             }
             if (report.messages.isEmpty()) onPicked(report.styles) else review = report
@@ -153,6 +184,15 @@ internal fun WallpaperLibrary(
     }
     val noLocal = groups["本机和 U 盘"].isNullOrEmpty() && groups["已导入"].isNullOrEmpty()
     StudioDialog(title, { if (progress.isEmpty()) close() }) {
+        if (progress.isNotEmpty()) {
+            Text(progress)
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Action("取消导入", enabled = importing?.isActive == true) {
+                progress = "正在取消导入…"
+                importing?.cancel()
+            }
+            return@StudioDialog
+        }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),
@@ -183,6 +223,17 @@ internal fun WallpaperLibrary(
                 else -> "下一步 · 已选 ${selected.size} 项"
             }
             Action(label, enabled = ready && selected.isNotEmpty(), primary = true) { submit() }
+        }
+        if (videoOnly != false) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Switch(checked = optimizeVideos, onCheckedChange = { optimizeVideos = it })
+                Column(Modifier.weight(1f)) {
+                    Text("为高帧率视频生成 30 帧副本")
+                    Text("仅处理超过 30 帧的视频。保留原文件，副本无声，重编码可能影响画质。",
+                        color = BizColors.TextSecondary, fontSize = 14.sp)
+                }
+            }
         }
         when {
             !ready -> {
@@ -247,7 +298,7 @@ internal fun WallpaperLibrary(
 }
 
 private fun WallpaperMedia.useForWallpaper(
-    pkg: ThemePackage, posters: Map<String, String>, imports: WallpaperImports,
+    pkg: ThemePackage, videos: WallpaperVideoDefaults, imports: WallpaperImports,
 ): WallpaperStyle {
     val id = pkg.manifest.id
     if (!video) {
@@ -257,9 +308,9 @@ private fun WallpaperMedia.useForWallpaper(
         return WallpaperStyle(asset = path)
     }
     if (asset.isNotEmpty()) {
-        val poster = posters[asset]?.takeIf { File(pkg.rootDirPath, it).isFile }
+        val poster = videos.posters[asset]?.takeIf { File(pkg.rootDirPath, it).isFile }
             ?: imports.added(Hub.themeRepo.addWallpaperPoster(id, asset, 0L))
-        return WallpaperStyle(kind = "video", asset = asset, poster = poster)
+        return videos.restore(asset, poster)
     }
     return file.inputStream().use { Hub.themeRepo.addWallpaperVideo(id, it) }.also {
         imports.added(it.asset)

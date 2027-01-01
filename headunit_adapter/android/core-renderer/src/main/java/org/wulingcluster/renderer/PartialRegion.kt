@@ -112,3 +112,10 @@ private fun onlyTurnChange(a: VisibleFingerprint, b: VisibleFingerprint): Boolea
     while (j < b.activeLamps.size && b.activeLamps[j].isTurn()) j++
     return j == b.activeLamps.size
 }
+
+/** A merged damage list can expand beyond half the screen. Rebuild the same pixels
+ * whose Q100 bits will be cleared, including the top bar on a full repaint. */
+internal fun paintRegions(request: Int, damage: org.wulingcluster.theme.DirtyRects, navigation: Boolean): Int {
+    L31Regions.addDamage(request, damage, officialNavigation = navigation)
+    return if (damage.full) L31Regions.ALL else request
+}

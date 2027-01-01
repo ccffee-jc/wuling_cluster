@@ -14,6 +14,18 @@ internal data class WallpaperMedia(val file: File, val asset: String = "") {
     val stock get() = asset.startsWith("assets/") && !asset.startsWith("assets/custom/")
 }
 
+/** Draft settings follow saved settings so the latest per-asset edit takes precedence. */
+internal class WallpaperVideoDefaults(styles: List<WallpaperStyle>) {
+    private val videos = styles.filter { it.kind == "video" && it.asset.isNotEmpty() }
+    val posters = videos.filter { it.poster.isNotEmpty() }.associate { it.asset to it.poster }
+    private val rates = videos.associate { it.asset to it.fps }
+
+    fun restore(asset: String, poster: String): WallpaperStyle {
+        val base = WallpaperStyle(kind = "video", asset = asset, poster = poster)
+        return rates[asset]?.let { base.copy(fps = it) } ?: base
+    }
+}
+
 internal fun scanWallpaperMedia(root: File, folders: List<File>): List<WallpaperMedia> {
     val found = linkedMapOf<String, WallpaperMedia>()
     fun scan(folder: File, theme: Boolean) {
@@ -75,12 +87,14 @@ internal fun <T> InputStream.withWallpaperFile(cache: File, load: (WallpaperMedi
 internal class WallpaperBatch(
     private val root: File,
     library: List<WallpaperMedia>,
+    private val optimizeVideos: Boolean = false,
     private val load: (WallpaperMedia) -> WallpaperStyle,
 ) {
     private val candidates = library.filter { it.asset.isNotBlank() }
         .groupByTo(mutableMapOf()) { it.video to it.file.length() }
     private val fingerprints = mutableMapOf<File, ByteArray>()
     private val results = linkedMapOf<String, WallpaperStyle>()
+    private val importedVideos = mutableSetOf<List<Byte>>()
     val styles get() = results.values.toList()
 
     private fun digest(file: File): ByteArray = fingerprints.getOrPut(file) {
@@ -105,8 +119,13 @@ internal class WallpaperBatch(
             it.file.canRead() && digest(it.file).contentEquals(digest(media.file))
         } ?: media
         if (source.asset in results) return
+        // A re-encoded copy has a different digest and length. Match by the original
+        // while its provider stream still exists, and only remember successful loads.
+        val original = if (optimizeVideos && source.video) digest(source.file).asList() else null
+        if (original != null && original in importedVideos) return
         val style = load(source)
-        if (source.asset.isEmpty()) {
+        if (original != null) importedVideos.add(original)
+        else if (source.asset.isEmpty()) {
             candidates.getOrPut(key) { mutableListOf() }.add(WallpaperMedia(File(root, style.asset), style.asset))
         }
         results[style.asset] = style

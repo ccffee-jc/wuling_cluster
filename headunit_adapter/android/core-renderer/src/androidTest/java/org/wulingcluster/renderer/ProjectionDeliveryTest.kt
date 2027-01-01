@@ -58,11 +58,12 @@ class ProjectionDeliveryTest {
         fun next() = checkNotNull(events.poll(3, TimeUnit.SECONDS)) { "Missing frame or PING" }
     }
 
-    private fun withReceiver(lamp: Boolean = false, test: (Receiver, ClusterCompositorEngine) -> Unit) {
+    private fun withReceiver(lamp: Boolean = false, auto: Boolean = false, test: (Receiver, ClusterCompositorEngine) -> Unit) {
         val receiver = Receiver()
         val video = ExternalVideoManager(1280, 480, {}, { _, _ -> })
         val engine = ClusterCompositorEngine(1280, 480, receiver, video) { receiver.stats.offer(it) }
         try {
+            if (auto) engine.fixedDrawFps = 0 // Still refinement is specific to automatic mode.
             engine.showSafetyOverlay = false
             val widgets = mutableListOf(
                 ThemeWidget("speed", "Speed", WidgetType.TEXT, 100, 100, 300, 180,
@@ -103,7 +104,7 @@ class ProjectionDeliveryTest {
     }
 
     @Test
-    fun stationaryPixelsRefineOnceThenPingWhileInDrive() = withReceiver { receiver, engine ->
+    fun stationaryPixelsRefineOnceThenPingWhileInDrive() = withReceiver(auto = true) { receiver, engine ->
         val start = SystemClock.elapsedRealtime()
         engine.start()
         val first = receiver.next()
@@ -122,7 +123,7 @@ class ProjectionDeliveryTest {
     }
 
     @Test
-    fun refinementPreservesActualLampPixels() = withReceiver(lamp = true) { receiver, engine ->
+    fun refinementPreservesActualLampPixels() = withReceiver(lamp = true, auto = true) { receiver, engine ->
         fun lampPixels(event: Event): IntArray {
             val bytes = checkNotNull(event.jpeg)
             val bitmap = checkNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
@@ -159,7 +160,7 @@ class ProjectionDeliveryTest {
     }
 
     @Test
-    fun manualToAutoRestartsStillTimerAndMotionCancelsRefinement() = withReceiver { receiver, engine ->
+    fun manualToAutoRestartsStillTimerAndMotionCancelsRefinement() = withReceiver(auto = true) { receiver, engine ->
         engine.start()
         receiver.next().ack()
         val firstStill = receiver.next()

@@ -233,10 +233,19 @@ inline void pass(const int16_t* src, int16_t* dst) {
 // A 20-bit reciprocal is exact for integer division here: numerator <=
 // 1151, step <= 255, hence the reciprocal error is less than 1 / step.
 struct Step {
-    int q;
+    uint16_t q;
+    uint16_t zeroLimit;
     int reciprocal;
 
     int apply(int value) const {
+        const int magnitude = value < 0 ? -value : value;
+        // A coefficient rounds to zero iff |v| + floor(q/2) < q. Keep ties
+        // for even steps, and skip both multiplies along the sparse AC tail.
+        if (magnitude <= zeroLimit) return 0;
+        return reconstruct(value);
+    }
+
+    int reconstruct(int value) const {
         const int magnitude = value < 0 ? -value : value;
         const int rounded = ((magnitude + q / 2) * reciprocal) >> 20;
         return value < 0 ? -rounded * q : rounded * q;
@@ -247,9 +256,50 @@ void makeSteps(Step* steps, const uint8_t* base, int quality) {
     const int scale = quality < 50 ? 5000 / quality : 200 - 2 * quality;
     for (int i = 0; i < 64; ++i) {
         const int q = std::clamp((base[i] * scale + 50) / 100, 1, 255);
-        steps[i] = {q, ((1 << 20) + q - 1) / q};
+        steps[i] = {static_cast<uint16_t>(q), static_cast<uint16_t>((q - 1) / 2),
+                    ((1 << 20) + q - 1) / q};
     }
 }
+
+struct QuantTable {
+    Step steps[64];
+#if defined(__aarch64__)
+    alignas(16) uint8_t limits[64];
+#endif
+
+    QuantTable(const uint8_t* base, int quality) {
+        makeSteps(steps, base, quality);
+#if defined(__aarch64__)
+        for (int i = 0; i < 64; ++i) limits[i] = static_cast<uint8_t>(steps[i].zeroLimit);
+#endif
+    }
+};
+
+#if defined(__aarch64__)
+// Identify the surviving ACs before scalar quantization. Saturating |coefficient|
+// to a byte preserves the strict comparison since every zero limit is <= 127.
+// The original 16-bit values are still used for the actual amplitudes.
+inline uint64_t acMask(const int16_t* data, const QuantTable* quant) {
+    uint8x16x4_t magnitudes;
+    for (int i = 0; i < 4; ++i) {
+        const auto* row = data + 16 * i;
+        const auto low = vqmovun_s16(vabsq_s16(vld1q_s16(row)));
+        magnitudes.val[i] = vqmovun_high_s16(low, vabsq_s16(vld1q_s16(row + 8)));
+    }
+    // Each group of eight consecutive zigzag entries contributes a mask byte.
+    constexpr uint8_t bits[] = {1,2,4,8,16,32,64,128,1,2,4,8,16,32,64,128};
+    constexpr uint8_t exact[64] = {};
+    const auto* limits = quant ? quant->limits : exact;
+    uint8x16_t groups[4];
+    for (int i = 0; i < 4; ++i) {
+        const auto mag = vqtbl4q_u8(magnitudes, vld1q_u8(zigzag + 16 * i));
+        groups[i] = vandq_u8(vcgtq_u8(mag, vld1q_u8(limits + 16 * i)), vld1q_u8(bits));
+    }
+    const auto pairs = vpaddq_u8(vpaddq_u8(groups[0], groups[1]), vpaddq_u8(groups[2], groups[3]));
+    const auto bytes = vpadd_u8(vget_low_u8(pairs), vget_high_u8(pairs));
+    return vget_lane_u64(vreinterpret_u64_u8(bytes), 0) & ~uint64_t{1}; // DC sent separately.
+}
+#endif
 
 inline uint64_t load64(const uint8_t* p) {
     uint64_t value;
@@ -285,7 +335,7 @@ inline void emitDC(Writer& w, int& predictor, int dc) {
 }
 
 template<bool color, bool planar = false>
-void block(Writer& w, const uint8_t* src, bool uniform, int& predictor, const Step* quant) {
+void block(Writer& w, const uint8_t* src, bool uniform, int& predictor, const QuantTable* quant) {
     constexpr int stride = color && planar ? kWidth / 2 : kWidth;
     const Codes& table = color ? cAC : yAC;
     if (uniform) {
@@ -304,23 +354,28 @@ void block(Writer& w, const uint8_t* src, bool uniform, int& predictor, const St
     pass<17>(scratch, data);
     // Keep DC at full precision everywhere to avoid steps at mask boundaries.
     emitDC<color>(w, predictor, data[0]);
-    int zeros = 0;
+    int next = 1;
+#if defined(__aarch64__)
+    for (uint64_t mask = acMask(data, quant); mask; mask &= mask - 1) {
+        const int k = __builtin_ctzll(mask);
+        int v = data[zigzag[k]];
+        if (quant) v = quant->steps[k].reconstruct(v);
+#else
     for (int k = 1; k < 64; ++k) {
         int v = data[zigzag[k]];
-        if (quant) v = quant[k].apply(v);
-        if (!v) {
-            ++zeros;
-            continue;
-        }
+        if (quant) v = quant->steps[k].apply(v);
+        if (!v) continue;
+#endif
+        int zeros = k - next;
         while (zeros >= 16) {
             w.symbol(table.bySymbol[0xf0]);
             zeros -= 16;
         }
         // Reconstructed AC can overshoot. Baseline AC allows ten magnitude bits.
         w.amplitude(table, zeros, std::clamp(v, -1023, 1023));
-        zeros = 0;
+        next = k + 1;
     }
-    if (zeros) w.symbol(table.bySymbol[0]);
+    if (next < 64) w.symbol(table.bySymbol[0]);
 }
 }  // namespace
 
@@ -334,16 +389,14 @@ bool encodePriorityJpeg(const uint8_t* yuv, int width, int height, const uint8_t
     Writer w{dst, capacity};
     w.header();
     if (w.overflow) return false;
-    Step ySteps[64], cSteps[64];
-    makeSteps(ySteps, luma, quality);
-    makeSteps(cSteps, chroma, quality);
+    const QuantTable ySteps(luma, quality), cSteps(chroma, quality);
     int yDCValue = 0, cbDCValue = 0, crDCValue = 0;
     const auto* uv = yuv + kWidth * kHeight;
     for (int y = 0; y < kHeight; y += 16) {
         for (int x = 0; x < kWidth; x += 16) {
             const bool exact = *mask++ != 0 || quality == 100;
-            const Step* qy = exact ? nullptr : ySteps;
-            const Step* qc = exact ? nullptr : cSteps;
+            const auto* qy = exact ? nullptr : &ySteps;
+            const auto* qc = exact ? nullptr : &cSteps;
             const auto* pixel = yuv + y * kWidth + x;
             for (int dy : {0, 8}) {
                 for (int dx : {0, 8}) {

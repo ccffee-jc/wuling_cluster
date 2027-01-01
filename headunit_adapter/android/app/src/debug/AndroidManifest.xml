@@ -10,6 +10,7 @@
             <intent-filter>
                 <action android:name="org.wulingcluster.hub.ACTION_STATUS" />
                 <action android:name="org.wulingcluster.hub.ACTION_SET_GATE" />
+                <action android:name="org.wulingcluster.hub.ACTION_SET_DRAW_FPS" />
                 <action android:name="org.wulingcluster.hub.ACTION_SET_PREVIEW_ALL_ICONS" />
                 <action android:name="org.wulingcluster.hub.ACTION_DUMP_FRAME" />
                 <action android:name="org.wulingcluster.hub.ACTION_DUMP_SENT_JPEG" />

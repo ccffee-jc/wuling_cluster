@@ -48,6 +48,11 @@ data class ClusterLinkSnapshot(
     val lastFrameKb: Float = 0f,
     val outputFps: Float = 0f,
     val deviceInfo: AdapterDeviceInfo = AdapterDeviceInfo(),
+    /** Successful decodes per instrument second from HELLO. Null until a fresh interval is available. */
+    val decodedFps: Float? = null,
+    /** The local ends of the accepted sockets identify the instrument network on multi-NIC units. */
+    val local10010: java.net.InetAddress? = null,
+    val local10011: java.net.InetAddress? = null,
 )
 
 interface VehicleAdapterListener {

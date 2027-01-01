@@ -247,7 +247,9 @@ internal fun WallpaperEditor(s: StudioState, node: ThemeWidget, apply: () -> Uni
             if (popup == "poster") draft.set(style.copy(poster = mediaItem.asset))
             else {
                 if (style.asset != mediaItem.asset) draft.set(style.resetCrop().copy(
-                    kind = mediaItem.kind, asset = mediaItem.asset, poster = mediaItem.poster, startMs = 0, endMs = 0))
+                    kind = mediaItem.kind, asset = mediaItem.asset, poster = mediaItem.poster, startMs = 0, endMs = 0,
+                    fps = if (mediaItem.kind == "video") mediaItem.fps else style.fps,
+                ))
                 tab = if (mediaItem.kind == "video") "视频" else "裁剪"
             }
             dismiss()

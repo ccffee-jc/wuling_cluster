@@ -6,6 +6,8 @@ import android.opengl.EGL14
 import android.opengl.EGLConfig
 import android.opengl.GLES11Ext
 import android.opengl.GLES20
+import android.os.Handler
+import android.os.HandlerThread
 import android.view.Surface
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -37,6 +39,12 @@ internal class WallpaperSampling(private val info: WallpaperVideoInfo, projectio
     } ?: 1f
     val width = target?.let { (it.width * scale).roundToInt().coerceAtLeast(1) } ?: info.outputWidth
     val height = target?.let { (it.height * scale).roundToInt().coerceAtLeast(1) } ?: info.outputHeight
+    // A standard YUV image can skip the Surface entirely only if one source pixel maps to one output pixel.
+    val nativeSize = target != null && target.width == width && target.height == height &&
+        width == info.width && height == info.height && width % 2 == 0 && height % 2 == 0 &&
+        info.rotation == 0 && target.style.run {
+            rotation == 0 && zoom == 1f && offsetX == 0f && offsetY == 0f && !flipX && !flipY
+        }
     // Native-size positioning depends on the decoded dimensions; keep these unchanged for center.
     val reduceSource = projection != null && projection.style.fit != "center"
     private val geometry = target?.let {
@@ -72,12 +80,16 @@ internal class WallpaperSampling(private val info: WallpaperVideoInfo, projectio
  * Surface decoding keeps vendor-specific YUV strides and colour conversion out of Kotlin.
  * Scale before readback. All GL calls, including teardown, run on the video worker.
  */
-internal class WallpaperVideoSurface(private val sampling: WallpaperSampling) : AutoCloseable {
+internal class WallpaperVideoSurface(
+    private val sampling: WallpaperSampling,
+    private val stats: WallpaperVideoStats?,
+) : AutoCloseable {
     private val width = sampling.width
     private val height = sampling.height
     private val pixels = ByteBuffer.allocateDirect(width * height * 4)
     private val matrix = FloatArray(16)
     private val available = Semaphore(0)
+    private val callbacks = HandlerThread("WallpaperFrameReady")
     private val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
     private var context = EGL14.EGL_NO_CONTEXT
     private var pbuffer = EGL14.EGL_NO_SURFACE
@@ -165,11 +177,15 @@ internal class WallpaperVideoSurface(private val sampling: WallpaperSampling) : 
         }
         check(GLES20.glGetError() == GLES20.GL_NO_ERROR)
         val targetTexture = SurfaceTexture(textureId).also { texture = it }
-        targetTexture.setOnFrameAvailableListener { available.release() }
+        // This worker has no Looper. Dispatching via the UI thread can time out a
+        // healthy decoder during a slow Activity layout or an expensive preview.
+        callbacks.start()
+        targetTexture.setOnFrameAvailableListener({ available.release() }, Handler(callbacks.looper))
         return Surface(targetTexture).also { output = it }
     }
 
     fun read(reuse: Bitmap?, tier: Int): Bitmap {
+        val start = System.nanoTime()
         check(available.tryAcquire(750, TimeUnit.MILLISECONDS)) { "等待视频帧超时" }
         val source = checkNotNull(texture)
         source.updateTexImage()
@@ -179,20 +195,21 @@ internal class WallpaperVideoSurface(private val sampling: WallpaperSampling) : 
         val h = if (sampling.reduceSource) videoRasterSize(height, tier) else height
         GLES20.glViewport(0, 0, w, h)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        val drawn = System.nanoTime()
         pixels.clear()
         GLES20.glReadPixels(0, 0, w, h, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, pixels)
         check(GLES20.glGetError() == GLES20.GL_NO_ERROR)
         pixels.rewind()
-        val bitmap = reuse?.takeIf { it.width == w && it.height == h }
-            ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
-                density = Bitmap.DENSITY_NONE
-                setHasAlpha(false)
-            }
+        val before = System.nanoTime()
+        val bitmap = videoBitmap(reuse, w, h)
         bitmap.copyPixelsFromBuffer(pixels)
+        stats?.record(drawn - start, before - drawn, System.nanoTime() - before, "SYNC")
         return bitmap
     }
 
     override fun close() {
+        texture?.setOnFrameAvailableListener(null)
+        callbacks.quitSafely()
         output?.release()
         texture?.release()
         if (!initialized) return

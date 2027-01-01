@@ -144,8 +144,8 @@ internal class LatestFrameWriter<T : Any>(
                 if (closed) return null
                 val frame = pending
                 val prior = completed
-                // Only a matched positive ACK plus a completed write can advance. Failures,
-                // stale tickets and unpaced writes still require the compositor's decision.
+                // The policy releases sampled frames on ACK and unsampled frames on write.
+                // Failures and stale tickets still require the compositor's decision.
                 if (frame != null && (prior == null ||
                         (prior.result == Result.SENT && confirmed(prior.ticket)))) {
                     check(acknowledged == null)

@@ -8,17 +8,48 @@ internal data class WallpaperFrame(val pixels: Bitmap, val revision: Long)
 /** Hold fractional milliseconds across polls; skip missed slots instead of catching up in bursts. */
 internal class WallpaperCadence {
     private var nextTicks = 0L
-    var fps = 0
-        private set
+    private var fps = 0
+    private var retries = 0
+    private var retryPending = false
+    private var restartedAt = 0L
     var due = 0L
         private set
 
-    fun advance(now: Long, rate: Int, finished: Boolean) {
+    fun shouldPoll(now: Long, rate: Int, fixed: Boolean): Boolean {
+        if (due == Long.MAX_VALUE) return false
+        if (retryPending) return now >= due
+        // Fixed mode has a drawing clock. Never reject a ready frame just because
+        // the decoder and drawing clocks rounded a fractional millisecond differently.
+        return fixed || now >= due || rate != fps
+    }
+
+    fun advance(
+        now: Long, rate: Int, finished: Boolean, failed: Boolean = false, fixed: Boolean = false,
+        hasFrame: Boolean = false,
+    ) {
+        if (failed) {
+            retryPending = true
+            due = retryDelays.getOrNull(retries++)?.let { now + it } ?: Long.MAX_VALUE
+            return
+        }
+        if (retryPending) {
+            restartedAt = now
+            retryPending = false
+            fps = 0
+        } else if (retries > 0 && hasFrame && now - restartedAt >= 5_000L) {
+            retries = 0
+        }
+        // An early wake may consume a new frame but does not count as another timer tick.
+        if (fixed && !finished && rate == fps && now < due) return
         val ticks = now * rate
         if (rate != fps || ticks - nextTicks >= 500L) nextTicks = ticks
         fps = rate
         nextTicks += 1000L
         due = if (finished) Long.MAX_VALUE else (nextTicks + rate - 1) / rate
+    }
+
+    private companion object {
+        val retryDelays = longArrayOf(500L, 2_000L, 8_000L)
     }
 }
 
@@ -26,12 +57,13 @@ internal class WallpaperCadence {
  * One lease per visible movie. Closed leases detach immediately, the decoder releases
  * MediaCodec on its own worker. The deadline is independent of safety and vehicle updates.
  */
-class WallpaperPlayback : AutoCloseable {
-    private class Lease(val style: WallpaperStyle, val file: File, widget: ThemeWidget) {
-        val player = WallpaperPlayer(WallpaperProjection(style, widget.width, widget.height))
+class WallpaperPlayback(private val onFrameReady: (() -> Unit)? = null) : AutoCloseable {
+    private class Lease(val style: WallpaperStyle, val file: File, widget: ThemeWidget, stats: WallpaperVideoStats) {
+        val player = WallpaperPlayer(WallpaperProjection(style, widget.width, widget.height), stats)
         val cadence = WallpaperCadence()
     }
 
+    private val stats = WallpaperVideoStats()
     private val players = mutableMapOf<String, Lease>()
     private var owner: LiveScene? = null
     var next = Long.MAX_VALUE
@@ -39,14 +71,25 @@ class WallpaperPlayback : AutoCloseable {
 
     var hasVideo = false
         private set
+    // Highest active source cap, including the theme's requested FPS.
+    var currentLimit = -1
+        private set
 
-    fun update(scene: LiveScene?, now: Long, limit: Int, defer: Boolean = false, tier: Int = 0): Boolean {
+    /** Counts since the previous sample. A frame can be decoded and later dropped in different windows. */
+    fun drainVideoStats(): WallpaperVideoSample = stats.sample()
+
+    fun update(
+        scene: LiveScene?, now: Long, limit: Int, defer: Boolean = false, tier: Int = 0,
+        fixed: Boolean = false,
+    ): Boolean {
         if (scene !== owner) close()
         hasVideo = false
+        currentLimit = -1
         if (scene == null || scene.wallpapers.isEmpty()) return closeMovies()
         owner = scene
         if (limit <= 0) {
             hasVideo = scene.wallpapers.values.any { it.kind == "video" && it.opacity > 0 && it.asset.isNotEmpty() }
+            if (hasVideo) currentLimit = 0
             return closeMovies()
         }
         next = Long.MAX_VALUE
@@ -70,26 +113,32 @@ class WallpaperPlayback : AutoCloseable {
             // Bound concurrent hardware decoders even if an imported theme stacks videos.
             if (id !in players && players.size >= 2) continue
             val lease = players.getOrPut(id) {
-                Lease(style, File(scene.theme.rootDirPath).child(style.asset), scene.theme.scene.world.getValue(id))
+                Lease(style, File(scene.theme.rootDirPath).child(style.asset), scene.theme.scene.world.getValue(id), stats)
             }
             val fps = minOf(style.fps, limit)
+            currentLimit = maxOf(currentLimit, fps)
             val cadence = lease.cadence
-            if (cadence.due <= now || fps != cadence.fps) {
+            if (cadence.shouldPoll(now, fps, fixed)) {
                 if (defer) {
                     // Sample the vehicle first. Do not start a full-screen redraw for a lamp edge.
-                    next = minOf(next, now + 33)
+                    val delay = if (fixed) minOf(33, 1000 / limit) else 33
+                    next = minOf(next, now + delay)
                     continue
                 }
                 val old = scene.videoFrames[id]
                 val p = lease.player
-                val image = p.frame(lease.file, style.startMs, style.endMs, style.speed, style.loop, fps, tier)
+                val image = p.frame(
+                    lease.file, style.startMs, style.endMs, style.speed, style.loop, fps, tier,
+                    if (fixed) onFrameReady else null,
+                )
                 if (image !== old?.pixels || (image != null && old?.revision != p.revision)) {
                     if (image == null) scene.videoFrames.remove(id)
                     else scene.videoFrames[id] = WallpaperFrame(image, p.revision)
                     scene.wallpaperChanged(id)
                     changed = true
                 }
-                cadence.advance(now, fps, p.finished)
+                cadence.advance(now, fps, p.finished, p.failed, fixed, hasFrame = image != null)
+                if (p.failed) p.close()
             }
             next = minOf(next, cadence.due)
         }
@@ -115,6 +164,7 @@ class WallpaperPlayback : AutoCloseable {
     override fun close() {
         closeMovies()
         hasVideo = false
+        currentLimit = -1
         owner = null
     }
 }

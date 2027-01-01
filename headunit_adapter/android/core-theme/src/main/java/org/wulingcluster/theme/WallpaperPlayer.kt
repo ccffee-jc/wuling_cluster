@@ -2,6 +2,7 @@ package org.wulingcluster.theme
 
 import android.graphics.Bitmap
 import android.media.MediaCodec
+import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -11,6 +12,18 @@ import android.os.SystemClock
 import android.util.Log
 import java.io.File
 import kotlin.concurrent.thread
+
+/** Nominal FPS only selects a readback path. Presentation still follows the source timestamps. */
+internal fun WallpaperSampling.canReadYuv(
+    nodeFps: Int, sourceFps: Float?, speed: Float, fixed: Boolean, tier: Int,
+): Boolean {
+    if (!fixed || tier != 0 || !nativeSize || nodeFps < 30) return false
+    // Some extractors truncate 30000/1001 to 29. Keep the old high-rate policy for
+    // unknown rates and speed changes, including accelerated low-rate clips.
+    if (sourceFps == null || !sourceFps.isFinite() || sourceFps <= 0f) return nodeFps >= 45
+    if (speed == 1f && sourceFps >= 29f && sourceFps < 31f) return true
+    return nodeFps >= 45 && sourceFps * speed >= 45f
+}
 
 /** Half-open trim range. The clock starts at the first decoded sample, not when opening the file. */
 internal class WallpaperTimeline(startMs: Long, endMs: Long, durationMs: Long, private val speed: Float) {
@@ -22,29 +35,77 @@ internal class WallpaperTimeline(startMs: Long, endMs: Long, durationMs: Long, p
     val fromUs = startMs * 1000
     val untilUs = (if (endMs == 0L) durationMs else endMs) * 1000
     val lengthUs = at(untilUs)
+    // Worker-owned checkpoint. A failed YUV read must retry the selected frame, while a
+    // codec failure between images must not replay the frame already handed to the canvas.
+    var seekUs = fromUs
+        private set
+    private var retryUs = fromUs
+    var hasPublished = false
+        private set
+    private var cadenceOriginUs = -1L
+    private val slotToleranceUs = kotlin.math.ceil(1_000.0 / speed).toLong()
     private var nextUs = 0L
+    private var publishedNextUs = 0L
+    var skipped = VideoDrop.CANCELLED
+        private set
 
     private fun at(ptsUs: Long) = ((ptsUs - fromUs) / speed.toDouble()).toLong()
 
     /** Drop stale frames before GPU readback. Never slow down the source to meet the FPS cap. */
     fun select(ptsUs: Long, elapsedUs: Long, fps: Int): Long? {
-        if (ptsUs < fromUs || ptsUs >= untilUs) return null
+        skipped = VideoDrop.CANCELLED
+        if (ptsUs < seekUs || ptsUs >= untilUs) return null
         val whenUs = at(ptsUs)
         val rate = fps.coerceIn(1, WallpaperStyle.MAX_FPS)
         val periodUs = (1_000_000L + rate - 1) / rate
-        if (whenUs + 1 < nextUs || elapsedUs - whenUs >= periodUs) return null
-        // Use exact slots within each second. A rounded 16,667 us period drifts past 60 Hz timestamps.
-        val withinSecond = whenUs % 1_000_000L
-        val nextSlot = (withinSecond + 1) * rate / 1_000_000L + 1
-        nextUs = whenUs - withinSecond + (nextSlot * 1_000_000L + rate - 1) / rate
+        // Anchor slots to the first in-range image, not to an arbitrary trim offset.
+        // A millisecond of source rounding is two milliseconds at half speed.
+        // Neither this rounding nor the phase changes the real presentation deadline.
+        if (cadenceOriginUs < 0L) cadenceOriginUs = whenUs
+        val slotUs = whenUs - cadenceOriginUs + slotToleranceUs
+        if (slotUs < nextUs) {
+            skipped = VideoDrop.CADENCE
+            return null
+        }
+        if (elapsedUs - whenUs >= periodUs) {
+            skipped = VideoDrop.LATE
+            return null
+        }
+        val withinSecond = slotUs % 1_000_000L
+        val nextSlot = withinSecond * rate / 1_000_000L + 1
+        nextUs = slotUs - withinSecond + (nextSlot * 1_000_000L + rate - 1) / rate
+        retryUs = ptsUs
         return whenUs
     }
 
-    fun rewind() { nextUs = 0L }
+    fun published(ptsUs: Long) {
+        hasPublished = true
+        retryUs = ptsUs + 1
+        publishedNextUs = nextUs
+    }
+
+    fun resume() {
+        seekUs = retryUs
+        // Retry a failed image but do not reopen a slot that reached the canvas.
+        nextUs = publishedNextUs
+    }
+
+    // A previous sync sample may be much earlier than the point of failure. Keep original
+    // PTS and trim bounds, but do not wait through the already played part a second time.
+    fun startUs(nowUs: Long, ptsUs: Long) = if (seekUs > fromUs) nowUs - at(ptsUs) else nowUs
+
+    fun rewind() {
+        seekUs = fromUs
+        retryUs = fromUs
+        hasPublished = false
+        cadenceOriginUs = -1L
+        nextUs = 0L
+        publishedNextUs = 0L
+    }
 }
 
 /** All operations are guarded by the player's lock. No queued frame can be modified by the worker. */
-internal class WallpaperHandoff<T : Any> {
+internal class WallpaperHandoff<T : Any>(private val stats: WallpaperVideoStats? = null) {
     var held: T? = null
         private set
     private var pending: T? = null
@@ -53,7 +114,8 @@ internal class WallpaperHandoff<T : Any> {
     private val free = ArrayDeque<T>(2)
     var done = false
         private set
-    private var failed = false
+    var failed = false
+        private set
 
     fun writable(): T? = free.removeLastOrNull()
 
@@ -63,8 +125,16 @@ internal class WallpaperHandoff<T : Any> {
 
     fun publish(frame: T) {
         if (done) return
-        pending?.let(::recycle)
+        pending?.let {
+            stats?.dropped(VideoDrop.REPLACED)
+            recycle(it)
+        }
         pending = frame
+    }
+
+    fun discardPending() {
+        if (pending != null) stats?.dropped()
+        pending = null
     }
 
     fun poll(): T? {
@@ -80,7 +150,7 @@ internal class WallpaperHandoff<T : Any> {
     fun finish(failure: Boolean) {
         done = true
         failed = failure
-        if (failure) pending = null
+        if (failure) discardPending()
         free.clear()
     }
 }
@@ -91,6 +161,7 @@ internal class WallpaperHandoff<T : Any> {
  */
 class WallpaperPlayer internal constructor(
     private val projection: WallpaperProjection?,
+    private val stats: WallpaperVideoStats? = null,
 ) : AutoCloseable {
     constructor() : this(null)
 
@@ -99,8 +170,10 @@ class WallpaperPlayer internal constructor(
     private class Movie(
         val file: File, val startMs: Long, val endMs: Long, val speed: Float, val loop: Boolean,
         @Volatile var fps: Int, @Volatile var lastPoll: Long, @Volatile var tier: Int,
+        stats: WallpaperVideoStats?,
     ) {
-        val frames = WallpaperHandoff<Bitmap>()
+        val frames = WallpaperHandoff<Bitmap>(stats)
+        @Volatile var onFrameReady: (() -> Unit)? = null
     }
 
     private val lock = Any()
@@ -108,11 +181,16 @@ class WallpaperPlayer internal constructor(
     private var running = false
     var finished = false
         private set
+    internal var failed = false
+        private set
     var revision = 0L
         private set
 
     /** Null means show the configured static poster. Pass the *current* load-limited FPS. */
-    fun frame(file: File, startMs: Long, endMs: Long, speed: Float, loop: Boolean, fps: Int, tier: Int = 0): Bitmap? {
+    fun frame(
+        file: File, startMs: Long, endMs: Long, speed: Float, loop: Boolean, fps: Int, tier: Int = 0,
+        onFrameReady: (() -> Unit)? = null,
+    ): Bitmap? {
         if (fps <= 0) {
             close()
             return null
@@ -125,7 +203,8 @@ class WallpaperPlayer internal constructor(
                 m.speed != speed || m.loop != loop
             ) {
                 if (m?.frames?.held != null) revision++
-                m = Movie(file, startMs, endMs, speed, loop, fps, now, tier)
+                m?.frames?.discardPending()
+                m = Movie(file, startMs, endMs, speed, loop, fps, now, tier, stats)
                 requested = m
                 if (!running) {
                     running = true
@@ -135,10 +214,12 @@ class WallpaperPlayer internal constructor(
             m.lastPoll = now
             m.fps = fps
             m.tier = tier
+            m.onFrameReady = onFrameReady
             val previous = m.frames.held
             val image = m.frames.poll()
             if (image !== previous) revision++
             finished = m.frames.done
+            failed = m.frames.failed
             image
         }
         if (launch) thread(name = "WallpaperDecoder", isDaemon = true) { worker() }
@@ -148,8 +229,10 @@ class WallpaperPlayer internal constructor(
     override fun close() {
         synchronized(lock) {
             if (requested?.frames?.held != null) revision++
+            requested?.frames?.discardPending()
             requested = null
             finished = false
+            failed = false
         }
     }
 
@@ -179,9 +262,11 @@ class WallpaperPlayer internal constructor(
                 Log.w("Wallpaper", "视频内存不足，恢复静态封面")
             } finally {
                 raw = null
-                synchronized(lock) {
+                val onReady = synchronized(lock) {
                     movie.frames.finish(failed)
+                    if (requested === movie) movie.onFrameReady else null
                 }
+                onReady?.invoke()
             }
         }
     }
@@ -191,7 +276,10 @@ class WallpaperPlayer internal constructor(
         if (requested !== movie) return false
         if (SystemClock.elapsedRealtime() - movie.lastPoll <= 1500L) return true
         return synchronized(lock) {
-            if (requested === movie && SystemClock.elapsedRealtime() - movie.lastPoll > 1500L) requested = null
+            if (requested === movie && SystemClock.elapsedRealtime() - movie.lastPoll > 1500L) {
+                movie.frames.discardPending()
+                requested = null
+            }
             requested === movie
         }
     }
@@ -209,25 +297,70 @@ class WallpaperPlayer internal constructor(
             }?.name
         } else null
         val sampling = WallpaperSampling(info, projection)
-        WallpaperVideoSurface(sampling).use { sink ->
-            val surface = sink.create()
-            val codec = if (preferred != null) MediaCodec.createByCodecName(preferred)
-                else MediaCodec.createDecoderByType(info.mime)
+        val track = extractor.sampleTrackIndex
+        val sourceFps = if (format.containsKey(MediaFormat.KEY_FRAME_RATE)) {
+            runCatching { format.getInteger(MediaFormat.KEY_FRAME_RATE).toFloat() }
+                .recoverCatching { format.getFloat(MediaFormat.KEY_FRAME_RATE) }.getOrNull()
+        } else null
+        var allowYuv = true
+        fun wantYuv() = allowYuv && sampling.canReadYuv(
+            projection?.style?.fps ?: 0, sourceFps, m.speed, fixed = m.onFrameReady != null, tier = m.tier,
+        ) && WallpaperYuv.available
+        var boundaryUs = Long.MIN_VALUE
+        var initial = true
+        while (active(m)) {
+            val yuv = if (wantYuv()) WallpaperYuv(sampling, stats) else null
             try {
-                codec.configure(format, surface, null, 0)
-                codec.start()
-                if (timeline.fromUs > 0L) extractor.seekTo(timeline.fromUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
-                var boundaryUs = Long.MIN_VALUE
-                while (active(m)) {
-                    boundaryUs = playClip(m, extractor, codec, sink, timeline, sampling.direct, boundaryUs)
-                    if (!active(m) || !m.loop) break
-                    codec.flush()
-                    extractor.seekTo(timeline.fromUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
-                    timeline.rewind()
+                // Never carry a ByteBuffer color-format request into a Surface decoder.
+                val input = if (initial && yuv == null) format else extractor.getTrackFormat(track).apply {
+                    setInteger(MediaFormat.KEY_ROTATION, 0)
+                    setInteger(MediaFormat.KEY_PRIORITY, 1)
                 }
-            } finally {
-                codec.release()
+                if (yuv != null) {
+                    input.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
+                    yuv.formatChanged(input)
+                }
+                if (!initial || timeline.seekUs > 0L) {
+                    extractor.seekTo(timeline.seekUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+                }
+                initial = false
+                val output = if (yuv == null) WallpaperVideoSurface(sampling, stats) else null
+                output.use { sink ->
+                    val surface = sink?.create()
+                    val codec = if (preferred != null) MediaCodec.createByCodecName(preferred)
+                        else MediaCodec.createDecoderByType(info.mime)
+                    try {
+                        if (yuv != null) {
+                            val hardware = if (Build.VERSION.SDK_INT >= 29) codec.codecInfo.isHardwareAccelerated
+                            else !codec.name.startsWith("OMX.google.", ignoreCase = true) &&
+                                !codec.name.startsWith("c2.android.", ignoreCase = true)
+                            check(hardware) { "software video decoder" }
+                        }
+                        codec.configure(input, surface, null, 0)
+                        codec.start()
+                        while (active(m)) {
+                            boundaryUs = playClip(m, extractor, codec, sink, yuv, timeline, sampling.direct, boundaryUs)
+                            if (!active(m) || !m.loop) return@open
+                            timeline.rewind()
+                            // Reconfigure only at a loop boundary, not on every load-tier change.
+                            if (wantYuv() != (yuv != null)) break
+                            codec.flush()
+                            extractor.seekTo(timeline.fromUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+                        }
+                    } finally {
+                        codec.release()
+                    }
+                }
+                continue
+            } catch (e: Exception) {
+                if (yuv == null || e is InterruptedException) throw e
+                Log.w("Wallpaper", "视频像素平面不可用，切到纹理继续播放", e)
+            } catch (e: UnsatisfiedLinkError) {
+                if (yuv == null) throw e
+                Log.w("Wallpaper", "视频转换库不可用，切到纹理继续播放", e)
             }
+            allowYuv = false
+            timeline.resume()
         }
     }
 
@@ -241,8 +374,8 @@ class WallpaperPlayer internal constructor(
     }
 
     private fun playClip(
-        m: Movie, extractor: MediaExtractor, codec: MediaCodec, sink: WallpaperVideoSurface,
-        clock: WallpaperTimeline, direct: Boolean, boundaryUs: Long,
+        m: Movie, extractor: MediaExtractor, codec: MediaCodec, sink: WallpaperVideoSurface?,
+        yuv: WallpaperYuv?, clock: WallpaperTimeline, direct: Boolean, boundaryUs: Long,
     ): Long {
         var inputDone = false
         var startedUs = Long.MIN_VALUE
@@ -266,37 +399,63 @@ class WallpaperPlayer internal constructor(
             }
             val output = codec.dequeueOutputBuffer(info, 4_000L)
             if (output < 0) {
+                if (output == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) yuv?.formatChanged(codec.outputFormat)
                 check(SystemClock.elapsedRealtime() - lastOutputMs < 2500L) { "视频解码超时" }
                 continue
             }
             val pts = info.presentationTimeUs
             val eos = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
             val valid = info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0
-            if (valid && pts >= clock.fromUs && pts < clock.untilUs && startedUs == Long.MIN_VALUE) {
+            if (valid) stats?.decoded()
+            if (valid && pts >= clock.seekUs && pts < clock.untilUs && startedUs == Long.MIN_VALUE) {
                 // The first frame of the following pass may already be decoded. Publish
                 // it at the boundary; a slow seek never triggers a burst of catch-up frames.
-                startedUs = maxOf(boundaryUs, System.nanoTime() / 1000L)
+                startedUs = clock.startUs(maxOf(boundaryUs, System.nanoTime() / 1000L), pts)
             }
             val due = if (valid && startedUs != Long.MIN_VALUE)
                 clock.select(pts, System.nanoTime() / 1000L - startedUs, m.fps) else null
-            if (due != null && waitUntil(m, startedUs + due)) {
-                codec.releaseOutputBuffer(output, true)
-                val spare = synchronized(lock) { m.frames.writable() }
-                val tier = m.tier
-                val pixels = if (direct) sink.read(spare, tier) else {
-                    val source = sink.read(raw, tier)
-                    raw = source
-                    checkNotNull(projection).invoke(source, spare, tier)
+            var published = false
+            try {
+                if (due != null && waitUntil(m, startedUs + due)) {
+                    val spare = synchronized(lock) { m.frames.writable() }
+                    val tier = m.tier
+                    val pixels = if (yuv != null) {
+                        try {
+                            yuv.read(codec, output, spare)
+                        } finally {
+                            codec.releaseOutputBuffer(output, false)
+                        }
+                    } else {
+                        codec.releaseOutputBuffer(output, true)
+                        checkNotNull(sink)
+                        if (direct) sink.read(spare, tier) else {
+                            val source = sink.read(raw, tier)
+                            raw = source
+                            checkNotNull(projection).invoke(source, spare, tier)
+                        }
+                    }
+                    val onReady = synchronized(lock) {
+                        if (requested !== m) return Long.MIN_VALUE
+                        m.frames.publish(pixels)
+                        published = true
+                        m.onFrameReady
+                    }
+                    clock.published(pts)
+                    onReady?.invoke()
+                } else codec.releaseOutputBuffer(output, false)
+            } finally {
+                if (valid && !published) {
+                    val reason = if (startedUs != Long.MIN_VALUE && due == null) clock.skipped else VideoDrop.CANCELLED
+                    stats?.dropped(reason)
                 }
-                synchronized(lock) {
-                    if (requested !== m) return Long.MIN_VALUE
-                    m.frames.publish(pixels)
-                }
-            } else codec.releaseOutputBuffer(output, false)
+            }
             if (eos || (valid && pts >= clock.untilUs)) break
             lastOutputMs = SystemClock.elapsedRealtime()
         }
         if (!active(m)) return Long.MIN_VALUE
+        // A YUV decoder can fail after publishing the last image. Keep that image if
+        // the resumed Surface decoder reaches the end without another visible sample.
+        if (startedUs == Long.MIN_VALUE && clock.hasPublished) return System.nanoTime() / 1000L
         check(startedUs != Long.MIN_VALUE) { "视频截取范围内没有画面" }
         val end = startedUs + clock.lengthUs
         // Use the final frame's display time to flush, seek and prime the same codec.

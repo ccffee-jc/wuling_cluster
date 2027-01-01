@@ -124,23 +124,25 @@ object Verify {
 
     // Fixed values for checking dashboard layout only. No timing or receiver is involved.
     private fun performanceSample(reduced: Boolean): Map<String, Any> {
-        val confirmed = if (reduced) 15f else 58f
-        val total = if (reduced) 45L else 174L
+        val sent = if (reduced) 15f else 58f
+        val confirmed = if (reduced) 8f else 29f
+        val total = if (reduced) 23L else 87L
+        val decoded = if (reduced) 44L else 174L
         val pending = if (reduced) 1 else 0
         val quality = if (reduced) 78 else 90
         return mapOf(
             "app.windowMs" to 1000L, "app.vehicleHz" to 20f,
-            "app.frameLimit" to if (reduced) 15 else 60,
-            "app.drawFps" to if (reduced) 16f else 60f,
-            "app.sendFps" to confirmed, "app.outputFps" to confirmed,
+            "app.frameLimit" to if (reduced) 30 else 60,
+            "app.drawFps" to if (reduced) 30f else 60f,
+            "app.sendFps" to sent, "app.outputFps" to sent,
             "app.previewFps" to if (reduced) 2f else 10f,
-            "app.confirmedHz" to confirmed, "app.confirmation.paced" to true,
+            "app.confirmedHz" to confirmed, "app.confirmation.paced" to false,
             "app.confirmation.outstanding" to pending,
             "app.confirmation.waitingMs" to if (reduced) 45L else 0L,
             "app.confirmation.latestMs" to if (reduced) 65L else 14L,
             "app.confirmation.lastAtMs" to if (reduced) 2950L else 2999L,
-            "app.confirmation.total" to total, "app.sentFrames" to total + pending,
-            "app.clusterDecodedFrames" to total, "app.confirmation.lastBytes" to if (reduced) 49152 else 65536,
+            "app.confirmation.total" to total, "app.sentFrames" to decoded + pending,
+            "app.clusterDecodedFrames" to decoded, "app.confirmation.lastBytes" to if (reduced) 49152 else 65536,
             "app.confirmation.timeouts" to 0L, "app.confirmation.rejects" to 0L,
             "app.delivery.ackSamples" to total, "app.delivery.ackP95Ms" to if (reduced) 110L else 16L,
             "app.delivery.turnSamples" to 4L, "app.confirmation.turnSamples" to 4L,

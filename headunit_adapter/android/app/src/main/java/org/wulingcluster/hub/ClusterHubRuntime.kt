@@ -6,6 +6,8 @@ import android.content.Intent
 import android.content.res.AssetManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Build
+import android.os.PowerManager
 import android.os.IBinder
 import android.os.Handler
 import android.os.Looper
@@ -177,6 +179,22 @@ object ClusterHubRuntime {
 
     private val _link = MutableStateFlow(ClusterLinkSnapshot())
     val link: StateFlow<ClusterLinkSnapshot> = _link.asStateFlow()
+    private val instrumentConnection = MutableStateFlow<InstrumentConnection?>(null)
+    private val _usbLink = MutableStateFlow(InstrumentUsbStatus.disconnected)
+    internal val usbLink = _usbLink.asStateFlow()
+    private val usbMonitor = InstrumentUsbMonitor(clockMs = SystemClock::elapsedRealtime)
+
+    internal suspend fun monitorInstrumentUsb(remind: (String) -> Unit) {
+        usbMonitor.watch(instrumentConnection, { status ->
+            if (_usbLink.value != status) {
+                _usbLink.value = status
+                if (status != InstrumentUsbStatus.checking && status != InstrumentUsbStatus.disconnected) {
+                    reportDiagnostic(if (status.slow) "warn" else "info",
+                        "仪表 USB 协商速率 ${status.summary} · ${status.detail}")
+                }
+            }
+        }, remind)
+    }
 
     private val vehicleLock = Any()
     private var appliedAutoModel: String? = null // guarded by vehicleLock
@@ -203,6 +221,9 @@ object ClusterHubRuntime {
 
     private val _outputMode = MutableStateFlow(ClusterOutputMode.FULL_THEME)
     val outputMode: StateFlow<ClusterOutputMode> = _outputMode.asStateFlow()
+
+    private val _fixedDrawFps = MutableStateFlow(ProjectionPreferences.DEFAULT_DRAW_FPS)
+    internal val fixedDrawFps = _fixedDrawFps.asStateFlow()
 
     // Short, in-memory history. No vehicle payloads, locations or bitmaps.
     private val _renderStats = MutableStateFlow<List<RenderStats>>(emptyList())
@@ -318,6 +339,14 @@ object ClusterHubRuntime {
                     synchronized(vehicleLock) {
                         val old = _link.value
                         _link.value = snapshot
+                        // Do not wake a USB observer on per-frame updates or throughput samples.
+                        if (old.port10010Connected != snapshot.port10010Connected ||
+                            old.port10011Connected != snapshot.port10011Connected ||
+                            old.local10010 != snapshot.local10010 || old.local10011 != snapshot.local10011 ||
+                            old.remote10010 != snapshot.remote10010 || old.remote10011 != snapshot.remote10011
+                        ) {
+                            instrumentConnection.value = if (started) snapshot.instrumentConnection() else null
+                        }
                         val changedModel = old.deviceInfo.modelId != snapshot.deviceInfo.modelId
                         if (old.port10010Connected != snapshot.port10010Connected ||
                             old.port10011Connected != snapshot.port10011Connected ||
@@ -465,6 +494,8 @@ object ClusterHubRuntime {
             },
         ).apply {
             targetFps = projectionPrefs.targetFps
+            fixedDrawFps = projectionPrefs.fixedDrawFps
+            _fixedDrawFps.value = fixedDrawFps
             jpegQuality = projectionPrefs.jpegQuality
             setOutputMode(_outputMode.value)
             setIconProvider(AssetClusterIconProvider(appContext.assets, "f510s_icons"))
@@ -499,8 +530,27 @@ object ClusterHubRuntime {
         applyTheme(active)
         bindThemeRuntime(appContext)
         initialized = true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                ThermalMonitor.install(appContext.getSystemService(PowerManager::class.java), compositor)
+            } catch (e: RuntimeException) {
+                // 部分车机没有实现温控服务，仍应正常启动投屏。
+                addLog("warn", "系统温控状态不可用 · ${e.javaClass.simpleName}")
+            }
+        }
         reconcileNavBridge("init")
         addLog("ok", "Wuling Cluster Hub 初始化完成，当前主题: ${active.manifest.name}")
+    }
+
+    // 与进程级 compositor 一同初始化一次。隔离 API 29 类型，兼容 Android 9 车机。
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
+    private object ThermalMonitor {
+        fun install(power: PowerManager, engine: ClusterCompositorEngine) {
+            power.addThermalStatusListener { status ->
+                engine.thermalLimited = status >= PowerManager.THERMAL_STATUS_SEVERE
+            }
+            engine.thermalLimited = power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE
+        }
     }
 
     @Synchronized
@@ -563,7 +613,11 @@ object ClusterHubRuntime {
         running.value = false
         standby = false
         standbyRequested = false
-        synchronized(vehicleLock) { resetThemePagerLocked() }
+        synchronized(vehicleLock) {
+            instrumentConnection.value = null
+            _usbLink.value = InstrumentUsbStatus.disconnected
+            resetThemePagerLocked()
+        }
         setFullWidthNavPreview(false)
         compositor.setPreviewVisible(false)
         runPowerAction("合成器") { compositor.stop() }
@@ -773,7 +827,14 @@ object ClusterHubRuntime {
 
     // 只保存用户选择的目标值，链路降档、画质回退和静态精修不会改写偏好。
     internal fun saveEncodingPreferences() {
-        projectionPrefs.saveEncoding(compositor.targetFps, compositor.jpegQuality)
+        projectionPrefs.saveEncoding(compositor.targetFps, compositor.jpegQuality, compositor.fixedDrawFps)
+    }
+
+    internal fun setDrawMode(fps: Int) {
+        require(ProjectionPreferences.validDrawRate(fps))
+        compositor.fixedDrawFps = fps
+        _fixedDrawFps.value = fps
+        saveEncodingPreferences()
     }
 
     fun setOutputMode(mode: ClusterOutputMode) {
@@ -1124,10 +1185,15 @@ object ClusterHubRuntime {
         val now = android.os.SystemClock.elapsedRealtime()
         val a = s.confirmation
         val old = prev?.confirmation
-        if (a.paced && now - lastReceiptSummaryMs >= 15_000L) {
+        if ((a.paced || a.sampled || (s.fixedDrawFps > 0 && s.sendFps > 0f)) && now - lastReceiptSummaryMs >= 15_000L) {
             lastReceiptSummaryMs = now
             fun Float.oneDecimal() = "%.1f".format(Locale.ROOT, this)
-            val summary = "投屏采样 确认总数=${a.total} 确认P95=${s.delivery.ackP95Ms}ms " +
+            val policy = when {
+                a.sampled -> "抽样"
+                a.paced -> "逐帧"
+                else -> "无"
+            }
+            val summary = "投屏采样 回执=$policy 确认总数=${a.total} 确认P95=${s.delivery.ackP95Ms}ms " +
                 "转向次数=${a.turnSamples} 转向P95=${a.turnP95Ms}ms 覆盖=${s.delivery.turnMissed} " +
                 "关键次数=${a.criticalSamples} 关键P95=${a.criticalP95Ms}ms " +
                 "在途=${a.outstanding} 等待=${a.waitingMs}ms 帧=${a.lastBytes}B " +
@@ -1137,7 +1203,15 @@ object ClusterHubRuntime {
                 "路径=${s.backend} 精修=${s.stillRefined} 确认P75=${s.ackP75Ms}ms 档位=${s.pacingTier} " +
                 "预编=${s.preEncodedFrames} 覆写=${s.preEncodeOverwrites} " +
                 "绘制=${s.drawMs.oneDecimal()}ms 转换=${s.convertMs.oneDecimal()}ms 编码=${s.encodeMs.oneDecimal()}ms " +
-                "确认帧率=${s.confirmedHz.oneDecimal()} GC=${s.gcCount}"
+                "目标=${s.fixedDrawFps.takeIf { it > 0 } ?: compositor.targetFps} 固定绘制=${s.fixedDrawFps} 温控=${s.thermalLimited} " +
+                "壁纸上限=${s.wallpaperLimit} 视频解码=${s.videoDecodeFps.oneDecimal()} 视频丢帧=${s.videoDrops} " +
+                s.wallpaperVideo?.diagnosticSuffix().orEmpty() +
+                "绘制帧率=${s.drawFps.oneDecimal()} 编码前覆盖=${s.drawDrops} 编码帧率=${s.encodeFps.oneDecimal()} " +
+                "发送帧率=${s.sendFps.oneDecimal()} 写入=${s.writeMs.oneDecimal()}ms 写入P95=${s.writeP95Ms}ms " +
+                "借用画面=${s.borrowedFrames} 缓冲复制=${s.canvasCopies} 复用JPEG=${s.reusedJpegs} 本地预览=${s.previewFps.oneDecimal()} " +
+                "最近确认=${a.latestMs}ms " +
+                "解码帧率=${adapter.currentLink().decodedFps?.oneDecimal() ?: "—"} " +
+                "回执频率=${s.confirmedHz.oneDecimal()}Hz GC=${s.gcCount}"
             diagnostics.record(summary)
             android.util.Log.i("ClusterDiagnostics", summary)
         }
@@ -1170,6 +1244,7 @@ object ClusterHubRuntime {
         val p = _l31VisualPrefs.value
         val m = onlineMusicClient.snapshotFlow.value
         val ns = _navSnapshot.value
+        val usb = usbLink.value
         val usesNav = _activeTheme.value?.let { it.usesNavigationWidgets || isNavVectorTheme(it) } == true
         return "link(10010=${l.port10010Connected},10011=${l.port10011Connected},fresh=${l.vehicleFresh}," +
             "anim=${l.animDone},allow=${l.allowDisp},disp=${l.dispMode},session=${l.sessionReady}) " +
@@ -1185,6 +1260,7 @@ object ClusterHubRuntime {
             "mode=${ns.mode.name},aidl=${ns.diagnostics.aidlPackets},bcast=${ns.diagnostics.broadcastPackets}," +
             "fullPreview=${_fullWidthNavPreview.value}) " +
             (if (::djiNavMap.isInitialized) "${djiNavMap.statusSummary()} " else "") +
+            "usb(iface=${usb.interfaceName ?: "-"},mbps=${usb.mbps ?: "-"},slow=${usb.slow}) " +
             "whitelist=${_whitelistEnabled.value} " +
             "lamps(${activeLabels.size + extraKeys.size})=[$allLampText]"
     }

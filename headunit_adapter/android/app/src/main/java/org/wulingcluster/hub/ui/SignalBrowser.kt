@@ -11,6 +11,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,19 +45,24 @@ internal fun SignalBrowser() {
         }.keys.toList()
     }
     // The job exists only while the dialog is open. Do not request navigation or start a music service.
-    val rows by produceState<List<SignalReadings.Reading>>(emptyList(), keys) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val rows by produceState<List<SignalReadings.Reading>>(emptyList(), keys, lifecycle) {
         value = emptyList()
-        while (true) {
-            value = withContext(Dispatchers.Default) {
-                val state = Hub.vehicle.value
-                val vehicle = if (Hub.link.value.matches(state)) state else state.copy(vehicleFresh = false)
-                SignalReadings.sample(vehicle, Hub.navSnapshot.value, Hub.onlineMusicClient.snapshotMusic(),
-                    SystemClock.elapsedRealtime(), keys, Hub.l31VisualPrefs.value)
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                value = withContext(Dispatchers.Default) {
+                    val state = Hub.vehicle.value
+                    val vehicle = if (Hub.link.value.matches(state)) state else state.copy(vehicleFresh = false)
+                    SignalReadings.sample(vehicle, Hub.navSnapshot.value, Hub.onlineMusicClient.snapshotMusic(),
+                        SystemClock.elapsedRealtime(), keys, Hub.l31VisualPrefs.value)
+                }
+                delay(1000)
             }
-            delay(1000)
         }
     }
-    val visible = if (availableOnly) rows.filter { it.value != null } else rows
+    val visible = remember(availableOnly, rows) {
+        if (availableOnly) rows.filter { it.value != null } else rows
+    }
     StudioDialog("主题数据 · 每秒取样", { open = false }) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {

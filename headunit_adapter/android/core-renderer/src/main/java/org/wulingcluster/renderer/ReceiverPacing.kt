@@ -32,12 +32,12 @@ internal class ReceiverPacing {
         detailReady = false
     }
 
-    fun fps(request: Int): Int = minOf(request, if (tier == 0) highRates[rateIndex] else fpsCaps[tier])
+    fun fps(request: Int): Int = request.coerceIn(ClusterCompositorEngine.MIN_DYNAMIC_FPS, highRates[rateIndex])
     fun quality(request: Int): Int =
         minOf(request, if (tier == 0) JpegBudgetController.MAX_QUALITY else dynamicQuality[tier])
 
     /** Motion never promotes to a still frame just because one ACK arrived quickly.
-     * Keep manual requests as ceilings, including small UI scenes at the 25 fps tier. */
+     * Keep manual requests as ceilings, including small UI scenes at the first congestion tier. */
     fun targetQuality(request: Int, lightweight: Boolean): Int = when {
         request == ClusterCompositorEngine.AUTO_JPEG_QUALITY -> dynamicQuality[tier]
         lightweight && tier == 1 -> minOf(request, REDUCED_STILL_QUALITY)
@@ -85,8 +85,8 @@ internal class ReceiverPacing {
             bytes in 1..MAX_DETAIL_BYTES && elapsedMs < slowMs[1] && ackP75Ms < slowMs[1]
     }
 
-    // Adjust cadence independently of JPEG quality. The low-rate congestion tiers
-    // retain precedence, even if a burst would have skipped several high-rate steps.
+    // Congestion still reduces JPEG quality, but holds the target cadence at its floor.
+    // A busy sender can deliver less than this target without building an unbounded queue.
     private fun adjustHighRate() {
         if (tier > 0) {
             rateIndex = highRates.lastIndex
@@ -114,14 +114,15 @@ internal class ReceiverPacing {
 
     companion object {
         private const val WINDOW = 16
-        private val highRates = intArrayOf(ClusterCompositorEngine.MAX_DYNAMIC_FPS, 50, 45, 40, 35, 30)
+        private val highRates = intArrayOf(
+            ClusterCompositorEngine.MAX_DYNAMIC_FPS, 50, 45, 40, 35, ClusterCompositorEngine.MIN_DYNAMIC_FPS,
+        )
         // Keep the producer slightly ahead of the measured receiver. Separated
         // entry/exit thresholds prevent adjacent rates oscillating on 1 ms jitter.
         private val downMs = longArrayOf(20, 23, 26, 29, 34)
         private val upMs = longArrayOf(17, 20, 23, 26, 30)
         const val MAX_DETAIL_BYTES = 160 * 1024
         private const val REDUCED_STILL_QUALITY = 92
-        private val fpsCaps = intArrayOf(ClusterCompositorEngine.MAX_DYNAMIC_FPS, 25, 20, 15, 10)
         private val dynamicQuality = intArrayOf(JpegBudgetController.DEFAULT_QUALITY, 86, 82, 78, 72)
         private val slowMs = longArrayOf(48, 68, 100, 160)
         private val recoverMs = longArrayOf(0, 38, 52, 75, 115)

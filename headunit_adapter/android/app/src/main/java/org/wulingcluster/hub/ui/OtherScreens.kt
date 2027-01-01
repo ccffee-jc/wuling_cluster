@@ -23,7 +23,6 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +37,8 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import org.wulingcluster.hub.ClusterHubRuntime
 import org.wulingcluster.hub.ProjectionPreferences
+import org.wulingcluster.hub.timingDetails
+import org.wulingcluster.protocol.ClusterLinkSnapshot
 import org.wulingcluster.protocol.TargetRegistry
 import org.wulingcluster.protocol.Xg10Protocol
 import org.wulingcluster.renderer.ClusterCompositorEngine
@@ -50,7 +51,7 @@ import org.wulingcluster.theme.RuntimeSignals
 
 @Composable
 fun VideoLayersScreen() {
-    val layers by ClusterHubRuntime.videoLayers.collectAsState()
+    val layers by ClusterHubRuntime.videoLayers.collectWhileStarted()
 
     Column(
         modifier = Modifier
@@ -129,11 +130,11 @@ fun VideoLayersScreen() {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DataBusScreen() {
-    val vehicle by ClusterHubRuntime.vehicle.collectAsState()
-    val link by ClusterHubRuntime.link.collectAsState()
+    val vehicle by ClusterHubRuntime.vehicle.collectWhileStarted()
+    val link by ClusterHubRuntime.link.collectWhileStarted(::sameVehicleLink)
     val fresh = link.matches(vehicle)
-    val subscribers by ClusterHubRuntime.subscriberNames.collectAsState()
-    val wsCount by ClusterHubRuntime.wsClientCount.collectAsState()
+    val subscribers by ClusterHubRuntime.subscriberNames.collectWhileStarted()
+    val wsCount by ClusterHubRuntime.wsClientCount.collectWhileStarted()
 
     Column(
         modifier = Modifier
@@ -279,19 +280,65 @@ private fun InstrumentDiagnostics(sample: StandardVehicleState) {
     }
 }
 
+// Socket writes update link counters on every frame. Recompose only the reader of
+// a changed field, leaving the controls and the log list independent of that clock.
+internal fun sameVehicleLink(a: ClusterLinkSnapshot, b: ClusterLinkSnapshot) =
+    a.vehicleFresh == b.vehicleFresh && a.deviceInfo.modelId == b.deviceInfo.modelId &&
+        a.sessionReady == b.sessionReady
+
+internal fun sameConnectionSettings(a: ClusterLinkSnapshot, b: ClusterLinkSnapshot) =
+    a.vehicleFresh == b.vehicleFresh && a.deviceInfo == b.deviceInfo &&
+        a.port10010Connected == b.port10010Connected && a.port10011Connected == b.port10011Connected &&
+        a.remote10010 == b.remote10010 && a.remote10011 == b.remote10011
+
+internal fun sameRenderLink(a: ClusterLinkSnapshot, b: ClusterLinkSnapshot) =
+    a.decodedFps == b.decodedFps && a.restartSupport == b.restartSupport
+
+@Composable
+private fun InstrumentCounters() {
+    val link by ClusterHubRuntime.link.collectWhileStarted { a, b ->
+        a.clusterDecodedFrames == b.clusterDecodedFrames && a.clusterErrFrames == b.clusterErrFrames
+    }
+    KeyVal("累计解码 / 错误帧", "${link.clusterDecodedFrames} / ${link.clusterErrFrames}")
+}
+
+@Composable
+private fun InstrumentUsbDiagnostics() {
+    val usb by ClusterHubRuntime.usbLink.collectWhileStarted()
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("仪表 USB 协商速率", color = BizColors.TextSecondary, fontSize = 15.sp)
+            Text(
+                usb.summary,
+                color = if (usb.slow) BizColors.Warn else BizColors.TextPrimary,
+                fontWeight = if (usb.slow) FontWeight.SemiBold else FontWeight.Normal,
+                fontSize = 15.sp,
+            )
+        }
+        if (usb.detail.isNotBlank()) {
+            Text(
+                usb.detail,
+                color = if (usb.slow) BizColors.Warn else BizColors.TextSecondary,
+                fontSize = 12.sp, lineHeight = 17.sp,
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen() {
-    val link by ClusterHubRuntime.link.collectAsState()
-    val logs by ClusterHubRuntime.logs.collectAsState()
-    val whitelist by ClusterHubRuntime.whitelistEnabled.collectAsState()
-    val targetSelection by ClusterHubRuntime.targetSelection.collectAsState()
+    val link by ClusterHubRuntime.link.collectWhileStarted(::sameConnectionSettings)
+    val logs by ClusterHubRuntime.logs.collectWhileStarted()
+    val whitelist by ClusterHubRuntime.whitelistEnabled.collectWhileStarted()
+    val targetSelection by ClusterHubRuntime.targetSelection.collectWhileStarted()
     val auto = ClusterCompositorEngine.AUTO_JPEG_QUALITY
     var quality by remember { mutableIntStateOf(ClusterHubRuntime.compositor.jpegQuality) }
     var manualQuality by remember {
         mutableIntStateOf(if (quality == auto) ClusterHubRuntime.lastManualJpegQuality else quality)
     }
     var targetFps by remember { mutableIntStateOf(ClusterHubRuntime.compositor.targetFps) }
+    val fixedDrawFps by ClusterHubRuntime.fixedDrawFps.collectWhileStarted()
 
     Column(
         modifier = Modifier
@@ -299,7 +346,11 @@ fun SettingsScreen() {
             .padding(22.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        // 在低分辨率横屏上，设置和采样区都可以独立滚动。
+        Row(
+            modifier = Modifier.fillMaxWidth().weight(2f, fill = false).verticalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
             BizCard(modifier = Modifier.weight(1f)) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -313,7 +364,8 @@ fun SettingsScreen() {
                     KeyVal(if (current?.modelId == "EQ100") "仪表标识" else "仪表软件号", current?.swVersion?.takeIf { it.isNotBlank() } ?: "—")
                     KeyVal("10010 端口", if (link.port10010Connected) "已连 (${link.remote10010})" else "监听等待中")
                     KeyVal("10011 端口", if (link.port10011Connected) "已连 (${link.remote10011})" else "监听等待中")
-                    KeyVal("累计解码 / 错误帧", "${link.clusterDecodedFrames} / ${link.clusterErrFrames}")
+                    InstrumentUsbDiagnostics()
+                    InstrumentCounters()
                     Spacer(Modifier.height(4.dp))
                     Text("多固件车型档案（一个 App 适配多个仪表固件）", color = BizColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -339,7 +391,7 @@ fun SettingsScreen() {
                         lineHeight = 16.sp,
                     )
                     Spacer(Modifier.height(4.dp))
-                    val amapMode by ClusterHubRuntime.amapProtocolMode.collectAsState()
+                    val amapMode by ClusterHubRuntime.amapProtocolMode.collectWhileStarted()
                     Text("官方高德 AIDL 版本（标准广播自动识别）", color = BizColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         org.wulingcluster.hub.nav.AmapProtocolVersion.entries.forEach { v ->
@@ -365,17 +417,34 @@ fun SettingsScreen() {
             BizCard(modifier = Modifier.weight(1f)) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("编码性能与访问安全", color = BizColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    KeyVal("目标输出帧率", "$targetFps fps")
-                    Slider(
-                        value = targetFps.toFloat(),
-                        onValueChange = {
-                            targetFps = it.roundToInt()
-                            ClusterHubRuntime.compositor.targetFps = targetFps
-                        },
-                        onValueChangeFinished = ClusterHubRuntime::saveEncodingPreferences,
-                        valueRange = ProjectionPreferences.MIN_TARGET_FPS.toFloat()..ClusterCompositorEngine.MAX_DYNAMIC_FPS.toFloat(),
-                        colors = SliderDefaults.colors(thumbColor = BizColors.Accent, activeTrackColor = BizColors.Accent),
-                    )
+                    Text("绘制模式", color = BizColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (fps in listOf(0, 30, 60)) {
+                            BizOutlineButton(
+                                text = if (fps == 0) "自动" else "固定 $fps FPS",
+                                active = fixedDrawFps == fps,
+                                onClick = { ClusterHubRuntime.setDrawMode(fps) },
+                            )
+                        }
+                    }
+                    if (fixedDrawFps == 0) {
+                        KeyVal("自动模式帧率上限", "$targetFps fps")
+                        Slider(
+                            value = targetFps.toFloat(),
+                            onValueChange = {
+                                targetFps = it.roundToInt()
+                                ClusterHubRuntime.compositor.targetFps = targetFps
+                            },
+                            onValueChangeFinished = ClusterHubRuntime::saveEncodingPreferences,
+                            valueRange = ProjectionPreferences.MIN_TARGET_FPS.toFloat()..ClusterCompositorEngine.MAX_DYNAMIC_FPS.toFloat(),
+                            colors = SliderDefaults.colors(thumbColor = BizColors.Accent, activeTrackColor = BizColors.Accent),
+                        )
+                    } else {
+                        Text(
+                            "适用于所有全屏投屏主题。默认固定 30 FPS，静止画面按需刷新。发送拥堵时保留最新待发画面，过热时仍会降载。仪表实际帧率请看“仪表解码”。",
+                            color = BizColors.TextSecondary, fontSize = 12.sp, lineHeight = 17.sp,
+                        )
+                    }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(
@@ -454,32 +523,70 @@ fun SettingsScreen() {
 
 @Composable
 private fun RenderDiagnostics() {
-    val history by ClusterHubRuntime.renderStats.collectAsState()
+    val history by ClusterHubRuntime.renderStats.collectWhileStarted()
     val stats = history.lastOrNull() ?: return
-    val link by ClusterHubRuntime.link.collectAsState()
+    val link by ClusterHubRuntime.link.collectWhileStarted(::sameRenderLink)
     val d = stats.delivery
     fun latency(count: Long, p95: Long, p99: Long) = if (count == 0L) "—" else "$p95/$p99 ms"
     val ack = if (d.ackSamples == 0L) "—" else "${d.ackP95Ms} ms"
     val confirmed = stats.confirmation
-    val ackP75 = if (confirmed.paced && d.ackSamples > 0L) "${stats.ackP75Ms} ms" else "—"
+    val confirming = confirmed.sampled || confirmed.paced
+    val ackP75 = if (confirming && d.ackSamples > 0L && stats.ackP75Ms > 0L) "${stats.ackP75Ms} ms" else "—"
+    fun Float.oneDecimal() = "%.1f".format(java.util.Locale.ROOT, this)
+    val decoded = link.decodedFps?.let { "${it.oneDecimal()} fps" } ?: "—"
+    val mode = if (stats.fixedDrawFps == 0) "自动" else "固定 ${stats.fixedDrawFps} FPS"
+    val protection = if (stats.thermalLimited) "    系统高温保护" else ""
+    Text(
+        "绘制模式  $mode    绘制上限 ${stats.frameLimit} fps$protection\n" +
+            "绘制 ${stats.drawFps.oneDecimal()} fps    编码 ${stats.encodeFps.oneDecimal()} fps    " +
+            "发送 ${stats.sendFps.oneDecimal()} fps    仪表解码 $decoded    编码前合并 ${stats.drawDrops} 帧",
+        color = if (stats.thermalLimited) BizColors.Warn else BizColors.TextPrimary,
+        fontSize = 15.sp,
+    )
+    if (stats.wallpaperLimit >= 0) {
+        val limit = if (stats.wallpaperLimit == 0) "静态封面" else "上限 ${stats.wallpaperLimit} fps"
+        Text(
+            "壁纸取帧  $limit    源视频解码 ${stats.videoDecodeFps.oneDecimal()} fps    " +
+                "按目标跳过 ${stats.wallpaperVideo?.cadence ?: 0} 帧",
+            color = BizColors.TextPrimary, fontSize = 14.sp,
+        )
+        stats.wallpaperVideo?.let { video ->
+            Text(
+                "其他未显示帧    过期 ${video.late}    " +
+                    "新帧替换 ${video.replaced}    取消 ${video.cancelled}",
+                color = BizColors.TextSecondary, fontSize = 14.sp,
+            )
+            val stages = video.timingDetails()
+            if (stages.isNotEmpty()) {
+                Text(
+                    "每帧平均耗时（${video.path}）    $stages",
+                    color = BizColors.TextSecondary, fontSize = 14.sp,
+                )
+            }
+        }
+    }
     val tier = when (stats.loadTier) { 0 -> "正常"; 1 -> "减载"; else -> "保留关键动态" }
     Text(
         "车况变化至写出  P95/P99（最近 128 次）  ·  $tier\n" +
             "转向 ${latency(d.turnSamples, d.turnP95Ms, d.turnP99Ms)}  覆盖 ${d.turnMissed} 次    " +
             "关键车况 ${latency(d.criticalSamples, d.criticalP95Ms, d.criticalP99Ms)}  覆盖 ${d.criticalMissed} 次\n" +
-            "视频确认 P75（近 16 帧）$ackP75    P95（近 128 帧）$ack\n" +
+            "视频回执 P75（近 16 次）$ackP75    P95（近 128 次）$ack\n" +
             "发送失败 ${d.sendFailures} 次    输入最大间隔 ${d.inputGapPeakMs} ms",
         color = BizColors.TextPrimary, fontSize = 14.sp,
     )
-    if (confirmed.paced || confirmed.timeouts > 0 || confirmed.rejects > 0) {
+    if (confirming || confirmed.timeouts > 0 || confirmed.rejects > 0) {
+        val policy = when {
+            confirmed.sampled -> "逐帧确认关闭 · 抽样回执"
+            confirmed.paced -> "逐帧确认开启"
+            else -> "确认暂停"
+        }
         Text(
             "接收至仪表确认 P95/P99    转向 ${latency(confirmed.turnSamples, confirmed.turnP95Ms, confirmed.turnP99Ms)}    " +
                 "关键车况 ${latency(confirmed.criticalSamples, confirmed.criticalP95Ms, confirmed.criticalP99Ms)}\n" +
-                "逐帧确认 ${if (confirmed.paced) "开启" else "暂停"}    未确认 ${confirmed.outstanding} 帧    " +
-                "已等 ${confirmed.waitingMs} ms    上帧 ${confirmed.lastBytes} B    " +
+                "$policy    待回执 ${confirmed.outstanding} 帧    " +
+                "最久等待 ${confirmed.waitingMs} ms    上帧 ${confirmed.lastBytes} B    " +
                 "超时 ${confirmed.timeouts} 次    拒绝 ${confirmed.rejects} 次\n" +
-                "确认 ${"%.1f".format(java.util.Locale.ROOT, stats.confirmedHz)} fps    " +
-                "调速档位 ${stats.pacingTier}    普通帧上限 ${stats.frameLimit} fps    质量上限 ${stats.qualityLimit}\n" +
+                "回执 ${stats.confirmedHz.oneDecimal()} Hz    调速档位 ${stats.pacingTier}    质量上限 ${stats.qualityLimit}\n" +
                 "已发基础质量 ${stats.sentQuality.takeIf { it > 0 } ?: "—"}    " +
                     when {
                         stats.protectedBlocks > 0 -> "灯区 100（${stats.protectedBlocks} 块）"
@@ -496,7 +603,8 @@ private fun RenderDiagnostics() {
     }
     Text(
         "编码路径 ${stats.backend}    画质阶段 $phase    " +
-            "本秒预编 ${stats.preEncodedFrames} 帧    覆写 ${stats.preEncodeOverwrites} 帧",
+            "借用画面 ${stats.borrowedFrames} 帧    缓冲复制 ${stats.canvasCopies} 帧\n" +
+            "复用 JPEG ${stats.reusedJpegs} 帧    本秒预编 ${stats.preEncodedFrames} 帧    覆写 ${stats.preEncodeOverwrites} 帧",
         color = BizColors.TextPrimary, fontSize = 14.sp,
     )
     Text(
@@ -507,7 +615,7 @@ private fun RenderDiagnostics() {
             "重编/失败 ${stats.retries}/${stats.encodeFailures}    替换或丢弃 ${stats.replaced} 帧",
         color = BizColors.TextSecondary, fontSize = 14.sp,
     )
-    val encoder = if (org.wulingcluster.renderer.NativeYuvConverter.jpegMode() == 3)
+    val encoder = if (remember { org.wulingcluster.renderer.NativeYuvConverter.jpegMode() == 3 })
         link.restartSupport.label else "常规编码"
     Text(
         "分段 JPEG · $encoder    最近一秒局部绘制 ${stats.partialFrames} 帧    " +
@@ -515,13 +623,11 @@ private fun RenderDiagnostics() {
             "重编 ${stats.encodedStrips}/${stats.candidateStrips} 段    跳过重复 ${stats.skippedFrames} 帧",
         color = BizColors.TextSecondary, fontSize = 14.sp,
     )
-    fun Float.oneDecimal() = "%.1f".format(java.util.Locale.ROOT, this)
     val peak = history.maxOf { it.cpuPercent }
     val maxWrite = history.maxOf { it.longestWriteMs }
     Text(
         "进程 CPU ${stats.cpuPercent.oneDecimal()}%（单核计，近 60 秒峰值 ${peak.oneDecimal()}%）    " +
-            "车况 ${stats.vehicleHz.oneDecimal()} Hz    绘制 ${stats.drawFps.oneDecimal()} fps    " +
-            "发送 ${stats.sendFps.oneDecimal()} fps    预览 ${stats.previewFps.oneDecimal()} fps    " +
+            "车况 ${stats.vehicleHz.oneDecimal()} Hz    预览 ${stats.previewFps.oneDecimal()} fps    " +
             "保活 ${stats.pingCount} 次    GC ${stats.gcCount} 次",
         color = BizColors.TextPrimary, fontSize = 15.sp,
     )

@@ -36,14 +36,14 @@ python -B "$tool" list conditions 跟车
 python -B "$tool" list lamps
 ```
 
-- APP 的 98 个固定入口共用 `list components`。含 9 个基础节点、多状态图片、1 个车速组预设、7 种图形、47 个原生仪表和 33 个官方模板。`list basic`、`list shapes`、`list instruments`、`list templates` 可分开查。当前源码目录含 574 个数据绑定、389 个数值源、266 个固定条件和 8 种条件表达式。新加的宝骏信号需要配套基座，旧版应用可用范围请以对应版本的目录为准。
+- APP 的 99 个固定入口共用 `list components`。含 9 个基础节点、多状态图片、1 个车速组预设、7 种图形、48 个原生仪表和 33 个官方模板。`list basic`、`list shapes`、`list instruments`、`list templates` 可分开查。当前源码目录含 574 个数据绑定、389 个数值源、266 个固定条件和 8 种条件表达式。新加的宝骏信号需要配套基座，旧版应用可用范围请以对应版本的目录为准。
 - 要编辑组件内部时先读 [分层、状态与行为](references/layers.md)。用 `add 草稿 TPL_MUSIC --id song` 直接生成可编辑音乐卡片，用 `expand 草稿 节点ID` 转换已有原生仪表。用 `tree 草稿 --root song` 取得真实子 ID，再 `edit`。保持原生布局更新时用 `MUSIC`。单独做一张卡片用 `new-component`，成组复用用 `group`、`fit`、`resize`、`save-component`、`insert`。图形、状态、行为和角色色可用 `--state`、`--motion`、`--effects`、`--role` 调整。
 - `list categories` 统计当前信号目录。按 `--category` 查各类 `signals` 和 `numeric`，用 `list conditions` 查固定条件与模板。参考 [信号、条件和素材联动](references/signals.md) 区分仪表、导航、媒体与 App 状态。主题只展示 App 公开的数据，无法直接调用所有 App 功能。区分目录支持、模拟验证与实车实际提供。
 - `variant 工作目录 F410S` 复制主布局作为单独的云海变体。按实时车型切换局部内容用 `--condition model:F410S`，云朵全布局用 `variant 工作目录 EQ100`，局部用 `--condition model:EQ100`，贯穿灯用 `--condition state:eq100_ambient`。云朵按纯电设计。
 - `add` 将组件直接加入草稿。`node` 仅打印 JSON，模板与 `SPEED_GROUP` 返回节点数组，单节点返回对象。重复添加同一组件时自动生成不同 ID，显式 ID 重名会报错。
 - `edit` 修改原节点。`edit --replace` 换成任意单节点基础、图形或仪表组件并保留位置和条件。`--set` 可重复指定属性，`--parent` 指定父级，`--page` 和 `--condition` 控制显示。`skin` 可给独立车模导入整套车身与门灯素材。
-- `wallpaper` 给 `BACKGROUND` 或 `NAV_BACKDROP` 设置纯色、渐变、图片及 MP4 壁纸。支持无损裁剪、调色、遮罩、日夜和驾驶状态联动。MP4 需要独立封面。当前支持 5、10、15、20、30、45、60 FPS，默认 15。用 [壁纸工具](references/wallpaper.md) 区分素材上限、App 投屏目标、编辑器预览和实车表现。
-- 用户需要观察投屏时，按[投屏性能读数](references/signals.md#投屏性能读数)分别绑定当前上限、绘制、发送和确认频率。主题不能设置整机帧率或 JPEG 质量。可给 `render_theme.py` 加 `--performance-samples` 检查两组模拟数值的排版。
+- `wallpaper` 给 `BACKGROUND` 或 `NAV_BACKDROP` 设置纯色、渐变、图片及 MP4 壁纸。支持无损裁剪、调色、遮罩、日夜和驾驶状态联动。MP4 需要独立封面。当前支持 5、10、15、20、30、45、60 FPS，默认 15。用 [壁纸工具](references/wallpaper.md) 区分素材、节点帧率、绘制模式和实车表现。当前基座首次投屏默认固定 30 FPS，已选的自动、固定 30 或固定 60 保留。App 导入高帧率视频时可另生成无声的 30 FPS 副本，原文件保留。固定档支持符合条件的 29.97、30 FPS 和高帧率视频直接读取 YUV。用[投屏性能读数](references/signals.md#投屏性能读数)核对实际取帧路径、缓存和灯区保护。
+- 用户需要观察投屏时，按[投屏性能读数](references/signals.md#投屏性能读数)分别绑定绘制目标、实际绘制、发送和回执频率。主题不能切换绘制模式或设置 JPEG 质量。可给 `render_theme.py` 加 `--performance-samples` 检查两组模拟数值的排版。
 - 生成工作流程、属性、分组、素材、分页规则见 [编辑器用法](references/studio.md) 和 [数据与布局规则](references/authoring.md)。大批量生成时可深拷贝 `references/studio.json` 的 `basic`、`states`、`presets` 和 `references/catalog.json` 的 `components`、`shapes`。UTF-8 写回，保持 ID 唯一和正确的父子关系。
 - 场景壁纸至少需要运行时 3、App 1.0.2（10002）。新绘制层、状态行为、角色色、告警与副舱信号、云朵专用资料、油表比例、能量流数据绑定或新增油耗绑定需要运行时 4、App 1.0.4（10004）或更高版本。原生 `ENERGY_FLOW`、上/下第 2 至 4 句歌词和歌词省略号需要运行时 5，最低基座版本号仍为 10004。打包按主布局、全部变体和必需信号提升清单下限。45、60 FPS 壁纸另需核实目标基座的实际选项。
 

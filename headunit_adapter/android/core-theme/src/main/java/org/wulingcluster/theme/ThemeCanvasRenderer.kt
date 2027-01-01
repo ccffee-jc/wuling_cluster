@@ -77,6 +77,7 @@ class ThemeCanvasRenderer {
     private var previewScene: Scene? = null
     private var previewTime = 0L
     private val wallpapers = WallpaperLayers()
+    private val videoDecor = VideoDecorCache()
 
     /** Explicit editor preview only. Ordinary exports and thumbnails always use the poster. */
     fun setWallpaperPreview(style: WallpaperStyle?, bitmap: Bitmap?) = wallpapers.setPreview(style, bitmap)
@@ -346,6 +347,7 @@ class ThemeCanvasRenderer {
         l31Renderer.clearCache()
         components.clear()
         wallpapers.clear()
+        videoDecor.clear()
     }
 
     fun clearCache() {
@@ -597,14 +599,27 @@ class ThemeCanvasRenderer {
         safetyOverlay: Boolean,
         scratchOnly: Boolean = false,
         lampOnlySafety: Boolean = false,
+        reuseVideoDecor: Boolean = false,
         video: (Canvas) -> T,
     ): T {
+        val reuse = reuseVideoDecor && damage.full && !scratchOnly && live === frame &&
+            videoDecor.coversCanvas(canvas, frame, state.themeDark)
         if (damage.full) {
-            renderLive(canvas, frame, state, false)
+            if (reuse) {
+                // The first normal node covers the entire base. Leave baseDirty untouched
+                // so the first fallback after a page change rebuilds the proper backdrop.
+                renderOverVideo(canvas, frame, state, safety = false)
+            } else renderLive(canvas, frame, state, false)
             drawLegacyMusicOverlay(canvas, frame, state)
-            if (!safetyOverlay) renderLive(canvas, frame, state, true)
+            if (!safetyOverlay) {
+                if (reuse) renderOverVideo(canvas, frame, state, safety = true)
+                else renderLive(canvas, frame, state, true)
+            }
             val result = video(canvas)
-            if (safetyOverlay) renderLive(canvas, frame, state, true, lampOnlySafety)
+            if (safetyOverlay) {
+                if (reuse && !lampOnlySafety) renderOverVideo(canvas, frame, state, safety = true)
+                else renderLive(canvas, frame, state, true, lampOnlySafety)
+            }
             return result
         }
         val paintMusic = touchesMusicOverlay(frame, damage)
@@ -673,6 +688,22 @@ class ThemeCanvasRenderer {
             if (w.topSafety) safetyPatch.add(w) else normalPatch.add(w)
         }
         return fits
+    }
+
+    private fun renderOverVideo(canvas: Canvas, frame: LiveScene, state: StandardVehicleState, safety: Boolean) {
+        frame.activateBindings()
+        for (w in if (safety) frame.safety else frame.normal) {
+            val cached = when (w.type) {
+                WidgetType.BACKGROUND -> !safety && videoDecor.draw(canvas, w) { layer ->
+                    drawItem(layer, frame.theme, w, state, guides = false)
+                }
+                WidgetType.INSTRUMENT -> videoDecor.drawCard(canvas, w, state) { layer ->
+                    drawItem(layer, frame.theme, w, state, guides = false)
+                }
+                else -> false
+            }
+            if (!cached) drawItem(canvas, frame.theme, w, state, guides = false)
+        }
     }
 
     fun renderLive(

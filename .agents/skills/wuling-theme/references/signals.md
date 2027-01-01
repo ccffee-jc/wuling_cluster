@@ -28,19 +28,33 @@ python -B "$tool" list lamps
 
 | 要观察什么 | 字段与读法 |
 | --- | --- |
-| 上限与输入 | `app.frameLimit` 为当前普通帧上限，随调速变化。`app.vehicleHz` 为车况输入频率，`app.windowMs` 为本次渲染统计窗口的毫秒数。 |
+| 绘制目标与输入 | `app.frameLimit` 表示当前绘制调度目标。自动模式随调速变化，固定模式正常运行时为 30 或 60。单看这个数无法判断用户选择的模式。`app.vehicleHz` 为车况输入频率，`app.windowMs` 为本次渲染统计窗口的毫秒数。 |
 | 绘制与发送 | `app.drawFps`、`app.sendFps`、`app.previewFps` 分别统计绘制、成功写出和本机预览。`app.outputFps` 由协议层另按发送窗口计算。两处发送读数的采样时刻可能不同。 |
-| 仪表确认 | `app.confirmation.paced` 为 1 时启用逐帧确认。`app.confirmedHz` 为每秒收到的确认数，`app.confirmation.outstanding` 为待确认帧数，`app.confirmation.waitingMs` 为当前等待时间，`app.confirmation.latestMs` 为最近一次确认耗时。确认频率不能直接代表屏幕刷新率。 |
+| 仪表确认 | `app.confirmation.paced` 为 1 时启用逐帧确认。本地抽样测试版全屏主题下为 0，仍有回执。`app.confirmedHz` 为每秒收到的有效回执数，`app.confirmation.outstanding` 为等待回执的帧数，`app.confirmation.waitingMs` 为当前等待时间，`app.confirmation.latestMs` 为最近一次确认耗时。 |
 | 延迟与故障 | 结合 `app.delivery.ackSamples` 读 `app.delivery.ackP95Ms`。转向灯变化从接收到写出、到仪表确认分别看 `app.delivery.turnP95Ms`、`app.confirmation.turnP95Ms`。先核对对应的 `app.delivery.turnSamples`、`app.confirmation.turnSamples` 大于 0。另看 `app.delivery.sendFailures`、`app.confirmation.timeouts`、`app.confirmation.rejects`。 |
 | 负载与画质 | `app.cpuPercent`、`app.frameP95Ms`、`app.encodeMs`、`app.writeP95Ms` 分别看进程 CPU、帧耗时、编码和写入。`app.loadTier` 是本地降载等级。`app.qualityLimit` 为质量上限，`app.sentQuality` 为已发基础质量。`app.protectedBlocks` 正数表示灯区 Q100 块数，0 表示无保护块，负数表示本帧灯区随整帧降级。 |
 
 `app.sentFrames`、`app.clusterDecodedFrames`、`app.confirmation.total` 和 `app.confirmation.lastAtMs` 虽然显示数字，目录仅支持文字绑定。确认耗时 P75、接收端调速档位、编码路径、静止精修及预编码和覆写次数可在 App 诊断中核对，当前没有对应主题字段。
 
-以下示例只打印节点。首个用上限作为文字标签，第二个在逐帧确认开启时展示确认频率，第三个显示累计确认数。需要过滤缺值时，可在父组再加 `has:app.confirmedHz`。
+抽样测试版的连续普通画面每两帧请求一次回执，首帧、转向等关键变化、分段编码探测和静止精修单独确认。不能将回执频率直接翻倍推算实际帧率。诊断页的「仪表解码」按仪表两次上报的累计解码帧数差和运行时间差计算。首次采样、断连或数据过期时显示「—」。此读数与屏幕物理刷新率有区别，目前仅供 App 诊断使用。
+
+主题里的 `app.*` 性能文字约每秒采样一次。若视频停在封面且车况稳定，性能文字本身可能成为主要的重绘来源。`app.frameLimit` 表示当前绘制上限，空闲为 0，仅本机预览时为 10。进程 CPU 的 100% 对应一个逻辑核。灯区 Q100 和整图 JPEG 质量分别统计。
+
+在固定档全屏视频上，静态刻度和未变化的原生胎压、能源卡可复用已画好的像素。车况变化时更新相应卡片，胎压告警、低电量和低油状态直接重绘对应卡片。车速、转向和告警继续使用实时数据。ARM64 设备可在 JPEG 编码时批量跳过量化为零的系数，灯区仍按 Q100 保护。比较 CPU 时请同时检查已发质量、保护块数和实际发送帧率。
+
+以下读数仅在 App 诊断中提供，没有新增主题绑定。
+
+- 分别比较源视频解码、壁纸取帧上限、绘制、编码、发送和仪表解码。按目标跳过表示按时间戳抽帧，例如 60 帧原片在固定 30 档正常播放。过期、新帧替换和取消另计。可对比 YUV 或 GL 的分项耗时。
+- 编码前合并、借用画面、缓冲复制和复用 JPEG 用来检查重复工作。复用 JPEG 要求整幅转换后的亮度、色度、灯区掩码与画质均一致，复用次数与实际压缩次数分开计算。大范围变化后短暂跳过比较，继续正常编码。借用期间局部重画可能需要复制旧画面。对比各项时保持主题、帧率和画质一致。
+- 仪表 USB 检测只读取当前连接对应的接口，无法读取时显示原因。持续检测到 12 或 1.5 Mbps 时提示检查连接，不会自动复位。协商到 480 Mbps 仍需核对发送和仪表解码帧率。
+
+以下示例只打印节点。分别显示调度目标、绘制、发送、回执频率和累计确认数。用 `has:app.confirmedHz` 过滤缺值可以兼容抽样和逐帧两种模式。
 
 ```powershell
-python -B "$tool" node TEXT --bind app.frameLimit --condition has:app.frameLimit --set "format=上限 %s fps"
-python -B "$tool" node TEXT --bind app.confirmedHz --condition eq:app.confirmation.paced:1 --set "format=确认 %s 帧/秒"
+python -B "$tool" node TEXT --bind app.frameLimit --condition has:app.frameLimit --set "format=目标 %s fps"
+python -B "$tool" node TEXT --bind app.drawFps --condition has:app.drawFps --set "format=绘制 %s fps"
+python -B "$tool" node TEXT --bind app.sendFps --condition has:app.sendFps --set "format=发送 %s fps"
+python -B "$tool" node TEXT --bind app.confirmedHz --condition has:app.confirmedHz --set "format=回执 %s Hz"
 python -B "$tool" node TEXT --bind app.confirmation.total --condition has:app.confirmation.total
 ```
 

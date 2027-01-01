@@ -17,4 +17,6 @@ data class ConfirmationStats(
     val lastBytes: Int = 0,
     val timeouts: Long = 0,
     val rejects: Long = 0,
+    /** A subset of images requests a reply. The count is a sample rate, not decoded FPS. */
+    val sampled: Boolean = false,
 )

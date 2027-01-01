@@ -3,6 +3,7 @@ package org.wulingcluster.renderer
 import android.os.Debug
 import android.os.Process
 import java.util.concurrent.atomic.AtomicInteger
+import org.wulingcluster.theme.WallpaperVideoSample
 
 /** One window of aggregate counters. No vehicle values or images are retained. */
 data class RenderStats(
@@ -54,6 +55,19 @@ data class RenderStats(
     val pacingTier: Int = 0,
     val preEncodedFrames: Int = 0,
     val preEncodeOverwrites: Int = 0,
+    val fixedDrawFps: Int = 0,
+    val thermalLimited: Boolean = false,
+    /** Highest active wallpaper cap. Zero means poster, -1 means no active wallpaper. */
+    val wallpaperLimit: Int = -1,
+    val videoDecodeFps: Float = 0f,
+    val videoDrops: Int = 0,
+    val encodeFps: Float = 0f,
+    val drawDrops: Int = 0,
+    /** Valid decoder outputs and losses before the compositor takes a wallpaper image. */
+    val wallpaperVideo: WallpaperVideoSample? = null,
+    val borrowedFrames: Int = 0,
+    val canvasCopies: Int = 0,
+    val reusedJpegs: Int = 0,
 )
 
 /** Mutated on the compositor thread except for the atomic telemetry counter. */
@@ -66,6 +80,10 @@ internal class Performance(private val inputs: AtomicInteger, now: Long) {
     var retries = 0
     var encodeFailures = 0
     var replaced = 0
+    var drawDrops = 0
+    var borrowedFrames = 0
+    var canvasCopies = 0
+    private var reusedJpegs = 0
     var preEncodedFrames = 0
     var preEncodeOverwrites = 0
     var loadTier = 0
@@ -110,11 +128,28 @@ internal class Performance(private val inputs: AtomicInteger, now: Long) {
         drawNs += nanos
     }
 
+    fun reusedJpeg(convert: Long) {
+        reusedJpegs++
+        convertNs += convert
+    }
+
     fun encode(convert: Long, encode: Long) {
         rendered = true
         encodes++
         convertNs += convert
         encodeNs += encode
+    }
+
+    // Merge the encoder worker's private counters without counting a compositor draw.
+    fun collectEncoding(source: Performance) {
+        encodes += source.encodes
+        reusedJpegs += source.reusedJpegs
+        source.reusedJpegs = 0
+        convertNs += source.convertNs
+        encodeNs += source.encodeNs
+        source.encodes = 0
+        source.convertNs = 0
+        source.encodeNs = 0
     }
 
     fun write(nanos: Long, success: Boolean) {
@@ -139,7 +174,7 @@ internal class Performance(private val inputs: AtomicInteger, now: Long) {
                 previews * perSecond,
                 (nextGc - gc).coerceAtLeast(0),
                 drawNs / 1e6f / draws.coerceAtLeast(1),
-                convertNs / 1e6f / encodes.coerceAtLeast(1),
+                convertNs / 1e6f / (encodes + reusedJpegs).coerceAtLeast(1),
                 encodeNs / 1e6f / encodes.coerceAtLeast(1),
                 writeNs / 1e6f / attempts.coerceAtLeast(1),
                 maxWriteNs / 1e6f,
@@ -152,6 +187,11 @@ internal class Performance(private val inputs: AtomicInteger, now: Long) {
                 skipped,
                 windowMs = now - start,
                 encodes = encodes,
+                encodeFps = encodes * perSecond,
+                drawDrops = drawDrops,
+                borrowedFrames = borrowedFrames,
+                canvasCopies = canvasCopies,
+                reusedJpegs = reusedJpegs,
                 frameP95Ms = work.p95(),
                 writeP95Ms = writeTimes.p95(),
                 framePeakMs = work.peak,
@@ -174,6 +214,10 @@ internal class Performance(private val inputs: AtomicInteger, now: Long) {
         retries = 0
         encodeFailures = 0
         replaced = 0
+        drawDrops = 0
+        borrowedFrames = 0
+        canvasCopies = 0
+        reusedJpegs = 0
         preEncodedFrames = 0
         preEncodeOverwrites = 0
         draws = 0

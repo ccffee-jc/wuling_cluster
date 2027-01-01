@@ -11,6 +11,7 @@ import java.nio.file.StandardCopyOption
 import java.util.concurrent.atomic.AtomicBoolean
 import org.wulingcluster.hub.nav.NavDemoFixtures
 import org.wulingcluster.hub.nav.NavDemoPreset
+import org.wulingcluster.hub.update.updateParked
 import org.wulingcluster.sdk.NavMode
 import org.wulingcluster.theme.NavCruiseLights
 
@@ -39,6 +40,22 @@ class ClusterControlReceiver : BroadcastReceiver() {
             return
         }
         val action = intent.action ?: return
+        if (action == ACTION_SET_DRAW_FPS) {
+            // 不为调试请求启动服务。未接入仪表或车辆未停稳时，只允许切回自动。
+            val fps = intent.getIntExtra(EXTRA_FPS, -1)
+            val msg = when {
+                !ProjectionPreferences.validDrawRate(fps) -> "SET_DRAW_FPS ok=false err=invalid_fps"
+                !ClusterHubRuntime.runtimeReady -> "SET_DRAW_FPS ok=false err=not_ready"
+                fps != 0 && !parkedForDrawTest() -> "SET_DRAW_FPS ok=false err=not_parked"
+                else -> {
+                    ClusterHubRuntime.setDrawMode(fps)
+                    "SET_DRAW_FPS ok=true fps=$fps"
+                }
+            }
+            Log.i(TAG, msg)
+            if (isOrderedBroadcast) resultData = msg
+            return
+        }
         val appContext = context.applicationContext
         ClusterHubRuntime.init(appContext)
 
@@ -49,7 +66,8 @@ class ClusterControlReceiver : BroadcastReceiver() {
                 val cameraStatus = nav.camera?.takeIf { it.isValidAt(SystemClock.elapsedRealtime()) }?.let {
                     " camera(source=${it.source},type=${it.cameraType},sub=${it.breakRuleSubTypes},named=${it.cameraName.isNotBlank()})"
                 }.orEmpty()
-                val summary = ClusterHubRuntime.getStatusSummary() + cruiseStatus() + cameraStatus
+                val summary = ClusterHubRuntime.getStatusSummary() + cruiseStatus() + cameraStatus +
+                    " fixedDrawFps=${ClusterHubRuntime.fixedDrawFps.value}"
                 Log.i(TAG, "STATUS $summary")
                 if (isOrderedBroadcast) resultData = summary
             }
@@ -237,6 +255,14 @@ class ClusterControlReceiver : BroadcastReceiver() {
         }
     }
 
+    private fun parkedForDrawTest(): Boolean {
+        if (!ClusterHubRuntime.serviceRunning) return false
+        val adapter = ClusterHubRuntime.adapter
+        val car = adapter.currentSample()?.state ?: return false
+        val link = adapter.currentLink()
+        return link.port10010Connected && link.port10011Connected && link.sessionReady && updateParked(link, car)
+    }
+
     private fun dumpSentJpeg(context: Context): String {
         val dir = context.cacheDir.toPath()
         val target = dir.resolve("cluster_sent.jpg")
@@ -286,11 +312,13 @@ class ClusterControlReceiver : BroadcastReceiver() {
         private val dumpingJpeg = AtomicBoolean()
         const val ACTION_STATUS = "org.wulingcluster.hub.ACTION_STATUS"
         const val ACTION_SET_GATE = "org.wulingcluster.hub.ACTION_SET_GATE"
+        const val ACTION_SET_DRAW_FPS = "org.wulingcluster.hub.ACTION_SET_DRAW_FPS"
         const val ACTION_SET_PREVIEW_ALL_ICONS = "org.wulingcluster.hub.ACTION_SET_PREVIEW_ALL_ICONS"
         const val ACTION_SET_NAV_DEMO = "org.wulingcluster.hub.ACTION_SET_NAV_DEMO"
         const val ACTION_DUMP_FRAME = "org.wulingcluster.hub.ACTION_DUMP_FRAME"
         const val ACTION_DUMP_SENT_JPEG = "org.wulingcluster.hub.ACTION_DUMP_SENT_JPEG"
 
+        const val EXTRA_FPS = "fps"
         const val EXTRA_ENABLE = "enable"
         const val EXTRA_SPLASH = "splash"
         const val EXTRA_ENABLED = "enabled"
