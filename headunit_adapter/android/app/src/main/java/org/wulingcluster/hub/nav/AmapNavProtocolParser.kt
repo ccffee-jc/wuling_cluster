@@ -723,9 +723,12 @@ object AmapNavProtocolParser {
                 defaultLaneType = 5
             }
             rawIcon == 89 -> {
+                // 实车 9.5 抓包（30424/13012_DRIVEWAY）：icon 89 为「未划线车道」（地图不画导向箭头/无标线），
+                // 原真值表默认 laneType=6(ETC) 会导致 Hub 在普通路口给未划线车道画 ETC 徽标（与地图不符）。
+                // ETC 车道类型由显式 trafficLaneType=6 表达，不再由 icon 89 推断。
                 icon = 22
                 advised = explicitAdvised
-                defaultLaneType = 6
+                defaultLaneType = 0
             }
             rawIcon == 84 || rawIcon == 86 || rawIcon == 87 -> {
                 icon = UNKNOWN_LANE_ICON

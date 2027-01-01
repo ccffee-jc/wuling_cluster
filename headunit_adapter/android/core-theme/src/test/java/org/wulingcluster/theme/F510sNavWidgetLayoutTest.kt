@@ -670,4 +670,41 @@ class F510sNavWidgetLayoutTest {
         assertTrue(Layout.hasVisibleService(NavGuideData(sapaName = "伶俐服务区", sapaDist = 3200)))
         assertTrue(Layout.hasVisibleService(NavGuideData(sapaName = "伶俐服务区", sapaDist = 10_000)))
     }
+
+    @Test
+    fun intervalRemainingPrefersDecreasingCameraDistOverConstantIntervalDistance() {
+        // v5.15 修复回归：引导包形态 cameraDist 递减 + intervalDistance 恒定（区间总长），
+        // 结束距离必须跟随 cameraDist，不得用 intervalDistance 造成「余程冻结」。
+        val guideForm = NavCameraAlertData(
+            active = true, cameraType = 7,
+            distanceMeters = 6500, intervalDistance = 8000, averageSpeed = 68,
+        )
+        assertEquals(6500, Layout.intervalRemaining(guideForm))
+        assertEquals(5000, Layout.intervalRemaining(guideForm.copy(distanceMeters = 5000)))
+        assertEquals(3200, Layout.intervalRemaining(guideForm.copy(distanceMeters = 3200)))
+
+        // 80105 独立包形态：cameraDist 与 intervalDistance 同为 endDistance（递减），两者同值任取。
+        val standalone = NavCameraAlertData(
+            active = true, cameraType = 7,
+            distanceMeters = 4200, intervalDistance = 4200,
+        )
+        assertEquals(4200, Layout.intervalRemaining(standalone))
+    }
+
+    @Test
+    fun intervalRemainingFallsBackToIntervalDistanceOnlyWhenCameraDistMissing() {
+        // cameraDist 缺失（0/负值）才回退 intervalDistance
+        assertEquals(8000, Layout.intervalRemaining(
+            NavCameraAlertData(active = true, cameraType = 7, distanceMeters = 0, intervalDistance = 8000)))
+        assertEquals(8000, Layout.intervalRemaining(
+            NavCameraAlertData(active = true, cameraType = 7, distanceMeters = -1, intervalDistance = 8000)))
+        // 两者都无效 → 0（不产文案）
+        assertEquals(0, Layout.intervalRemaining(
+            NavCameraAlertData(active = true, cameraType = 7, distanceMeters = 0, intervalDistance = 0)))
+        // 回退形态下进度文案可用
+        val text = Layout.formatIntervalProgressText(
+            NavCameraAlertData(active = true, cameraType = 7, distanceMeters = 0,
+                intervalDistance = 8000, averageSpeed = 72))
+        assertTrue(text, text.contains("8.0") || text.contains("8000") || text.contains("8"))
+    }
 }

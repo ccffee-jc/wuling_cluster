@@ -710,7 +710,7 @@ class AmapNavStateReducerTest {
             put(86, Triple(AmapNavProtocolParser.UNKNOWN_LANE_ICON, false, 0))
             put(87, Triple(AmapNavProtocolParser.UNKNOWN_LANE_ICON, false, 0))
             put(88, Triple(24, false, 5))
-            put(89, Triple(22, false, 6))
+            put(89, Triple(22, false, 0)) // 89=未划线车道，不再推断 ETC(laneType=6)
         }
         assertEquals(90, truthTable.size)
 
@@ -802,7 +802,7 @@ class AmapNavStateReducerTest {
                 NavLaneItem(laneNo = 3, icon = 3, advised = true, laneType = 0),
                 NavLaneItem(laneNo = 4, icon = 25, advised = false, laneType = 2),
                 NavLaneItem(laneNo = 5, icon = 24, advised = false, laneType = 5),
-                NavLaneItem(laneNo = 6, icon = 22, advised = false, laneType = 6),
+                NavLaneItem(laneNo = 6, icon = 22, advised = false, laneType = 0),
             ),
             mixed.lanes.items,
         )
@@ -876,7 +876,7 @@ class AmapNavStateReducerTest {
                 NavLaneItem(laneNo = 0, icon = 2, advised = true, laneType = 0),
                 NavLaneItem(laneNo = 1, icon = 0, advised = false, laneType = 0),
                 NavLaneItem(laneNo = 2, icon = 21, advised = false, laneType = 1),
-                NavLaneItem(laneNo = 3, icon = 22, advised = false, laneType = 6),
+                NavLaneItem(laneNo = 3, icon = 22, advised = false, laneType = 0),
             ),
             bc13012LaneEvent.lanes.items,
         )
@@ -2062,6 +2062,110 @@ class AmapNavStateReducerTest {
         assertEquals(1, cRed.trafficLight?.status)
         assertEquals(2, cRed.trafficLight?.dir)
         assertEquals(36, cRed.trafficLight?.redCountDownSec)
+    }
+
+    @Test
+    fun mixedGroupUntimedGreenSurvivesBroadcastZeroGreenMention() {
+        // v5.14 mixedZeroGreenFix 回归：AIDL 80189 混合灯组（dir1 红 + dir4 原始直行无秒绿灯）
+        // 遇到 13012 广播对同方向的「绿灯通行」双零包时，不得剥除无秒绿灯（广播双零=按值确认）。
+        // 协议注意：80189/13012 原始 status 4=绿（2/3/5/6=黄族）；原始 dir 4=直行 → canonical 2。
+        val reducer = AmapNavStateReducer()
+        // 前置：进入巡航态（无秒绿灯仅 isCruising && !isNavigating 时被允许）
+        val cruiseEnter = AmapNavProtocolParser.parseAidlJson(
+            """{"protocolId":30200,"data":{"EXTRA_STATE":24}}""",
+        ) as ParsedNavEvent.StateUpdate
+        reducer.applyEvent(cruiseEnter, 500L)
+        val mixedAidl = AmapNavProtocolParser.parseAidlJson(
+            """{"protocolId":80189,"data":{"trafficLightInfos":[
+                {"dir":1,"trafficLightStatus":1,"redLightCountDownSeconds":15},
+                {"dir":4,"trafficLightStatus":4,"redLightCountDownSeconds":0,"greenLightLastSecond":0,"waitRound":0}
+            ]}}""",
+        ) as ParsedNavEvent.TrafficLightUpdate
+        val s1 = reducer.applyEvent(mixedAidl, 1_000L)
+        val t1 = s1.trafficLight
+        assertNotNull(t1)
+        assertTrue("混合组应包含 dir1 红", t1!!.items.any { it.dir == 1 && it.status == 1 && it.redCountDownSec == 15 })
+        assertTrue("混合组应包含直行无秒绿灯", t1.items.any { it.dir == 2 && it.isUntimedGreen() })
+
+        // 13012 广播对直行（canonical 2）的绿灯通行双零包
+        val bcZeroGreen = AmapNavProtocolParser.parseBroadcast(
+            MapNavExtraReader(
+                mapOf(
+                    "KEY_TYPE" to 13012,
+                    "DIR" to 4,
+                    "TRAFFIC_LIGHT_STATUS" to 4,
+                    "RED_LIGHT_COUNT_DOWN_SECONDS" to 0,
+                    "GREEN_LIGHT_LAST_SECOND" to 0,
+                ),
+            ),
+        ) as ParsedNavEvent.TrafficLightUpdate
+        val s2 = reducer.applyEvent(bcZeroGreen, 1_300L)
+        val t2 = s2.trafficLight
+        assertNotNull(t2)
+        assertTrue(t2!!.items.any { it.dir == 2 && it.isUntimedGreen() })
+        assertTrue(t2.items.any { it.dir == 1 && it.status == 1 })
+    }
+
+    @Test
+    fun mixedGroupUntimedGreenStrippedWhenBroadcastTurnsRed() {
+        // 广播明确提及同方向转红（灯色相悖）→ 无秒绿灯被剥离，权威红灯保留
+        val reducer = AmapNavStateReducer()
+        // 前置：进入巡航态（无秒绿灯仅 isCruising && !isNavigating 时被允许）
+        val cruiseEnter = AmapNavProtocolParser.parseAidlJson(
+            """{"protocolId":30200,"data":{"EXTRA_STATE":24}}""",
+        ) as ParsedNavEvent.StateUpdate
+        reducer.applyEvent(cruiseEnter, 500L)
+        val mixedAidl = AmapNavProtocolParser.parseAidlJson(
+            """{"protocolId":80189,"data":{"trafficLightInfos":[
+                {"dir":1,"trafficLightStatus":1,"redLightCountDownSeconds":15},
+                {"dir":4,"trafficLightStatus":4,"redLightCountDownSeconds":0,"greenLightLastSecond":0,"waitRound":0}
+            ]}}""",
+        ) as ParsedNavEvent.TrafficLightUpdate
+        reducer.applyEvent(mixedAidl, 1_000L)
+
+        val bcRed = AmapNavProtocolParser.parseBroadcast(
+            MapNavExtraReader(
+                mapOf(
+                    "KEY_TYPE" to 13012,
+                    "DIR" to 4,
+                    "TRAFFIC_LIGHT_STATUS" to 1,
+                    "RED_LIGHT_COUNT_DOWN_SECONDS" to 8,
+                    "GREEN_LIGHT_LAST_SECOND" to 0,
+                ),
+            ),
+        ) as ParsedNavEvent.TrafficLightUpdate
+        val s = reducer.applyEvent(bcRed, 1_300L)
+        val t = s.trafficLight
+        assertNotNull(t)
+        assertFalse("直行无秒绿灯应被广播转红剥离", t!!.items.any { it.dir == 2 && it.isUntimedGreen() } ||
+            (t.isUntimedGreen() && t.dir == 2))
+        // 广播红灯成为直行方向权威项：AIDL 优先窗内快照取 AIDL 槽（已剥绿，dir1 红保留）；
+        // 优先窗结束后广播槽接管（直行红 8，单灯形态 items 空 primary 承载）
+        assertTrue("dir1 红保留或广播红灯接管",
+            t.items.any { it.dir == 1 && it.status == 1 && it.redCountDownSec == 15 } ||
+                (t.dir == 2 && t.status == 1 && t.redCountDownSec == 8 && t.items.isEmpty()))
+    }
+
+    @Test
+    fun broadcastZeroGreenDoesNotRevokeWhenNothingDisplayed() {
+        // 空态下广播绿灯双零包（13012 原始 status=4 双零 → 规范 status=2 双零）
+        // 不得产生撤灯水位/异常，也不得凭空造灯
+        val reducer = AmapNavStateReducer()
+        val bcZeroGreen = AmapNavProtocolParser.parseBroadcast(
+            MapNavExtraReader(
+                mapOf(
+                    "KEY_TYPE" to 13012,
+                    "DIR" to 4,
+                    "TRAFFIC_LIGHT_STATUS" to 4,
+                    "RED_LIGHT_COUNT_DOWN_SECONDS" to 0,
+                    "GREEN_LIGHT_LAST_SECOND" to 0,
+                ),
+            ),
+        ) as ParsedNavEvent.TrafficLightUpdate
+        val s = reducer.applyEvent(bcZeroGreen, 1_000L)
+        assertNull(s.trafficLight)
+        assertNull(reducer.onTick(1_400L))
+        assertNull(reducer.currentSnapshot().trafficLight)
     }
 
     private fun guideEvent(

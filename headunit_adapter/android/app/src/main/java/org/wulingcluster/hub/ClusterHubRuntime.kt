@@ -310,6 +310,10 @@ object ClusterHubRuntime {
                             old.port10011Connected != snapshot.port10011Connected ||
                             old.sessionReady != snapshot.sessionReady || old.vehicleFresh != snapshot.vehicleFresh
                         ) {
+                            // 受控诊断日志（E2E/实车联调判定通道：XG10 链路状态）
+                            android.util.Log.i("ClusterLinkState",
+                                "10010=${snapshot.port10010Connected} 10011=${snapshot.port10011Connected} " +
+                                    "session=${snapshot.sessionReady} fresh=${snapshot.vehicleFresh}")
                             reportDiagnostic("info", "投屏通道 视频=${snapshot.port10010Connected} " +
                                 "车况=${snapshot.port10011Connected} 有效=${snapshot.vehicleFresh} 会话=${snapshot.sessionReady}")
                         }
@@ -386,6 +390,18 @@ object ClusterHubRuntime {
             onSnapshotChanged = { snapshot ->
                 val previous = _navSnapshot.value
                 _navSnapshot.value = snapshot
+                // 受控诊断日志（E2E 与实车联调判定通道；灯/相机/模式变化时输出，含清灯空态，避免刷屏）
+                runCatching {
+                    val tl = snapshot.trafficLight
+                    val cam = snapshot.camera
+                    val stateChanged = tl != previous.trafficLight ||
+                        cam != previous.camera ||
+                        snapshot.mode != previous.mode
+                    if (stateChanged) {
+                        android.util.Log.i("ClusterNavState",
+                            "mode=${snapshot.mode} trafficLight=$tl camera=$cam guide=${snapshot.guide != null}")
+                    }
+                }
                 navDirections.onSnapshot(snapshot, SystemClock.elapsedRealtime())?.let {
                     reportDiagnostic("info", it)
                 }
