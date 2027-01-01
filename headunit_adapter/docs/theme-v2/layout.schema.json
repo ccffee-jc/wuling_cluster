@@ -530,6 +530,7 @@
             "RANGE",
             "CHARGING",
             "NAVIGATION",
+            "NAV_MAP",
             "MAP_FULLBLEED",
             "NAV_TURN",
             "NAV_LANES",

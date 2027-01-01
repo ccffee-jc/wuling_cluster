@@ -29,6 +29,7 @@ internal class ComponentRenderer {
     fun clear() {
         extras?.clear()
         extras = null
+        safety?.clear()
         safety = null
         previewNav = ClusterNavSnapshot.EMPTY
         previewMedia = null
@@ -50,10 +51,11 @@ internal class ComponentRenderer {
             val music = if (live != null) live.media else previewMedia
             val date = if (kind == ClusterComponent.DATE || kind.isSafetyTopBar)
                 live?.dateText ?: previewDate ?: instrumentDate() else ""
-            if (!kind.isOfficialRoad && !kind.isOfficialWing &&
-                (kind.group == ComponentGroup.SAFETY || kind.group == ComponentGroup.VEHICLE)) {
+            if (kind == ClusterComponent.NAV_MAP ||
+                (!kind.isOfficialRoad && !kind.isOfficialWing &&
+                (kind.group == ComponentGroup.SAFETY || kind.group == ComponentGroup.VEHICLE))) {
                 val renderer = safety ?: InstrumentSafety().also { safety = it }
-                renderer.draw(canvas, kind, w, state, time, icons)
+                renderer.draw(canvas, kind, w, state, time, icons, isPreview = (live == null))
             } else {
                 val renderer = extraRenderer
                 renderer.draw(canvas, kind, w, state, time,

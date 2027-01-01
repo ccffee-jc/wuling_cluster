@@ -18,7 +18,9 @@ import org.wulingcluster.protocol.VehicleSnapshot
 import android.view.Surface
 import android.os.Binder
 import org.wulingcluster.sdk.VideoChannel
+import org.wulingcluster.theme.ClusterComponent
 import org.wulingcluster.theme.NavDirectionDiagnostics
+import org.wulingcluster.navmap.dji.DjiNavMapController
 import org.wulingcluster.hub.music.online.OnlineMusicDataSource
 import org.wulingcluster.hub.music.online.OnlineMusicStatus
 import org.wulingcluster.hub.nav.AmapNavBridgeClient
@@ -141,6 +143,7 @@ object ClusterHubRuntime {
         private set
     lateinit var navBridgeClient: AmapNavBridgeClient
         private set
+    private lateinit var djiNavMap: DjiNavMapController
     private lateinit var telemetryWs: TelemetryWsServer
     private lateinit var videoTcp: ExternalVideoTcpServer
 
@@ -151,6 +154,7 @@ object ClusterHubRuntime {
     private const val KEY_L31_SUB_PANEL = "sub_panel_mode"
     private const val KEY_NAV_PANEL_ORDER = "nav_panel_order"
     private const val KEY_NAV_PANEL_DISABLED = "nav_panel_disabled"
+    private const val KEY_DJI_NAVMAP_ONLINE_TILES = "dji_navmap_online_tiles"
 
     @Volatile private var initialized = false
     private val running = MutableStateFlow(false)
@@ -187,6 +191,15 @@ object ClusterHubRuntime {
 
     private val _activeTheme = MutableStateFlow<ThemePackage?>(null)
     val activeTheme: StateFlow<ThemePackage?> = _activeTheme.asStateFlow()
+
+    private val _navMapNeedsPermission = MutableStateFlow(false)
+    val navMapNeedsPermission: StateFlow<Boolean> = _navMapNeedsPermission.asStateFlow()
+
+    private val _navMapPermissionRequestSeq = MutableStateFlow(0)
+    val navMapPermissionRequestSeq: StateFlow<Int> = _navMapPermissionRequestSeq.asStateFlow()
+
+    private val _djiNavMapOnlineTiles = MutableStateFlow(true)
+    val djiNavMapOnlineTiles: StateFlow<Boolean> = _djiNavMapOnlineTiles.asStateFlow()
 
     private val _outputMode = MutableStateFlow(ClusterOutputMode.FULL_THEME)
     val outputMode: StateFlow<ClusterOutputMode> = _outputMode.asStateFlow()
@@ -405,6 +418,9 @@ object ClusterHubRuntime {
                 navDirections.onSnapshot(snapshot, SystemClock.elapsedRealtime())?.let {
                     reportDiagnostic("info", it)
                 }
+                if (::djiNavMap.isInitialized) {
+                    djiNavMap.onNavSnapshot(snapshot)
+                }
                 if (initialized) {
                     compositor.notifyNavStateChanged(previous, snapshot)
                 }
@@ -414,6 +430,23 @@ object ClusterHubRuntime {
             },
             initialProtocolVersion = AmapProtocolVersion.fromId(_amapProtocolMode.value),
             onDeadlineRenewed = { _navSnapshot.value = it },
+        )
+
+        if (::djiNavMap.isInitialized) djiNavMap.release()
+        val navMapTilesEnabled = appContext
+            .getSharedPreferences(L31_PREFS_FILE, Context.MODE_PRIVATE)
+            .getBoolean(KEY_DJI_NAVMAP_ONLINE_TILES, true)
+        _djiNavMapOnlineTiles.value = navMapTilesEnabled
+        djiNavMap = DjiNavMapController(
+            context = appContext,
+            onOverlayChanged = {
+                if (initialized) compositor.notifyNavStateChanged()
+            },
+            onPermissionNeededChanged = { needed ->
+                _navMapNeedsPermission.value = needed
+            },
+            onLog = { lvl, msg -> addLog(lvl, msg) },
+            initialOnlineTilesEnabled = navMapTilesEnabled,
         )
 
         compositor = ClusterCompositorEngine(profile.width, profile.height,
@@ -609,6 +642,40 @@ object ClusterHubRuntime {
         publishL31PrefsLocked()
         _activeTheme.value = theme
         compositor.setTheme(pages)
+        syncDjiNavMapTheme(theme)
+    }
+
+    private fun syncDjiNavMapTheme(theme: ThemePackage?) {
+        if (!::djiNavMap.isInitialized) return
+        val usesNavMap = theme?.widgets?.any { it.component == ClusterComponent.NAV_MAP } == true
+        djiNavMap.setThemeUsesNavMap(usesNavMap)
+    }
+
+    fun isDjiNavMapSupported(): Boolean =
+        ::djiNavMap.isInitialized && djiNavMap.isSupported()
+
+    fun setDjiNavMapOnlineTiles(enabled: Boolean) {
+        if (_djiNavMapOnlineTiles.value == enabled) return
+        _djiNavMapOnlineTiles.value = enabled
+        if (initialized) {
+            appContext.getSharedPreferences(L31_PREFS_FILE, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_DJI_NAVMAP_ONLINE_TILES, enabled)
+                .apply()
+        }
+        if (::djiNavMap.isInitialized) {
+            djiNavMap.setOnlineTilesEnabled(enabled)
+        }
+    }
+
+    fun requestNavMapLocationPermission() {
+        _navMapPermissionRequestSeq.value += 1
+    }
+
+    fun onLocationPermissionResult() {
+        if (::djiNavMap.isInitialized) {
+            djiNavMap.onLocationPermissionResult()
+        }
     }
 
     @Synchronized fun selectThemeById(themeId: String) {
@@ -840,9 +907,16 @@ object ClusterHubRuntime {
         if (desired && !navBridgeStarted) {
             navBridgeClient.start()
             navBridgeStarted = true
+            if (::djiNavMap.isInitialized) {
+                djiNavMap.setBridgeRunning(true)
+                syncDjiNavMapTheme(_activeTheme.value)
+            }
             addLog("info", "高德导航协议桥已启动 ($reason)")
         } else if (!desired && navBridgeStarted) {
             navBridgeStarted = false
+            if (::djiNavMap.isInitialized) {
+                djiNavMap.setBridgeRunning(false)
+            }
             navBridgeClient.stop()
             _navSnapshot.value = navBridgeClient.snapshot()
             compositor.notifyNavStateChanged()
@@ -1109,7 +1183,9 @@ object ClusterHubRuntime {
             "onlineMusic(${onlineMusicClient.status.value}) " +
             "nav(uses=$usesNav,started=$navBridgeStarted,conn=${ns.diagnostics.connectionState.name}," +
             "mode=${ns.mode.name},aidl=${ns.diagnostics.aidlPackets},bcast=${ns.diagnostics.broadcastPackets}," +
-            "fullPreview=${_fullWidthNavPreview.value}) whitelist=${_whitelistEnabled.value} " +
+            "fullPreview=${_fullWidthNavPreview.value}) " +
+            (if (::djiNavMap.isInitialized) "${djiNavMap.statusSummary()} " else "") +
+            "whitelist=${_whitelistEnabled.value} " +
             "lamps(${activeLabels.size + extraKeys.size})=[$allLampText]"
     }
 

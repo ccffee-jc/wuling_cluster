@@ -1364,6 +1364,57 @@
         "zIndex": 10
       }
     },
+    "NAV_MAP": {
+      "group": "NAV",
+      "groupLabel": "导航",
+      "label": "大疆版地图导航",
+      "node": {
+        "components": [
+          {
+            "accentColor": "#2F7CF6",
+            "align": "center",
+            "arcStart": 138,
+            "arcSweep": 264,
+            "assetDark": "",
+            "assetLight": "",
+            "blinkMs": 0,
+            "bold": false,
+            "colorDark": "#E8EDF4",
+            "colorLight": "#080D11",
+            "component": "NAV_MAP",
+            "cornerRadius": 14,
+            "fontPath": "",
+            "fontSize": 24,
+            "format": "%s",
+            "imageFit": "stretch",
+            "lampKey": "",
+            "max": 100,
+            "min": 0,
+            "opacity": 100,
+            "overflow": "fit",
+            "precision": -1,
+            "reverse": false,
+            "slotName": "",
+            "stroke": 12,
+            "type": "INSTRUMENT"
+          }
+        ],
+        "id": "nav_map",
+        "label": "大疆版地图导航",
+        "locked": false,
+        "parentId": "",
+        "topSafety": false,
+        "transform": {
+          "anchor": 0,
+          "height": 260,
+          "width": 420,
+          "x": 430,
+          "y": 104
+        },
+        "visible": true,
+        "zIndex": 5
+      }
+    },
     "NAV_ODO": {
       "group": "INFO",
       "groupLabel": "日期和行程",

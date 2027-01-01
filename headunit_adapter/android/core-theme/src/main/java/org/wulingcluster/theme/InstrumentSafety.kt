@@ -27,8 +27,16 @@ internal class InstrumentSafety {
     private val carStyle by lazy { F510sNavVisualStyle() }
     private val carAssets by lazy { F510sNavVectorAssets(carStyle) }
     private val energyFlow by lazy { HybridEnergyFlowArtwork() }
+    private val navMap by lazy { NavMapOverlayArtwork() }
+    private var navMapInitialized = false
     private val wheels = arrayOf("左前", "右前", "左后", "右后")
     private lateinit var p: M5Tokens
+
+    fun clear() {
+        if (navMapInitialized) {
+            navMap.clear()
+        }
+    }
 
     fun draw(
         canvas: Canvas,
@@ -37,10 +45,25 @@ internal class InstrumentSafety {
         state: StandardVehicleState,
         elapsedMs: Long,
         iconProvider: ClusterIconProvider?,
+        isPreview: Boolean = false,
     ) {
         if (kind == ClusterComponent.INDICATOR) {
             val slot = Bar.standaloneSlot(widget.lampKey, state, elapsedMs) ?: return
             Bar.drawStandalone(canvas, slot, state, iconProvider, widget.width, widget.height)
+            return
+        }
+        if (kind == ClusterComponent.NAV_MAP) {
+            navMapInitialized = true
+            navMap.draw(
+                canvas = canvas,
+                width = widget.width,
+                height = widget.height,
+                isDay = !state.themeDark,
+                isPreview = isPreview,
+                widgetTopY = widget.y,
+                paramsRaw = widget.params,
+                nowElapsedMs = elapsedMs,
+            )
             return
         }
         if (kind == ClusterComponent.ENERGY_FLOW) {

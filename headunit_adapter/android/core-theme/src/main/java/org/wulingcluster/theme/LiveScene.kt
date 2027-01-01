@@ -143,6 +143,7 @@ class LiveScene(val theme: ThemePackage) {
     }
     internal var navSnapshot = ClusterNavSnapshot.EMPTY
         private set
+    private var navMapVersion = -1L
     internal var media: L31MusicRenderState? = null
         private set
     private val wideCard = theme.manifest.id == NAV_WIDE_THEME_ID
@@ -517,6 +518,9 @@ class LiveScene(val theme: ThemePackage) {
     ) {
         val oldNav = navSnapshot
         navSnapshot = nav
+        val newNavMapVer = NavMapOverlayHub.version
+        val navMapChanged = navMapVersion != newNavMapVer
+        navMapVersion = newNavMapVer
         roadAdvance = advance
         fun blink(index: Int, half: Long?) {
             if (half == null) return
@@ -530,6 +534,7 @@ class LiveScene(val theme: ThemePackage) {
             val w = nodes[i].widget
             val type = w.component ?: continue
             if (paletteChanged && (type.isOfficialRoad || type.isOfficialWing)) dirty.set(i)
+            if (type == ClusterComponent.NAV_MAP && navMapChanged) dirty.set(i)
             if (type.group == ComponentGroup.NAV && navWidgetChanged(w, oldNav, nav, now, frameTime, navDue))
                 dirty.set(i)
             if (advance && type.usesRoad) dirty.set(i)

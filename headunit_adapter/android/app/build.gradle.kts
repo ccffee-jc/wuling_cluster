@@ -127,6 +127,7 @@ dependencies {
     implementation(project(":core-protocol"))
     implementation(project(":core-theme"))
     implementation(project(":theme-visual-nav-fullbleed"))
+    implementation(project(":feature-dji-navmap"))
     implementation(project(":core-renderer"))
 
     implementation("androidx.core:core-ktx:1.13.1")
