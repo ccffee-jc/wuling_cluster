@@ -60,7 +60,7 @@ object NativeYuvConverter {
         stripFlags: ByteArray? = null,
         protectColorEdges: Boolean = false,
     ): Boolean = bitmapRgbaToYuv420(bitmap, cropX, cropY, cropW, cropH, outNv21,
-        damage, rectCount, stripFlags, protectColorEdges, false, null, 128)
+        damage, rectCount, stripFlags, protectColorEdges, false, null, 128, false)
 
     /** Writes planar Y/Cb/Cr or NV21, updating only the supplied damage rectangles. */
     external fun bitmapRgbaToYuv420(
@@ -77,5 +77,6 @@ object NativeYuvConverter {
         planar: Boolean,
         priorityMask: ByteArray?,
         normalEdgeLimit: Int,
+        fullRange: Boolean,
     ): Boolean
 }

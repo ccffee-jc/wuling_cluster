@@ -40,7 +40,7 @@ internal class FullFrameComparisonPolicy {
 }
 
 /** Worker-owned encoder. One I420 or NV21 buffer holds the last complete converted frame. */
-internal class FrameEncoder(private var bitmap: Bitmap) {
+internal class FrameEncoder(private var bitmap: Bitmap, private val fullRangeJpeg: Boolean = true) {
     private val frameWidth = bitmap.width
     private val frameHeight = bitmap.height
 
@@ -160,6 +160,7 @@ internal class FrameEncoder(private var bitmap: Bitmap) {
                 planar = planar,
                 priorityMask = mask,
                 normalEdgeLimit = 32,
+                fullRange = fullRangeJpeg && window.mode == ClusterOutputMode.FULL_THEME,
             )
         cachedWindow = if (yuvCurrent) window else null
         return yuvCurrent
@@ -277,7 +278,10 @@ internal class FrameEncoder(private var bitmap: Bitmap) {
             // On overflow keep the ordinary, budget-controlled full-frame path below.
             // A partial JPEG must never be sent, even for a critical lamp update.
         }
-        if (length <= 0 && jpegMode != 0) {
+        // The optional direct-RGBA Turbo build always produces full-range JPEG.
+        // Go through our NV21 conversion for legacy full-screen color in that build.
+        val legacyRgba = jpegMode == 2 && !fullRangeJpeg && window.mode == ClusterOutputMode.FULL_THEME
+        if (length <= 0 && jpegMode != 0 && !legacyRgba) {
             val output = turbo ?: ByteArray(Xg10Protocol.MAX_JPEG_BYTES).also { turbo = it }
             if (useRestart) {
                 length =

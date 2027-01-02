@@ -33,21 +33,45 @@ static inline uint8_t blendNeutral(uint8_t c, int loss) {
     return static_cast<uint8_t>((c * (256 - loss) + 128 * loss + 128) >> 8);
 }
 
+// Integer BT.601 coefficients shared by the scalar tail and NEON. JPEG uses
+// the full code range. OEM overlays and the compatibility setting retain video levels.
+template<bool fullRange>
+struct YuvMatrix {
+    static constexpr int yr = fullRange ? 77 : 66;
+    static constexpr int yg = fullRange ? 150 : 129;
+    static constexpr int yb = fullRange ? 29 : 25;
+    static constexpr int yOffset = fullRange ? 0 : 16;
+    static constexpr int uv = fullRange ? 128 : 112;
+    static constexpr int ug = fullRange ? 85 : 74;
+    static constexpr int ur = fullRange ? 43 : 38;
+    static constexpr int vg = fullRange ? 107 : 94;
+    static constexpr int vb = fullRange ? 21 : 18;
+    // Include rounding in the bias. Full-range red/blue must reach 65535,
+    // never 65536, before narrowing the unsigned 16-bit chroma lanes.
+    static constexpr int bias = (128 << 8) + (fullRange ? 127 : 128);
+
+    static inline uint8_t luma(int r, int g, int b) {
+        return static_cast<uint8_t>(((yr * r + yg * g + yb * b + 128) >> 8) + yOffset);
+    }
+};
+
 #if defined(__aarch64__)
 #include <arm_neon.h>
 
-// Exactly the scalar BT.601 arithmetic below, including rounding before chroma conversion.
+template<bool fullRange>
 static inline uint8x8_t luma8(uint8x8_t r, uint8x8_t g, uint8x8_t b) {
-    uint16x8_t y = vmull_u8(r, vdup_n_u8(66));
-    y = vmlal_u8(y, g, vdup_n_u8(129));
-    y = vmlal_u8(y, b, vdup_n_u8(25));
-    return vadd_u8(vrshrn_n_u16(y, 8), vdup_n_u8(16));
+    using M = YuvMatrix<fullRange>;
+    uint16x8_t y = vmull_u8(r, vdup_n_u8(M::yr));
+    y = vmlal_u8(y, g, vdup_n_u8(M::yg));
+    y = vmlal_u8(y, b, vdup_n_u8(M::yb));
+    return vadd_u8(vrshrn_n_u16(y, 8), vdup_n_u8(M::yOffset));
 }
 
+template<bool fullRange>
 static inline uint8x16_t luma16(const uint8x16x4_t& src) {
     return vcombine_u8(
-        luma8(vget_low_u8(src.val[0]), vget_low_u8(src.val[1]), vget_low_u8(src.val[2])),
-        luma8(vget_high_u8(src.val[0]), vget_high_u8(src.val[1]), vget_high_u8(src.val[2])));
+        luma8<fullRange>(vget_low_u8(src.val[0]), vget_low_u8(src.val[1]), vget_low_u8(src.val[2])),
+        luma8<fullRange>(vget_high_u8(src.val[0]), vget_high_u8(src.val[1]), vget_high_u8(src.val[2])));
 }
 
 static inline uint8x8_t average2x2(uint8x16_t a, uint8x16_t b) {
@@ -76,29 +100,30 @@ static inline uint8x8_t blendNeutral8(uint8x8_t c, uint8x8_t loss) {
     return vraddhn_u16(scaled, vshll_n_u8(loss, 7));
 }
 
-template<bool compare, bool protectColorEdges, bool planar>
+template<bool compare, bool protectColorEdges, bool planar, bool fullRange>
 static inline bool convert16(const uint8_t* top, const uint8_t* bottom,
                              uint8_t* y0, uint8_t* y1, uint8_t* chroma,
                              uint8_t* vPlane, int edgeLimit) {
     const uint8x16x4_t a = vld4q_u8(top);
     const uint8x16x4_t b = vld4q_u8(bottom);
-    const auto first = luma16(a);
-    const auto second = luma16(b);
+    using M = YuvMatrix<fullRange>;
+    const auto first = luma16<fullRange>(a);
+    const auto second = luma16<fullRange>(b);
     const uint8x8_t red = average2x2(a.val[0], b.val[0]);
     const uint8x8_t green = average2x2(a.val[1], b.val[1]);
     const uint8x8_t blue = average2x2(a.val[2], b.val[2]);
-    // Add 128 before shifting so all intermediate values fit unsigned 16 bits.
-    const uint16x8_t bias = vdupq_n_u16(128u << 8);
-    uint16x8_t v = vmlal_u8(bias, red, vdup_n_u8(112));
-    v = vmlsl_u8(v, green, vdup_n_u8(94));
-    v = vmlsl_u8(v, blue, vdup_n_u8(18));
-    uint16x8_t u = vmlal_u8(bias, blue, vdup_n_u8(112));
-    u = vmlsl_u8(u, green, vdup_n_u8(74));
-    u = vmlsl_u8(u, red, vdup_n_u8(38));
-    auto cr = vrshrn_n_u16(v, 8);
-    auto cb = vrshrn_n_u16(u, 8);
+    const uint16x8_t bias = vdupq_n_u16(M::bias);
+    uint16x8_t v = vmlal_u8(bias, red, vdup_n_u8(M::uv));
+    v = vmlsl_u8(v, green, vdup_n_u8(M::vg));
+    v = vmlsl_u8(v, blue, vdup_n_u8(M::vb));
+    uint16x8_t u = vmlal_u8(bias, blue, vdup_n_u8(M::uv));
+    u = vmlsl_u8(u, green, vdup_n_u8(M::ug));
+    u = vmlsl_u8(u, red, vdup_n_u8(M::ur));
+    auto cr = vshrn_n_u16(v, 8);
+    auto cb = vshrn_n_u16(u, 8);
     if constexpr (protectColorEdges) {
-        const auto loss = vmin_u8(edgeLoss8(colorSpan16(a), colorSpan16(b)), vdup_n_u8(edgeLimit));
+        auto loss = vmin_u8(edgeLoss8(colorSpan16(a), colorSpan16(b)), vdup_n_u8(edgeLimit));
+        if constexpr (fullRange) loss = vshr_n_u8(loss, 1);
         cr = blendNeutral8(cr, loss);
         cb = blendNeutral8(cb, loss);
     }
@@ -120,17 +145,14 @@ static inline bool convert16(const uint8_t* top, const uint8_t* bottom,
 }
 #endif
 
-static inline uint8_t clamp_u8(int v) {
-    return static_cast<uint8_t>(v < 0 ? 0 : (v > 255 ? 255 : v));
-}
-
 // PriorityGrid marks pairs of rows in each 16x16 block. Test just the current
 // pair so activating a lamp never changes the conversion of untouched rows.
-template<bool track, bool protectColorEdges, bool planar>
+template<bool track, bool protectColorEdges, bool planar, bool fullRange = false>
 inline void convertYuv420(const uint8_t* base, int stride, int cropX, int cropY,
                           int cropW, int cropH, uint8_t* yPlane, const int32_t* rects,
                           int rectCount, StripChanges* changes, const uint8_t* priority,
                           int normalEdgeLimit) {
+    using M = YuvMatrix<fullRange>;
     auto* chroma = yPlane + cropW * cropH;
     for (int k = 0; k < rectCount * 4; k += 4) {
         for (int j = rects[k + 1]; j < rects[k + 3]; j += 2) {
@@ -164,7 +186,7 @@ inline void convertYuv420(const uint8_t* base, int stride, int cropX, int cropY,
                 if constexpr (track) {
                     if (*flag != 2) {
                         while (i + 16 <= endX) {
-                            const bool changed = convert16<true, protectColorEdges, planar>(
+                            const bool changed = convert16<true, protectColorEdges, planar, fullRange>(
                                 row0 + i * 4, row1 + i * 4, yOut0 + i, yOut1 + i,
                                 cRow + (planar ? i / 2 : i), vRow + i / 2, edgeLimit);
                             i += 16;
@@ -173,7 +195,7 @@ inline void convertYuv420(const uint8_t* base, int stride, int cropX, int cropY,
                     }
                 }
                 for (; i + 16 <= endX; i += 16)
-                    convert16<false, protectColorEdges, planar>(
+                    convert16<false, protectColorEdges, planar, fullRange>(
                         row0 + i * 4, row1 + i * 4, yOut0 + i, yOut1 + i,
                         cRow + (planar ? i / 2 : i), vRow + i / 2, edgeLimit);
 #endif
@@ -186,21 +208,22 @@ inline void convertYuv420(const uint8_t* base, int stride, int cropX, int cropY,
                     const int r01 = p01[0], g01 = p01[1], b01 = p01[2];
                     const int r10 = p10[0], g10 = p10[1], b10 = p10[2];
                     const int r11 = p11[0], g11 = p11[1], b11 = p11[2];
-                    const auto a = clamp_u8(((66 * r00 + 129 * g00 + 25 * b00 + 128) >> 8) + 16);
-                    const auto b = clamp_u8(((66 * r01 + 129 * g01 + 25 * b01 + 128) >> 8) + 16);
-                    const auto c = clamp_u8(((66 * r10 + 129 * g10 + 25 * b10 + 128) >> 8) + 16);
-                    const auto d = clamp_u8(((66 * r11 + 129 * g11 + 25 * b11 + 128) >> 8) + 16);
+                    const auto a = M::luma(r00, g00, b00);
+                    const auto b = M::luma(r01, g01, b01);
+                    const auto c = M::luma(r10, g10, b10);
+                    const auto d = M::luma(r11, g11, b11);
                     const int rAvg = (r00 + r01 + r10 + r11 + 2) >> 2;
                     const int gAvg = (g00 + g01 + g10 + g11 + 2) >> 2;
                     const int bAvg = (b00 + b01 + b10 + b11 + 2) >> 2;
-                    const int v = ((112 * rAvg - 94 * gAvg - 18 * bAvg + 128) >> 8) + 128;
-                    const int u = ((-38 * rAvg - 74 * gAvg + 112 * bAvg + 128) >> 8) + 128;
-                    auto cr = clamp_u8(v);
-                    auto cb = clamp_u8(u);
+                    auto cr = static_cast<uint8_t>((M::bias + M::uv * rAvg - M::vg * gAvg - M::vb * bAvg) >> 8);
+                    auto cb = static_cast<uint8_t>((M::bias + M::uv * bAvg - M::ug * gAvg - M::ur * rAvg) >> 8);
                     if constexpr (protectColorEdges) {
-                        const int loss = std::min(edgeLimit, edgeLoss(
+                        int loss = std::min(edgeLimit, edgeLoss(
                             colorSpan(r00, g00, b00), colorSpan(r01, g01, b01),
                             colorSpan(r10, g10, b10), colorSpan(r11, g11, b11)));
+                        // Retain some bleed control, but preserve more color on thin lines,
+                        // even when the raw attenuation is below the priority cap.
+                        if constexpr (fullRange) loss >>= 1;
                         cr = blendNeutral(cr, loss);
                         cb = blendNeutral(cb, loss);
                     }

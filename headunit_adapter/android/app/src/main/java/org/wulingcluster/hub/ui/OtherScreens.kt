@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -334,6 +335,7 @@ fun SettingsScreen() {
     val targetSelection by ClusterHubRuntime.targetSelection.collectWhileStarted()
     val auto = ClusterCompositorEngine.AUTO_JPEG_QUALITY
     var quality by remember { mutableIntStateOf(ClusterHubRuntime.compositor.jpegQuality) }
+    var fullRange by remember { mutableStateOf(ClusterHubRuntime.compositor.fullRangeJpeg) }
     var manualQuality by remember {
         mutableIntStateOf(if (quality == auto) ClusterHubRuntime.lastManualJpegQuality else quality)
     }
@@ -474,6 +476,23 @@ fun SettingsScreen() {
                             colors = SliderDefaults.colors(thumbColor = BizColors.Accent, activeTrackColor = BizColors.Accent),
                         )
                     }
+                    Text("全屏投屏色彩", color = BizColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (standard in listOf(true, false)) {
+                            BizOutlineButton(
+                                text = if (standard) "标准 JPEG" else "旧版兼容",
+                                active = fullRange == standard,
+                                onClick = {
+                                    fullRange = standard
+                                    ClusterHubRuntime.setFullRangeJpeg(standard)
+                                },
+                            )
+                        }
+                    }
+                    Text(
+                        "默认使用标准 JPEG。若仪表暗处看不清或亮处丢失细节，可切回旧版兼容。仅影响全屏投屏。",
+                        color = BizColors.TextSecondary, fontSize = 12.sp, lineHeight = 17.sp,
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,

@@ -31,14 +31,18 @@ Java_org_wulingcluster_renderer_NativeYuvConverter_encodePriority(
 }
 
 template<bool planar>
-static auto selectConverter(bool track, bool protect) {
+static auto selectConverter(bool track, bool protect, bool fullRange) {
+    if (fullRange) {
+        // Only full-screen themes opt in. They always retain edge protection.
+        return track ? convertYuv420<true, true, planar, true> : convertYuv420<false, true, planar, true>;
+    }
     if (track) return protect ? convertYuv420<true, true, planar> : convertYuv420<true, false, planar>;
     return protect ? convertYuv420<false, true, planar> : convertYuv420<false, false, planar>;
 }
 
 /**
  * 零拷贝锁定 Android RGBA_8888 Bitmap 并直接转换矩形区域 (cropX, cropY, cropW, cropH) 为 NV21 或 I420。
- * 使用 BT.601 限幅系数直接写入目标平面。全屏主题可在混合彩色边缘单独抑制色度外溢。
+ * 全屏主题可选择 JPEG 全范围或原有限幅，原车叠加层使用原有限幅。
  */
 extern "C" JNIEXPORT jboolean JNICALL
 Java_org_wulingcluster_renderer_NativeYuvConverter_bitmapRgbaToYuv420(
@@ -56,7 +60,8 @@ Java_org_wulingcluster_renderer_NativeYuvConverter_bitmapRgbaToYuv420(
     jboolean protectColorEdges,
     jboolean planar,
     jbyteArray priorityMask,
-    jint normalEdgeLimit
+    jint normalEdgeLimit,
+    jboolean fullRange
 ) {
     AndroidBitmapInfo info;
     if (AndroidBitmap_getInfo(env, bitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS) {
@@ -75,7 +80,7 @@ Java_org_wulingcluster_renderer_NativeYuvConverter_bitmapRgbaToYuv420(
 
     const int ySize = cropW * cropH;
     const int totalSize = ySize + (ySize >> 1);
-    if (!outYuv || env->GetArrayLength(outYuv) < totalSize ||
+    if ((fullRange && !protectColorEdges) || !outYuv || env->GetArrayLength(outYuv) < totalSize ||
         normalEdgeLimit < 0 || normalEdgeLimit > 128) {
         return JNI_FALSE;
     }
@@ -121,8 +126,8 @@ Java_org_wulingcluster_renderer_NativeYuvConverter_bitmapRgbaToYuv420(
     const auto* base = reinterpret_cast<const uint8_t*>(pixels);
     const uint32_t stride = info.stride;
     // Select once per conversion, outside the inner 2x2 loop.
-    const auto convert = planar ? selectConverter<true>(stripFlags != nullptr, protectColorEdges)
-                                : selectConverter<false>(stripFlags != nullptr, protectColorEdges);
+    const auto convert = planar ? selectConverter<true>(stripFlags != nullptr, protectColorEdges, fullRange)
+                                : selectConverter<false>(stripFlags != nullptr, protectColorEdges, fullRange);
     convert(base, stride, cropX, cropY, cropW, cropH, yuv, rects, rectCount,
             stripFlags ? &changes : nullptr, priorityMask ? regions : nullptr, normalEdgeLimit);
 
