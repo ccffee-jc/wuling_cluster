@@ -18,13 +18,32 @@ object Xg10Protocol {
     const val MSG_PING = 0x12
     const val MSG_SET_GATE = 0x14
     const val MSG_CAPTURE_REQ = 0x15
+    const val MSG_H264_PROBE_REQ = 0x16
+    const val MSG_MOD_ALLOC = 0x18
+    const val MSG_MOD_WRITE = 0x19
+    const val MSG_MOD_ACTIVATE = 0x1A
+    const val MSG_MOD_UNLOAD = 0x1B
+    const val MSG_MOD_CALL = 0x1C
     const val MSG_VIDEO_MJPEG = 0x21
     const val MSG_ACK = 0x81
     const val MSG_CAPTURE_DATA = 0x82
+    const val MSG_H264_PROBE_DATA = 0x83
+    const val MSG_MOD_INFO = 0x84
+    const val MSG_MOD_DATA = 0x85
 
     const val FLAG_WANT_ACK = 0x0004
+    const val FLAG_NO_ACK = 0x0008
     const val SET_GATE_MAGIC = 0x00CCFFEE
     const val CAP_FB_CAPTURE = 0x80
+    const val CAP_H264_PROBE = 0x100
+    const val CAP_RAM_OVERLAY = 0x200
+
+    const val MOD_OP_PING = 0x0010
+    const val MOD_OP_H264_START = 0x0100
+    const val MOD_OP_H264_FRAME = 0x0101
+    const val MOD_OP_H264_STOP = 0x0102
+    const val MOD_OP_H264_STATS = 0x0103
+    const val MAX_H264_BYTES = 131_072
     const val CAPTURE_CHUNK_ROWS = 4
     const val CAPTURE_TOTAL_CHUNKS = 120
     const val CAPTURE_FLAG_REFRESHED = 0x0001
@@ -73,6 +92,16 @@ object Xg10Protocol {
         val errCode: Int,
         val freeHeap: Long,
         val uptimeMs: Long,
+    )
+
+    data class ModInfo(
+        val abiVer: Int,
+        val loadAddr: Int,
+        val modSize: Int,
+        val rxAddr: Int,
+        val rxSize: Int,
+        val apiAddr: Int,
+        val freeHeap: Long,
     )
 
     data class LampBit(val key: String, val label: String, val word: Int, val bit: Int, val critical: Boolean)
@@ -182,6 +211,46 @@ object Xg10Protocol {
         bb.put(0)
         bb.putInt(0)
         return bb.array()
+    }
+
+    fun packModAlloc(modSize: Int, rxSize: Int): ByteArray =
+        ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(modSize).putInt(rxSize).array()
+
+    fun packModWrite(offset: Int, data: ByteArray, dataOff: Int, dataLen: Int): ByteArray {
+        val out = ByteArray(4 + dataLen)
+        ByteBuffer.wrap(out, 0, 4).order(ByteOrder.LITTLE_ENDIAN).putInt(offset)
+        data.copyInto(out, destinationOffset = 4, startIndex = dataOff, endIndex = dataOff + dataLen)
+        return out
+    }
+
+    fun packModActivate(codeSize: Int, entryOff: Int, crc32: Int, initArg: Int = 0): ByteArray =
+        ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(codeSize).putInt(entryOff).putInt(crc32).putInt(initArg).array()
+
+    fun packModCallHeader(op: Int, arg: Int = 0): ByteArray =
+        ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(op).putInt(arg).array()
+
+    fun packModCall(op: Int, arg: Int = 0, payload: ByteArray = ByteArray(0)): ByteArray {
+        val out = ByteArray(8 + payload.size)
+        ByteBuffer.wrap(out, 0, 8).order(ByteOrder.LITTLE_ENDIAN).putInt(op).putInt(arg)
+        if (payload.isNotEmpty()) payload.copyInto(out, destinationOffset = 8)
+        return out
+    }
+
+    fun parseModInfo(payload: ByteArray): ModInfo? {
+        if (payload.size < 28) return null
+        val bb = ByteBuffer.wrap(payload).order(ByteOrder.LITTLE_ENDIAN)
+        return ModInfo(
+            abiVer = bb.int,
+            loadAddr = bb.int,
+            modSize = bb.int,
+            rxAddr = bb.int,
+            rxSize = bb.int,
+            apiAddr = bb.int,
+            freeHeap = bb.int.toLong() and 0xFFFFFFFFL,
+        )
     }
 
     fun readFrame(input: DataInputStream): Frame {

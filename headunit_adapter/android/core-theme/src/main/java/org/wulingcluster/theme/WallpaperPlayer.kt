@@ -67,7 +67,8 @@ internal class WallpaperTimeline(startMs: Long, endMs: Long, durationMs: Long, p
             skipped = VideoDrop.CADENCE
             return null
         }
-        if (elapsedUs - whenUs >= periodUs) {
+        val lateToleranceUs = maxOf(periodUs, if (rate >= 45) HIGH_FPS_LATE_TOLERANCE_US else periodUs)
+        if (elapsedUs - whenUs >= lateToleranceUs) {
             skipped = VideoDrop.LATE
             return null
         }
@@ -101,6 +102,10 @@ internal class WallpaperTimeline(startMs: Long, endMs: Long, durationMs: Long, p
         cadenceOriginUs = -1L
         nextUs = 0L
         publishedNextUs = 0L
+    }
+
+    internal companion object {
+        const val HIGH_FPS_LATE_TOLERANCE_US = 45_000L
     }
 }
 
@@ -236,12 +241,19 @@ class WallpaperPlayer internal constructor(
         }
     }
 
-    private fun worker() {
+    private fun applyWorkerPriority(highFps: Boolean) {
         try {
-            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+            Process.setThreadPriority(
+                if (highFps) Process.THREAD_PRIORITY_DEFAULT else Process.THREAD_PRIORITY_BACKGROUND,
+            )
         } catch (_: SecurityException) {
             // Some head units restrict priority changes. Leave this worker at its inherited priority.
         }
+    }
+
+    private fun worker() {
+        var highFpsPriority = false
+        applyWorkerPriority(false)
         while (true) {
             val movie = synchronized(lock) {
                 val m = requested
@@ -250,6 +262,11 @@ class WallpaperPlayer internal constructor(
                     return
                 }
                 m
+            }
+            val wantHigh = movie.fps >= 45
+            if (wantHigh != highFpsPriority) {
+                highFpsPriority = wantHigh
+                applyWorkerPriority(wantHigh)
             }
             var failed = false
             try {
@@ -287,9 +304,11 @@ class WallpaperPlayer internal constructor(
     private fun decode(m: Movie) = WallpaperVideo.open(m.file) { extractor, format, info ->
         val timeline = WallpaperTimeline(m.startMs, m.endMs, info.durationMs, m.speed)
         if (!active(m)) return@open
+        val highFps = m.fps >= 45 || (projection?.style?.fps ?: 0) >= 45
         // The GL crop/rotation is explicit so the same frame and poster have the same orientation.
         format.setInteger(MediaFormat.KEY_ROTATION, 0)
-        format.setInteger(MediaFormat.KEY_PRIORITY, 1)
+        format.setInteger(MediaFormat.KEY_PRIORITY, if (highFps) 0 else 1)
+        if (highFps) format.setInteger(MediaFormat.KEY_OPERATING_RATE, maxOf(m.fps, 60))
         val preferred = if (Build.VERSION.SDK_INT >= 29) {
             MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.firstOrNull { codec ->
                 !codec.isEncoder && codec.isHardwareAccelerated && info.mime in codec.supportedTypes &&
@@ -311,10 +330,12 @@ class WallpaperPlayer internal constructor(
         while (active(m)) {
             val yuv = if (wantYuv()) WallpaperYuv(sampling, stats) else null
             try {
+                val wantRealtime = m.fps >= 45 || (projection?.style?.fps ?: 0) >= 45
                 // Never carry a ByteBuffer color-format request into a Surface decoder.
                 val input = if (initial && yuv == null) format else extractor.getTrackFormat(track).apply {
                     setInteger(MediaFormat.KEY_ROTATION, 0)
-                    setInteger(MediaFormat.KEY_PRIORITY, 1)
+                    setInteger(MediaFormat.KEY_PRIORITY, if (wantRealtime) 0 else 1)
+                    if (wantRealtime) setInteger(MediaFormat.KEY_OPERATING_RATE, maxOf(m.fps, 60))
                 }
                 if (yuv != null) {
                     input.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
@@ -336,7 +357,20 @@ class WallpaperPlayer internal constructor(
                                 !codec.name.startsWith("c2.android.", ignoreCase = true)
                             check(hardware) { "software video decoder" }
                         }
-                        codec.configure(input, surface, null, 0)
+                        try {
+                            codec.configure(input, surface, null, 0)
+                        } catch (e: Exception) {
+                            if (!wantRealtime) throw e
+                            // Fallback cleanly if a vendor decoder rejects KEY_OPERATING_RATE.
+                            val fallback = extractor.getTrackFormat(track).apply {
+                                setInteger(MediaFormat.KEY_ROTATION, 0)
+                                setInteger(MediaFormat.KEY_PRIORITY, 1)
+                                if (yuv != null) {
+                                    setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
+                                }
+                            }
+                            codec.configure(fallback, surface, null, 0)
+                        }
                         codec.start()
                         while (active(m)) {
                             boundaryUs = playClip(m, extractor, codec, sink, yuv, timeline, sampling.direct, boundaryUs)
@@ -381,21 +415,29 @@ class WallpaperPlayer internal constructor(
         var startedUs = Long.MIN_VALUE
         var lastOutputMs = SystemClock.elapsedRealtime()
         val info = MediaCodec.BufferInfo()
+        var highFpsPriority = m.fps >= 45
+        applyWorkerPriority(highFpsPriority)
         while (active(m)) {
-            if (!inputDone) {
+            val wantHigh = m.fps >= 45
+            if (wantHigh != highFpsPriority) {
+                highFpsPriority = wantHigh
+                applyWorkerPriority(wantHigh)
+            }
+            var queued = 0
+            while (!inputDone && queued < 4) {
                 val index = codec.dequeueInputBuffer(0)
-                if (index >= 0) {
-                    val input = checkNotNull(codec.getInputBuffer(index))
-                    input.clear()
-                    val size = extractor.readSampleData(input, 0)
-                    if (size < 0) {
-                        codec.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                        inputDone = true
-                    } else {
-                        codec.queueInputBuffer(index, 0, size, extractor.sampleTime, 0)
-                        extractor.advance()
-                    }
+                if (index < 0) break
+                val input = checkNotNull(codec.getInputBuffer(index))
+                input.clear()
+                val size = extractor.readSampleData(input, 0)
+                if (size < 0) {
+                    codec.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                    inputDone = true
+                } else {
+                    codec.queueInputBuffer(index, 0, size, extractor.sampleTime, 0)
+                    extractor.advance()
                 }
+                queued++
             }
             val output = codec.dequeueOutputBuffer(info, 4_000L)
             if (output < 0) {

@@ -106,8 +106,10 @@ internal class FrameSchedule {
     fun completeFrame(
         ticket: Long, latest: Boolean, session: Int, quality: Int, now: Long,
         baseline: DeliveredJpeg, bytes: ByteArray, length: Int, protectedBlocks: Int = 0,
+        recordBaseline: Boolean = true,
     ): Boolean {
-        baseline.record(session, quality, bytes, length, protectedBlocks)
+        if (recordBaseline) baseline.record(session, quality, bytes, length, protectedBlocks)
+        else baseline.clear()
         if (!latest || ticket != revision) return false
         delivered(session, quality, now)
         return true

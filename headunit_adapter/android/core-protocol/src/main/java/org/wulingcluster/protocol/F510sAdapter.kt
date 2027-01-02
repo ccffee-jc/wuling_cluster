@@ -94,11 +94,27 @@ class F510sAdapter(
     // A START ack echoes the request seq on both the F510S firmware and simulator.
     private data class Pending(val seq: Int, val since: Long)
 
+    private enum class OverlayState { IDLE, ALLOCATING, WRITING, ACTIVATING, READY, UNLOADING, FAILED }
+
     private var startRequest: Pending? = null
     private var stopRequest: Pending? = null
     private var gateRequest: Pending? = null
     private var window: VideoWindow? = null
     @Volatile private var activeSession: Int? = null
+    @Volatile private var activeSessionIsH264 = false
+    private var startIsH264 = false
+    private var stopIsH264 = false
+    private var lastH264PingSeq = 0
+
+    // V1.19 RAM overlay H.264 decoder loader state (falls back cleanly to MJPEG on any error)
+    @Volatile private var preferH264 = false
+    @Volatile private var h264WmodBytes: ByteArray? = null
+    private var overlayState = OverlayState.IDLE
+    private var overlayReq: Pending? = null
+    private var overlayLoadAddr = 0
+    private var overlayRelocated: WmodRelocator.Relocated? = null
+    private var overlayWriteOffset = 0
+    private val h264FramePrefix = Xg10Protocol.packModCallHeader(Xg10Protocol.MOD_OP_H264_FRAME, 0)
 
     private val linkRef = AtomicReference(ClusterLinkSnapshot())
     private val telemetry = VehicleFreshness()
@@ -252,6 +268,87 @@ class F510sAdapter(
         }
     }
 
+    @Synchronized
+    override fun setH264Overlay(enabled: Boolean, wmodBytes: ByteArray?) {
+        if (wmodBytes != null) h264WmodBytes = wmodBytes
+        val changed = preferH264 != enabled
+        preferH264 = enabled
+        if (!changed) return
+        if (enabled && overlayState == OverlayState.FAILED) {
+            overlayState = OverlayState.IDLE
+        }
+        listener.onProtocolLog("info", "视频编码模式切换为: ${if (enabled) "H.264 (自动回退 MJPEG)" else "MJPEG"}")
+        if (running.get()) {
+            ioExec.execute {
+                synchronized(this@F510sAdapter) {
+                    if (activeSession != null || startRequest != null) {
+                        stopSession()
+                    } else if (!preferH264 && overlayState == OverlayState.READY && stopRequest == null && overlayReq == null) {
+                        startUnloadOverlay()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun wantsH264(link: ClusterLinkSnapshot): Boolean =
+        preferH264 &&
+            h264WmodBytes != null &&
+            (link.deviceInfo.caps and Xg10Protocol.CAP_RAM_OVERLAY) != 0 &&
+            overlayState != OverlayState.FAILED
+
+    private fun startAllocOverlay(): Boolean {
+        val wmod = h264WmodBytes ?: return false
+        val hdr = WmodRelocator.parseHeader(wmod) ?: run {
+            listener.onProtocolLog("warn", "H.264 .wmod 头部无效，回退 MJPEG")
+            overlayState = OverlayState.FAILED
+            return false
+        }
+        val seq = seq10010.getAndIncrement()
+        overlayState = OverlayState.ALLOCATING
+        overlayReq = Pending(seq, elapsedMs())
+        overlayLoadAddr = 0
+        overlayRelocated = null
+        overlayWriteOffset = 0
+        val ok = send10010(Xg10Protocol.MSG_MOD_ALLOC, Xg10Protocol.packModAlloc(hdr.memSize, hdr.rxHint), seq = seq)
+        if (!ok) {
+            overlayState = OverlayState.FAILED
+            overlayReq = null
+        }
+        return ok
+    }
+
+    private fun startUnloadOverlay() {
+        val seq = seq10010.getAndIncrement()
+        overlayState = OverlayState.UNLOADING
+        overlayReq = Pending(seq, elapsedMs())
+        overlayRelocated = null
+        if (!send10010(Xg10Protocol.MSG_MOD_UNLOAD, seq = seq)) {
+            overlayState = OverlayState.IDLE
+            overlayReq = null
+            updateLink { it.copy(h264Loaded = false, activeCodec = VideoCodec.MJPEG) }
+        }
+    }
+
+    private fun failOverlayToMjpeg(reason: String, needUnload: Boolean = false) {
+        listener.onProtocolLog("warn", "H.264 模块加载失败（$reason），自动回退 MJPEG")
+        overlayRelocated = null
+        overlayLoadAddr = 0
+        overlayReq = null
+        if (needUnload) {
+            val seq = seq10010.getAndIncrement()
+            overlayState = OverlayState.UNLOADING
+            overlayReq = Pending(seq, elapsedMs())
+            if (!send10010(Xg10Protocol.MSG_MOD_UNLOAD, seq = seq)) {
+                overlayState = OverlayState.FAILED
+                overlayReq = null
+            }
+        } else {
+            overlayState = OverlayState.FAILED
+        }
+        updateLink { it.copy(h264Loaded = false, activeCodec = VideoCodec.MJPEG) }
+    }
+
     private fun resetControl() {
         decodedRate.reset()
         if (oemPause.active) desiredGateOn = true
@@ -262,6 +359,15 @@ class F510sAdapter(
         startRequest = null
         stopRequest = null
         activeSession = null
+        activeSessionIsH264 = false
+        startIsH264 = false
+        stopIsH264 = false
+        lastH264PingSeq = 0
+        overlayState = OverlayState.IDLE
+        overlayReq = null
+        overlayLoadAddr = 0
+        overlayRelocated = null
+        overlayWriteOffset = 0
         window = null
         gateRequest = null
         gateSplashInFlight = false
@@ -293,13 +399,61 @@ class F510sAdapter(
             stopSession()
             return null
         }
-        if (this.window == window) return activeSession
+
+        val useH264 = wantsH264(link)
+        if (useH264) {
+            when (overlayState) {
+                OverlayState.IDLE -> {
+                    if (activeSession != null || startRequest != null) {
+                        stopSession()
+                        return null
+                    }
+                    startAllocOverlay()
+                    return null
+                }
+                OverlayState.ALLOCATING, OverlayState.WRITING, OverlayState.ACTIVATING, OverlayState.UNLOADING ->
+                    return null
+                OverlayState.READY -> {
+                    if (this.window == window && activeSessionIsH264) return activeSession
+                    if (startRequest != null || activeSession != null) {
+                        stopSession()
+                        return null
+                    }
+                    val seq = seq10010.getAndIncrement()
+                    this.window = window
+                    startIsH264 = true
+                    startRequest = Pending(seq, elapsedMs())
+                    val cfg = Xg10Protocol.packStartSession(
+                        window.x, window.y, window.mode.keepLayer1, 0, window.hudThreshold,
+                    )
+                    val payload = Xg10Protocol.packModCall(Xg10Protocol.MOD_OP_H264_START, 1, cfg)
+                    if (!send10010(Xg10Protocol.MSG_MOD_CALL, payload, seq = seq)) resetControl()
+                    return null
+                }
+                OverlayState.FAILED -> Unit // Fall through to MJPEG
+            }
+        } else {
+            if (overlayState == OverlayState.READY) {
+                if (activeSession != null || startRequest != null) {
+                    stopSession()
+                    return null
+                }
+                startUnloadOverlay()
+                return null
+            }
+            if (overlayState != OverlayState.IDLE && overlayState != OverlayState.FAILED) {
+                return null
+            }
+        }
+
+        if (this.window == window && !activeSessionIsH264) return activeSession
         if (startRequest != null || activeSession != null) {
             stopSession()
             return null
         }
         val seq = seq10010.getAndIncrement()
         this.window = window
+        startIsH264 = false
         startRequest = Pending(seq, elapsedMs())
         val command =
             Xg10Protocol.packStartSession(
@@ -320,14 +474,26 @@ class F510sAdapter(
         if (!keepNativePages) resetPageBursts()
         videoGate.reset()
         if (activeSession == null && startRequest == null) return
+        val wasH264 = activeSessionIsH264 || startIsH264
         activeSession = null
+        activeSessionIsH264 = false
         startRequest = null
+        startIsH264 = false
         window = null
         val seq = seq10010.getAndIncrement()
+        stopIsH264 = wasH264
         stopRequest = Pending(seq, elapsedMs())
-        if (!send10010(Xg10Protocol.MSG_STOP_SESSION, seq = seq)) stopRequest = null
+        val ok = if (wasH264) {
+            send10010(Xg10Protocol.MSG_MOD_CALL, Xg10Protocol.packModCall(Xg10Protocol.MOD_OP_H264_STOP, 0), seq = seq)
+        } else {
+            send10010(Xg10Protocol.MSG_STOP_SESSION, seq = seq)
+        }
+        if (!ok) {
+            stopRequest = null
+            stopIsH264 = false
+        }
         decodedRate.reset()
-        updateLink { it.copy(sessionReady = false, outputFps = 0f, decodedFps = null) }
+        updateLink { it.copy(sessionReady = false, outputFps = 0f, decodedFps = null, activeCodec = VideoCodec.MJPEG) }
     }
 
     @Synchronized
@@ -341,7 +507,13 @@ class F510sAdapter(
                     sample.criticalKey != telemetry.current(elapsedMs())?.criticalKey)
         )
             return false
-        return send10010(Xg10Protocol.MSG_PING)
+        return if (activeSessionIsH264) {
+            val seq = seq10010.getAndIncrement()
+            lastH264PingSeq = seq
+            send10010(Xg10Protocol.MSG_MOD_CALL, Xg10Protocol.packModCall(Xg10Protocol.MOD_OP_PING, 0), seq = seq)
+        } else {
+            send10010(Xg10Protocol.MSG_PING)
+        }
     }
 
     @Synchronized
@@ -379,18 +551,23 @@ class F510sAdapter(
     ): Boolean {
         val seq: Int
         val flags: Int
+        val isH264: Boolean
+        val ackRequested: Boolean
         val write: DeliveryMonitor.Write
         synchronized(this) {
             val link = linkRef.get()
+            isH264 = activeSessionIsH264
+            val minLen = if (isH264) 5 else 16
+            val maxLen = minOf(jpegBytes.size, if (isH264) Xg10Protocol.MAX_H264_BYTES else Xg10Protocol.MAX_JPEG_BYTES)
             if (
                 session != activeSession || !link.port10010Connected || !link.allowDisp ||
                     !link.animDone || gateSplashInFlight ||
                     !telemetry.accepts(sample, elapsedMs()) ||
-                    length !in 16..minOf(jpegBytes.size, Xg10Protocol.MAX_JPEG_BYTES)
+                    length !in minLen..maxLen
             )
                 return false
             if (
-                restart &&
+                !isH264 && restart &&
                     (window?.mode != ClusterOutputMode.FULL_THEME || !mayEncodeRestart(sample))
             )
                 return false
@@ -408,27 +585,36 @@ class F510sAdapter(
             if (receipt != null && receipt.state != VideoReceipt.State.WAITING) return false
             val now = elapsedMs()
             val requireAck = wantAck || !firstFrameConfirmed || videoGate.needsSample ||
-                probe.status == RestartSupport.PROBING || (restart && probe.status != RestartSupport.ACCEPTED)
+                (!isH264 && (probe.status == RestartSupport.PROBING || (restart && probe.status != RestartSupport.ACCEPTED)))
             // The monitor also requests an ACK on every turn or critical vehicle edge.
             write = latency.begin(seq, sample, requireAck, now)
-            flags = if (requireAck || write.requestAck) Xg10Protocol.FLAG_WANT_ACK else 0
+            ackRequested = requireAck || write.requestAck
+            flags = if (isH264) {
+                if (ackRequested) 0 else Xg10Protocol.FLAG_NO_ACK
+            } else {
+                if (ackRequested) Xg10Protocol.FLAG_WANT_ACK else 0
+            }
             if (receipt != null && !videoGate.reserve(
                     connEpoch10010.get(), session, sample.generation, seq, now, length, receipt,
-                    requireAck = flags != 0,
+                    requireAck = ackRequested,
                 )
             ) {
                 latency.complete(write, false, now)
                 return false
             }
-            if (restart) {
+            if (!isH264 && restart) {
                 probe.sent(session, seq, now)
                 publishRestartSupport()
             }
             if (firstFrame == null) firstFrame = seq
         }
-        // Never hold the vehicle-state monitor across a potentially blocking JPEG write.
+        // Never hold the vehicle-state monitor across a potentially blocking video write.
         // The single writer rechecks the session under the wire lock before emitting bytes.
-        val ok = send10010(Xg10Protocol.MSG_VIDEO_MJPEG, jpegBytes, flags, seq, length, session)
+        val ok = if (isH264) {
+            send10010(Xg10Protocol.MSG_MOD_CALL, jpegBytes, flags, seq, length, session, prefix = h264FramePrefix)
+        } else {
+            send10010(Xg10Protocol.MSG_VIDEO_MJPEG, jpegBytes, flags, seq, length, session)
+        }
         val finished = elapsedMs()
         synchronized(this) {
             latency.complete(write, ok, finished)
@@ -437,7 +623,7 @@ class F510sAdapter(
                 listener.onProtocolLog("warn", "视频写入 失败，耗时 ${finished - write.issuedAt} ms")
             }
             if (!ok || session != activeSession) return false
-            if (flags == 0) receipt?.written()
+            if (!ackRequested) receipt?.written()
             lastFrameKb = length / 1024f
             totalSentFrames++
             fpsWindowFrames++
@@ -502,14 +688,18 @@ class F510sAdapter(
         }
         if (autoResumeAfterPaging && oemPause.active) resumeAfterPaging(now)
         expireVideo(now)
-        val pending = stopRequest ?: startRequest
+        val pending = stopRequest ?: startRequest ?: overlayReq
         // 开关可能伴随欢迎画面，给足时间。持续收到心跳但缺少开关回执时也不能永久卡住。
         val gate = gateRequest
         if ((pending != null && now - pending.since > 2500) ||
             (gate != null && now - gate.since > 5500)
         ) {
-            listener.onProtocolLog("warn", "视频会话 控制指令超时，断开等待重连")
-            runCatching { sock10010?.close() }
+            if (overlayReq != null && stopRequest == null && startRequest == null) {
+                failOverlayToMjpeg("热加载握手超时", needUnload = false)
+            } else {
+                listener.onProtocolLog("warn", "视频会话 控制指令超时，断开等待重连")
+                runCatching { sock10010?.close() }
+            }
         }
     }
 
@@ -553,6 +743,7 @@ class F510sAdapter(
         seq: Int = seq10010.getAndIncrement(),
         length: Int = payload.size,
         expectedSession: Int? = null,
+        prefix: ByteArray? = null,
     ): Boolean {
         synchronized(writeLock10010) {
             val socket = sock10010 ?: return false
@@ -563,6 +754,7 @@ class F510sAdapter(
                     !link.allowDisp || !link.animDone || gateSplashInFlight
                 ) return false
             }
+            val prefixLen = prefix?.size ?: 0
             val timeout =
                 writeTimer.schedule(
                     { runCatching { socket.close() } },
@@ -570,8 +762,9 @@ class F510sAdapter(
                     TimeUnit.MILLISECONDS,
                 )
             return try {
-                Xg10Protocol.writeHeader(header, msgType, seq, length, flags)
+                Xg10Protocol.writeHeader(header, msgType, seq, prefixLen + length, flags)
                 out.write(header.array())
+                if (prefix != null && prefixLen > 0) out.write(prefix, 0, prefixLen)
                 if (length > 0) out.write(payload, 0, length)
                 out.flush()
                 true
@@ -678,7 +871,7 @@ class F510sAdapter(
                                 if (
                                     !t.allowDisp ||
                                         !t.animDone ||
-                                        (activeSession != null && t.videoState == 0)
+                                        (activeSession != null && t.videoState == 0 && (!activeSessionIsH264 || firstFrameConfirmed))
                                 ) {
                                     if (activeSession != null)
                                         listener.onProtocolLog("warn", "视频会话 仪表已退出显示")
@@ -686,7 +879,9 @@ class F510sAdapter(
                                     videoGate.reset()
                                     resetPageBursts()
                                     startRequest = null
+                                    startIsH264 = false
                                     activeSession = null
+                                    activeSessionIsH264 = false
                                     window = null
                                 }
                                 seenFirstTelemThisConn = true
@@ -700,6 +895,9 @@ class F510sAdapter(
                                         decodedFps = if (activeSession == null) null
                                             else decodedRate.observe(t.uptimeMs, t.decodedFrames, elapsedMs()),
                                         clusterErrFrames = t.errFrames,
+                                        h264Capable = (t.caps and Xg10Protocol.CAP_RAM_OVERLAY) != 0,
+                                        h264Loaded = overlayState == OverlayState.READY,
+                                        activeCodec = if (activeSession != null && activeSessionIsH264) VideoCodec.H264 else VideoCodec.MJPEG,
                                         deviceInfo =
                                             it.deviceInfo.copy(
                                                 screenWidth = t.screenW,
@@ -743,6 +941,15 @@ class F510sAdapter(
                             }
                         }
 
+                        Xg10Protocol.MSG_MOD_INFO ->
+                            Xg10Protocol.parseModInfo(frame.payload)?.let { info ->
+                                if (overlayState == OverlayState.ALLOCATING && overlayReq?.seq == frame.seq) {
+                                    overlayLoadAddr = info.loadAddr
+                                }
+                            }
+
+                        Xg10Protocol.MSG_MOD_DATA -> Unit
+
                         Xg10Protocol.MSG_ACK ->
                             Xg10Protocol.parseAck(frame.payload)?.let { ack ->
                                 handleAck(frame.seq, ack.reqType, ack.errCode)
@@ -772,10 +979,99 @@ class F510sAdapter(
                             allowDisp = false,
                             sessionReady = false,
                             outputFps = 0f,
+                            h264Capable = false,
+                            h264Loaded = false,
+                            activeCodec = VideoCodec.MJPEG,
                         )
                     }
                 }
             }
+        }
+    }
+
+    private fun handleStartAck(seq: Int, ok: Boolean, isH264: Boolean) {
+        startRequest = null
+        startIsH264 = false
+        if (ok) {
+            videoGate.reset()
+            activeSession = seq
+            activeSessionIsH264 = isH264
+            firstFrame = null
+            firstFrameConfirmed = false
+            fpsWindowStart = elapsedMs()
+            fpsWindowFrames = 0
+            val baseline = currentSample()
+            if (baseline == null || !linkRef.get().allowDisp) stopSession()
+            else {
+                latency.start(seq, baseline)
+                resetPageBursts()
+                controlPages.observe(baseline.state.curPage, baseline.state.uptimeMs)
+                vehiclePages.observe(baseline.state.curPage, baseline.state.uptimeMs)
+                updateLink {
+                    it.copy(
+                        sessionReady = true,
+                        activeCodec = if (isH264) VideoCodec.H264 else VideoCodec.MJPEG,
+                    )
+                }
+            }
+        } else {
+            window = null
+            if (isH264) failOverlayToMjpeg("H264_START 返回错误", needUnload = true)
+        }
+    }
+
+    private fun handleVideoFrameAck(seq: Int, ok: Boolean, error: Int, isH264: Boolean) {
+        val start = activeSession ?: return
+        if (seq - start <= 0) return
+        val now = elapsedMs()
+        if (!isH264 && expireProbe(now)) return
+        if (videoGate.paced) {
+            if (expireVideo(now)) return
+            val current = telemetry.current(now) ?: return
+            if (!videoGate.acknowledge(connEpoch10010.get(), start, current.generation, seq, now, ok))
+                return
+            if (!ok) listener.onProtocolLog("warn", "视频回执 仪表拒绝帧(${if (isH264) "H.264" else "MJPEG"})，代码 $error")
+        }
+        latency.acknowledge(start, seq, ok, now)
+        if (!isH264) {
+            probe.acknowledge(start, seq, error)
+            publishRestartSupport()
+        }
+        if (ok && seq == firstFrame) firstFrameConfirmed = true
+        if (error == Xg10Protocol.ERR_DECODE_FAIL || error == Xg10Protocol.ERR_BAD_FRAME)
+            updateLink { it.copy(rejectedSession = start) }
+        // A rejected last frame must never leave an older image alive via PING.
+        if (!ok) {
+            val waitForHello = error == Xg10Protocol.ERR_DISALLOWED && window?.mode == ClusterOutputMode.FULL_THEME
+            if (waitForHello) disallowedUntil = now + 500L
+            stopSession(keepNativePages = waitForHello)
+        }
+    }
+
+    private fun sendNextOverlayChunk() {
+        val rel = overlayRelocated ?: run {
+            failOverlayToMjpeg("镜像丢失", needUnload = true)
+            return
+        }
+        val rem = rel.image.size - overlayWriteOffset
+        if (rem <= 0) {
+            val seq = seq10010.getAndIncrement()
+            overlayState = OverlayState.ACTIVATING
+            overlayReq = Pending(seq, elapsedMs())
+            val payload = Xg10Protocol.packModActivate(rel.image.size, rel.entryOff, rel.crc32, 0)
+            if (!send10010(Xg10Protocol.MSG_MOD_ACTIVATE, payload, seq = seq)) {
+                failOverlayToMjpeg("发送 ACTIVATE 失败", needUnload = false)
+            }
+            return
+        }
+        val chunkLen = minOf(4096, rem)
+        val seq = seq10010.getAndIncrement()
+        overlayState = OverlayState.WRITING
+        overlayReq = Pending(seq, elapsedMs())
+        val payload = Xg10Protocol.packModWrite(overlayWriteOffset, rel.image, overlayWriteOffset, chunkLen)
+        overlayWriteOffset += chunkLen
+        if (!send10010(Xg10Protocol.MSG_MOD_WRITE, payload, seq = seq)) {
+            failOverlayToMjpeg("发送 WRITE 失败", needUnload = false)
         }
     }
 
@@ -798,57 +1094,84 @@ class F510sAdapter(
                 }
             }
             Xg10Protocol.MSG_STOP_SESSION -> {
-                if (stopRequest?.seq != seq) return
+                if (stopIsH264 || stopRequest?.seq != seq) return
                 stopRequest = null
                 if (!ok) runCatching { sock10010?.close() }
                 else seedOemPage()
             }
             Xg10Protocol.MSG_START_SESSION -> {
-                if (startRequest?.seq != seq) return
-                startRequest = null
-                if (ok) {
-                    videoGate.reset()
-                    activeSession = seq
-                    firstFrame = null
-                    firstFrameConfirmed = false
-                    fpsWindowStart = elapsedMs()
-                    fpsWindowFrames = 0
-                    val baseline = currentSample()
-                    if (baseline == null || !linkRef.get().allowDisp) stopSession()
-                    else {
-                        latency.start(seq, baseline)
-                        resetPageBursts()
-                        controlPages.observe(baseline.state.curPage, baseline.state.uptimeMs)
-                        vehiclePages.observe(baseline.state.curPage, baseline.state.uptimeMs)
-                        updateLink { it.copy(sessionReady = true) }
-                    }
-                } else window = null
+                if (startIsH264 || startRequest?.seq != seq) return
+                handleStartAck(seq, ok, isH264 = false)
             }
             Xg10Protocol.MSG_VIDEO_MJPEG -> {
-                val start = activeSession ?: return
-                if (seq - start <= 0) return
-                val now = elapsedMs()
-                if (expireProbe(now)) return
-                if (videoGate.paced) {
-                    if (expireVideo(now)) return
-                    val current = telemetry.current(now) ?: return
-                    if (!videoGate.acknowledge(connEpoch10010.get(), start, current.generation, seq, now, ok))
-                        return
-                    if (!ok) listener.onProtocolLog("warn", "视频回执 仪表拒绝帧，代码 $error")
+                if (!activeSessionIsH264) handleVideoFrameAck(seq, ok, error, isH264 = false)
+            }
+            Xg10Protocol.MSG_MOD_ALLOC -> {
+                if (overlayState != OverlayState.ALLOCATING || overlayReq?.seq != seq) return
+                overlayReq = null
+                if (!ok || overlayLoadAddr == 0) {
+                    failOverlayToMjpeg("ALLOC err=$error", needUnload = false)
+                    return
                 }
-                latency.acknowledge(start, seq, ok, now)
-                probe.acknowledge(start, seq, error)
-                publishRestartSupport()
-                if (ok && seq == firstFrame) firstFrameConfirmed = true
-                if (error == Xg10Protocol.ERR_DECODE_FAIL || error == Xg10Protocol.ERR_BAD_FRAME)
-                    updateLink { it.copy(rejectedSession = start) }
-                // A rejected last frame must never leave an older image alive via PING.
+                val wmod = h264WmodBytes
+                val rel = if (wmod != null) WmodRelocator.relocate(wmod, overlayLoadAddr) else null
+                if (rel == null) {
+                    failOverlayToMjpeg("重定位失败", needUnload = true)
+                    return
+                }
+                overlayRelocated = rel
+                overlayWriteOffset = 0
+                sendNextOverlayChunk()
+            }
+            Xg10Protocol.MSG_MOD_WRITE -> {
+                if (overlayState != OverlayState.WRITING || overlayReq?.seq != seq) return
+                overlayReq = null
                 if (!ok) {
-                    // 五页固件可能先拒收最后一帧，再发送关闭投屏的 HELLO。仍立即停止视频。
-                    val waitForHello = error == Xg10Protocol.ERR_DISALLOWED && window?.mode == ClusterOutputMode.FULL_THEME
-                    if (waitForHello) disallowedUntil = now + 500L
-                    stopSession(keepNativePages = waitForHello)
+                    failOverlayToMjpeg("WRITE err=$error", needUnload = true)
+                    return
                 }
+                sendNextOverlayChunk()
+            }
+            Xg10Protocol.MSG_MOD_ACTIVATE -> {
+                if (overlayState != OverlayState.ACTIVATING || overlayReq?.seq != seq) return
+                overlayReq = null
+                overlayRelocated = null
+                if (!ok) {
+                    failOverlayToMjpeg("ACTIVATE err=$error", needUnload = true)
+                    return
+                }
+                overlayState = OverlayState.READY
+                listener.onProtocolLog("ok", "H.264 硬解模块已热加载到仪表 RAM @0x${(overlayLoadAddr.toLong() and 0xFFFFFFFFL).toString(16).uppercase()}")
+                updateLink { it.copy(h264Loaded = true) }
+            }
+            Xg10Protocol.MSG_MOD_UNLOAD -> {
+                if (overlayReq?.seq == seq) overlayReq = null
+                overlayRelocated = null
+                overlayLoadAddr = 0
+                if (overlayState == OverlayState.UNLOADING) {
+                    overlayState = if (preferH264) OverlayState.FAILED else OverlayState.IDLE
+                }
+                updateLink { it.copy(h264Loaded = false, activeCodec = VideoCodec.MJPEG) }
+            }
+            Xg10Protocol.MSG_MOD_CALL -> {
+                if (startIsH264 && startRequest?.seq == seq) {
+                    handleStartAck(seq, ok, isH264 = true)
+                    return
+                }
+                if (stopIsH264 && stopRequest?.seq == seq) {
+                    stopRequest = null
+                    stopIsH264 = false
+                    if (!ok) runCatching { sock10010?.close() }
+                    else {
+                        seedOemPage()
+                        if (!preferH264 && overlayState == OverlayState.READY && overlayReq == null) {
+                            startUnloadOverlay()
+                        }
+                    }
+                    return
+                }
+                if (seq == lastH264PingSeq) return
+                if (activeSessionIsH264) handleVideoFrameAck(seq, ok, error, isH264 = true)
             }
         }
         if (!ok) listener.onProtocolLog("warn", "指令 $request 返回 err=$error")

@@ -19,6 +19,7 @@ import org.wulingcluster.protocol.ClusterOutputMode
 import org.wulingcluster.protocol.RestartSupport
 import org.wulingcluster.protocol.VehicleAdapter
 import org.wulingcluster.protocol.VehicleSample
+import org.wulingcluster.protocol.VideoCodec
 import org.wulingcluster.protocol.VideoReceipt
 import org.wulingcluster.protocol.VideoWindow
 import org.wulingcluster.sdk.ClusterNavDataSource
@@ -632,7 +633,7 @@ class ClusterCompositorEngine(
             // Called under latestBitmapLock before mutation, release or a mode change. In the
             // common case JPEG has already finished and the same canvas is immediately writable.
             fun prepareWrite(preserve: Boolean) {
-                val next = fixedEncoder?.writable(bitmap) ?: return
+                val next = fixedEncoder?.writable(bitmap) ?: asyncH264Encoder?.writable(bitmap) ?: return
                 if (next === bitmap) return
                 val previous = bitmap
                 bitmap = next
@@ -705,6 +706,7 @@ class ClusterCompositorEngine(
         private fun releaseIdle() {
             wallpaper.close()
             closeFixedEncoder()
+            closeH264Encoder()
             invalidateOutput()
             writer?.close()
             writer = null
@@ -760,6 +762,10 @@ class ClusterCompositorEngine(
         private var memoryUntil = 0L
         private var videoLimit = -1
         private var fixedEncoder: FixedFrameEncoder<FrameTicket>? = null
+        private var asyncH264Encoder: AsyncH264Encoder<FrameTicket>? = null
+        private var h264Encoder: H264FrameEncoder? = null
+        private var submittedH264Epoch = -1L
+        private var submittedH264Revision = -1L
         private var waitingForEncode = false
         private var wallpaperWindow = RenderStats()
         private var nextWallpaperLog = 0L
@@ -940,6 +946,7 @@ class ClusterCompositorEngine(
                 // Partial canvases, encoded strips and queued frames belong to the old
                 // conversion. Start with one complete repaint, even on a static page.
                 closeFixedEncoder()
+                closeH264Encoder()
                 pixels?.releaseEncoder()
                 invalidateOutput()
                 lastMode = null
@@ -1783,6 +1790,8 @@ class ClusterCompositorEngine(
 
         private fun invalidateOutput() {
             outputEpoch++
+            submittedH264Epoch = -1L
+            submittedH264Revision = -1L
             waitingForEncode = false
             submitted = null
             confirmedBackend = "NONE"
@@ -1796,7 +1805,9 @@ class ClusterCompositorEngine(
             // Never read Worker-owned mutable canvas/encoder state from this thread.
             val link = adapter.currentLink()
             val latest = adapter.currentSample() ?: return LatestFrameWriter.Result.STALE
+            val ticketIsH264 = ticket.backend.startsWith("H264")
             if (worker !== thread || ticket.epoch != outputEpoch || mode != ClusterOutputMode.FULL_THEME ||
+                ticketIsH264 != (link.activeCodec == VideoCodec.H264) ||
                 themePages !== ticket.pages || jpegQuality != ticket.requestedQuality ||
                 (ticket.pages.order.isNotEmpty() && ticket.pages.project(latest.state).curPage != ticket.page) ||
                 ticket.assets != assetInvalidationSeq.get() || ticket.safety != widgetsAboveNormalVideo ||
@@ -1831,6 +1842,21 @@ class ClusterCompositorEngine(
             videoLimit = -1
         }
 
+        private fun closeH264Encoder() {
+            synchronized(latestBitmapLock) {
+                pixels?.prepareWrite(preserve = false)
+                asyncH264Encoder?.close()
+                asyncH264Encoder = null
+            }
+            h264Encoder?.close()
+            h264Encoder = null
+        }
+
+        private fun requestH264KeyFrame() {
+            asyncH264Encoder?.requestKeyFrame()
+            h264Encoder?.requestKeyFrame()
+        }
+
         private fun socketWriter() = writer ?: LatestFrameWriter<FrameTicket>(
             send = ::writeLatest,
             confirmed = {
@@ -1851,18 +1877,19 @@ class ClusterCompositorEngine(
             }
         }
 
-        private fun offerFrame(ticket: FrameTicket, encoder: FrameEncoder, busy: Boolean): Long {
+        private fun offerFrame(ticket: FrameTicket, bytes: ByteArray, length: Int, busy: Boolean): Long {
             val queue = socketWriter()
-            var offered = queue.tryOffer(ticket, encoder.bytes, encoder.length)
+            var offered = queue.tryOffer(ticket, bytes, length)
             if (offered == LatestFrameWriter.Offer.DRAIN) {
                 // The preceding write settled while the compositor was working.
                 val at = SystemClock.elapsedRealtime()
                 collectWrite(at)
                 if (ticket.epoch != outputEpoch) return maxOf(at, nextRetryAllowedMs)
-                offered = queue.tryOffer(ticket, encoder.bytes, encoder.length)
+                offered = queue.tryOffer(ticket, bytes, length)
             }
             when (offered) {
                 LatestFrameWriter.Offer.REPLACED -> {
+                    if (ticket.backend.startsWith("H264")) requestH264KeyFrame()
                     stats.replaced++
                     if (ticket.receipt != null) stats.preEncodeOverwrites++
                 }
@@ -1876,6 +1903,7 @@ class ClusterCompositorEngine(
         }
 
         private fun collectEncoded(now: Long) {
+            collectH264Encoded(now)
             val result = fixedEncoder?.poll(stats) ?: return
             val finished = result.getOrElse {
                 if (it is OutOfMemoryError) trimRequested.set(1)
@@ -1917,7 +1945,40 @@ class ClusterCompositorEngine(
             }
             // The writer rechecks the session, page and all safety signals just before I/O.
             offerFrame(ticket.copy(quality = outcome.qualityUsed, protectedBlocks = encoder.protectedBlocks,
-                backend = encoder.backend), encoder, busy)
+                backend = encoder.backend), encoder.bytes, encoder.length, busy)
+        }
+
+        private fun collectH264Encoded(now: Long) {
+            val enc = asyncH264Encoder ?: return
+            // Only drain into LatestFrameWriter when pending slot is free so H.264 P-frames are never overwritten.
+            while (writer?.hasPending != true && writer?.saturated != true) {
+                val result = enc.poll(stats) ?: return
+                val finished = result.getOrElse {
+                    if (it is OutOfMemoryError) trimRequested.set(1)
+                    stats.encodeFailures++
+                    submittedH264Revision = -1L
+                    requestH264KeyFrame()
+                    delivery.changed(now)
+                    nextRetryAllowedMs = now + RETRY_BACKOFF_MS
+                    return
+                }
+                val ticket = finished.tag
+                val link = adapter.currentLink()
+                if (ticket.epoch != outputEpoch || ticket.pages !== themePages ||
+                    ticket.requestedQuality != jpegQuality || !link.sessionReady ||
+                    link.activeCodec != VideoCodec.H264 ||
+                    !CriticalFrames.current(ticket.sample, adapter.currentSample(),
+                        ticket.pages.capabilities, ticket.pages.theme)
+                ) {
+                    enc.recyclePayload(finished.bytes)
+                    requestH264KeyFrame()
+                    stats.replaced++
+                    continue
+                }
+                val busy = writer?.busy == true
+                offerFrame(ticket.copy(backend = finished.backend), finished.bytes, finished.length, busy)
+                enc.recyclePayload(finished.bytes)
+            }
         }
 
         private fun collectWrite(now: Long) {
@@ -1940,10 +2001,12 @@ class ClusterCompositorEngine(
                 stats.write(done.nanos, done.result == LatestFrameWriter.Result.SENT)
             }
             if (ticket.epoch != outputEpoch) return
+            val ticketIsH264 = ticket.backend.startsWith("H264")
             if (done.result == LatestFrameWriter.Result.SENT &&
                 ticket.receipt?.state == VideoReceipt.State.FAILED
             ) {
                 // STOP or disconnect already cleared the adapter. Repaint on the next session.
+                if (ticketIsH264) requestH264KeyFrame()
                 invalidateOutput()
                 lastMode = null
                 nextFrame = 0L
@@ -1960,10 +2023,12 @@ class ClusterCompositorEngine(
                     val current = delivery.completeFrame(
                         ticket.revision, latest, ticket.session, ticket.quality, finished,
                         deliveredJpeg, done.bytes, done.length, ticket.protectedBlocks,
+                        recordBaseline = !ticketIsH264,
                     )
                     if (current) nextRetryAllowedMs = 0L
                 }
                 LatestFrameWriter.Result.STALE -> {
+                    if (ticketIsH264) requestH264KeyFrame()
                     stats.replaced++
                     if (latest && ticket.revision == delivery.revision) {
                         invalidateOutput()
@@ -1972,6 +2037,7 @@ class ClusterCompositorEngine(
                     }
                 }
                 LatestFrameWriter.Result.FAILED -> {
+                    if (ticketIsH264) requestH264KeyFrame()
                     invalidateOutput()
                     lastMode = null
                     nextRetryAllowedMs = now + RETRY_BACKOFF_MS
@@ -1993,8 +2059,8 @@ class ClusterCompositorEngine(
             videoOnlyDraw: Boolean,
         ): Long {
             if (!sourceValid(window, active) || themePages !== pages) return now + 33L
-            // A JPEG may have finished during a long repaint. Consume it before offering this draw.
-            if (fixedEncoder?.busy == true) {
+            // A JPEG or H.264 frame may have finished during a long repaint. Consume it before offering this draw.
+            if (fixedEncoder?.busy == true || asyncH264Encoder?.hasCompleted == true || asyncH264Encoder?.busy == true) {
                 collectEncoded(SystemClock.elapsedRealtime())
                 if (now < nextRetryAllowedMs) return nextRetryAllowedMs
             }
@@ -2018,32 +2084,40 @@ class ClusterCompositorEngine(
                 invalidateOutput()
                 return now + 100L // ACK normally wakes us earlier
             }
+            val isH264 = adapter.currentLink().activeCodec == VideoCodec.H264 && drawn.jpeg == null
+            if (isH264) {
+                if (fixedEncoder != null) closeFixedEncoder()
+                pixels?.releaseEncoder()
+            } else if (asyncH264Encoder != null || h264Encoder != null) {
+                closeH264Encoder()
+            }
             // Validate the live session even on a static frame. Never encode or transmit for a dump.
             jpegCapture.get()?.let { request ->
                 if (worker === thread && jpegCapture.compareAndSet(request, null)) {
-                    request.complete(if (fullOutput) deliveredJpeg.snapshot(session) else null)
+                    request.complete(if (fullOutput && !isH264) deliveredJpeg.snapshot(session) else null)
                 }
             }
-            pacing.bind(if (paced) session else null)
+            pacing.bind(if (paced && !isH264) session else null)
             val requestedQuality = jpegQuality
             delivery.requestQuality(requestedQuality, now)
-            val lightweight = fixedRate == 0 && paced && drawn.count == 0 && !wallpaper.hasVideo && load.tier == 0 &&
+            val lightweight = !isH264 && fixedRate == 0 && paced && drawn.count == 0 && !wallpaper.hasVideo && load.tier == 0 &&
                 jpegBudgetController.currentConsecutiveFailures() == 0
-            val targetQuality = pacing.targetQuality(requestedQuality, lightweight)
-            jpegBudgetController.syncBaseQuality(targetQuality)
-            val dynamicQuality = jpegBudgetController.currentEffectiveQuality()
-            if (!busy && paced && confirmedStill && delivery.canReuseRefinement(session)) {
+            val targetQuality = if (isH264) H264_QUALITY_SENTINEL else pacing.targetQuality(requestedQuality, lightweight)
+            if (!isH264) jpegBudgetController.syncBaseQuality(targetQuality)
+            val dynamicQuality = if (isH264) H264_QUALITY_SENTINEL else jpegBudgetController.currentEffectiveQuality()
+            if (!isH264 && !busy && paced && confirmedStill && delivery.canReuseRefinement(session)) {
                 val buffer = pixels
                 if (buffer != null && buffer.encoder?.unchangedRefinement(window, buffer.priority) == true &&
                     delivery.reuse(session, deliveredJpeg.lastQuality)
                 ) stats.skipped++
             }
-            val stillTarget = if (lightweight && !busy && dynamicQuality == targetQuality &&
+            val stillTarget = if (!isH264 && lightweight && !busy && dynamicQuality == targetQuality &&
                 deliveredJpeg.protectedBlocks >= 0 && pixels?.encoder?.canUseScratch == true
             ) pacing.stillTargetQuality(requestedQuality) else null
             val refineAt = delivery.refineAt(session, stillTarget)
-            val refining = now >= refineAt && stillTarget != null
+            val refining = !isH264 && now >= refineAt && stillTarget != null
             val scheduleQuality = when {
+                isH264 -> H264_QUALITY_SENTINEL
                 refining -> checkNotNull(stillTarget)
                 paced && requestedQuality == AUTO_JPEG_QUALITY ->
                     delivery.holdRefinedQuality(session, dynamicQuality)
@@ -2061,100 +2135,170 @@ class ClusterCompositorEngine(
 
             if (action == FrameSchedule.Action.FRAME && drawn.jpeg == null) {
                 val buffer = pixels ?: return now + 33L
-                val encoder =
-                    buffer.encoder ?: FrameEncoder(buffer.bitmap, activeFullRange).also { buffer.encoder = it }
-                val allowed = encoder.restartAvailable && adapter.mayEncodeRestart(sample)
-                val probe = adapter.currentLink().restartSupport == RestartSupport.UNKNOWN
-                val maxJpegBytesExclusive = resolveMaxJpegBytesExclusive(window.mode, caps)
-                // Never let a synchronous capability probe overtake a still-running full JPEG.
-                if (fixedEncoder?.busy == true) {
-                    if (stats.rendered) waitingForEncode = true
-                    return Long.MAX_VALUE
-                }
-                if (fixedRate != 0 && fullOutput && pages != null &&
-                    !(probe && allowed && buffer.priority.mask == null) &&
-                    now >= memoryUntil && !thermalLimited && buffer.complete
-                ) {
-                    val jobs = try {
-                        fixedEncoder ?: FixedFrameEncoder<FrameTicket>(width, height, activeFullRange) {
-                            LockSupport.unpark(thread)
-                        }.also { fixedEncoder = it }
-                    } catch (_: OutOfMemoryError) {
-                        // Return to the ordinary path on the next tick, allowing memory to recover.
-                        trimRequested.set(1)
-                        return now + MIN_DYNAMIC_INTERVAL_MS
+                if (isH264) {
+                    if (submittedH264Epoch == outputEpoch && submittedH264Revision == delivery.revision) {
+                        return Long.MAX_VALUE
                     }
-                    val ticket = FrameTicket(
-                        delivery.revision, outputEpoch, session, scheduleQuality, requestedQuality,
-                        sample, pages, page, false, drawn, lastAssetInvalidationSeq, lastSafety,
-                        barEnabled, checkNotNull(lastBoundL31Prefs),
-                        receiptFor(paced, false), 0, "NONE", false,
-                        videoOnlyAt = if (videoOnlyDraw) now else -1L,
-                    )
-                    waitingForEncode = false
-                    try {
-                        jobs.submit(ticket, buffer.bitmap, buffer.priority, window, targetQuality,
-                            maxJpegBytesExclusive, jpegBudgetController, frameStartNs)
-                        stats.borrowedFrames++
-                    } catch (_: OutOfMemoryError) {
-                        trimRequested.set(1)
-                        return now + MIN_DYNAMIC_INTERVAL_MS
+                    if (asyncH264Encoder?.busy == true) {
+                        if (stats.rendered) waitingForEncode = true
+                        return Long.MAX_VALUE
                     }
-                    return Long.MAX_VALUE
-                }
-                if (refining) {
-                    // Optional work must never lower the dynamic budget or undo
-                    // lamp protection. Even an oversize refinement is one-shot.
-                    delivery.attemptedRefinement()
-                    val ok = try {
-                        encoder.encode(window, scheduleQuality, stats, false, false,
-                            buffer.priority, minOf(maxJpegBytesExclusive, ReceiverPacing.MAX_DETAIL_BYTES + 1),
-                            refinement = true)
-                    } catch (_: RuntimeException) { false }
-                    if (!ok || encoder.protectedBlocks < 0) return delivery.pingAt
-                } else {
-                    var convertFailed = false
-                    val encodeOutcome =
-                        jpegBudgetController.encodeWithLength(
-                            targetQuality = targetQuality,
-                            elapsedMsProvider = { (System.nanoTime() - frameStartNs) / 1_000_000L },
-                            maxBytesExclusive = maxJpegBytesExclusive,
-                            encodeOnce = { q ->
-                                val encoded = encoder.encode(window, q, stats, allowed, probe,
-                                    buffer.priority, maxJpegBytesExclusive)
-                                if (encoded) {
-                                    convertFailed = false
-                                    encoder.length
-                                } else {
-                                    convertFailed = encoder.overBudgetBytes == 0
-                                    if (convertFailed) -1 else encoder.overBudgetBytes
-                                }
-                            },
-                        )
-                    if (encodeOutcome.retried) stats.retries++
-                    if (!encodeOutcome.ok) {
-                        stats.encodeFailures++
-                        if (convertFailed) {
-                            // A conversion failure may leave only part of the RGBA surface valid.
-                            lastMode = null
+                    if (fullOutput && pages != null && now >= memoryUntil && !thermalLimited && buffer.complete) {
+                        h264Encoder?.close()
+                        h264Encoder = null
+                        val encFps = if (fixedRate == 30) 30 else H264FrameEncoder.DEFAULT_FRAME_RATE
+                        val encBitrate = if (encFps == 30) 8_000_000 else H264FrameEncoder.DEFAULT_BITRATE_BPS
+                        val jobs = try {
+                            asyncH264Encoder ?: AsyncH264Encoder<FrameTicket>(
+                                width = width,
+                                height = height,
+                                fullRange = activeFullRange,
+                                wake = { LockSupport.unpark(thread) },
+                                bitrateBps = encBitrate,
+                                frameRate = encFps,
+                            ).also { asyncH264Encoder = it }
+                        } catch (_: OutOfMemoryError) {
+                            trimRequested.set(1)
+                            return now + MIN_DYNAMIC_INTERVAL_MS
                         }
+                        val ticket = FrameTicket(
+                            delivery.revision, outputEpoch, session, deliveredQuality, requestedQuality,
+                            sample, pages, page, false, drawn, lastAssetInvalidationSeq, lastSafety,
+                            barEnabled, checkNotNull(lastBoundL31Prefs),
+                            receiptFor(paced, false), 0, "H264", false,
+                            videoOnlyAt = if (videoOnlyDraw) now else -1L,
+                        )
+                        waitingForEncode = false
+                        try {
+                            if (jobs.trySubmit(ticket, buffer.bitmap, window, session)) {
+                                submittedH264Epoch = outputEpoch
+                                submittedH264Revision = delivery.revision
+                                stats.borrowedFrames++
+                            } else if (stats.rendered) {
+                                waitingForEncode = true
+                            }
+                        } catch (_: OutOfMemoryError) {
+                            trimRequested.set(1)
+                            return now + MIN_DYNAMIC_INTERVAL_MS
+                        }
+                        return Long.MAX_VALUE
+                    }
+                    // Non-full-screen sync H.264 fallback: never overwrite pending P-frame.
+                    if (writer?.hasPending == true || writer?.saturated == true) return Long.MAX_VALUE
+                    val fallbackFps = if (fixedRate == 30) 30 else H264FrameEncoder.DEFAULT_FRAME_RATE
+                    val h264 = h264Encoder ?: H264FrameEncoder(
+                        fullRange = activeFullRange,
+                        bitrateBps = if (fallbackFps == 30) 8_000_000 else H264FrameEncoder.DEFAULT_BITRATE_BPS,
+                        frameRate = fallbackFps,
+                    ).also { h264Encoder = it }
+                    val encoded = h264.encode(buffer.bitmap, window, stats, session)
+                    if (!encoded) {
+                        stats.encodeFailures++
                         invalidateOutput()
                         nextRetryAllowedMs = SystemClock.elapsedRealtime() + RETRY_BACKOFF_MS
                         return nextRetryAllowedMs
                     }
-                    deliveredQuality = encodeOutcome.qualityUsed
-                    if (encoder.protectedBlocks < 0) jpegBudgetController.priorityOverflow(deliveredQuality)
-                }
-                if (!sourceValid(window, active)) {
-                    invalidateOutput()
-                    return SystemClock.elapsedRealtime() + 100L
-                }
-                // Compare only with a completed write, never with a speculative encode.
-                val identical = !busy && fullOutput &&
-                    deliveredJpeg.matches(session, deliveredQuality, encoder.bytes, encoder.length)
-                if (identical && delivery.reuse(session, deliveredQuality)) {
-                    stats.skipped++
-                    action = delivery.action(session, deliveredQuality, SystemClock.elapsedRealtime())
+                    if (!sourceValid(window, active)) {
+                        h264.requestKeyFrame()
+                        invalidateOutput()
+                        return SystemClock.elapsedRealtime() + 100L
+                    }
+                } else {
+                    val encoder =
+                        buffer.encoder ?: FrameEncoder(buffer.bitmap, activeFullRange).also { buffer.encoder = it }
+                    val allowed = encoder.restartAvailable && adapter.mayEncodeRestart(sample)
+                    val probe = adapter.currentLink().restartSupport == RestartSupport.UNKNOWN
+                    val maxJpegBytesExclusive = resolveMaxJpegBytesExclusive(window.mode, caps)
+                    // Never let a synchronous capability probe overtake a still-running full JPEG.
+                    if (fixedEncoder?.busy == true) {
+                        if (stats.rendered) waitingForEncode = true
+                        return Long.MAX_VALUE
+                    }
+                    if (fixedRate != 0 && fullOutput && pages != null &&
+                        !(probe && allowed && buffer.priority.mask == null) &&
+                        now >= memoryUntil && !thermalLimited && buffer.complete
+                    ) {
+                        val jobs = try {
+                            fixedEncoder ?: FixedFrameEncoder<FrameTicket>(width, height, activeFullRange) {
+                                LockSupport.unpark(thread)
+                            }.also { fixedEncoder = it }
+                        } catch (_: OutOfMemoryError) {
+                            // Return to the ordinary path on the next tick, allowing memory to recover.
+                            trimRequested.set(1)
+                            return now + MIN_DYNAMIC_INTERVAL_MS
+                        }
+                        val ticket = FrameTicket(
+                            delivery.revision, outputEpoch, session, scheduleQuality, requestedQuality,
+                            sample, pages, page, false, drawn, lastAssetInvalidationSeq, lastSafety,
+                            barEnabled, checkNotNull(lastBoundL31Prefs),
+                            receiptFor(paced, false), 0, "NONE", false,
+                            videoOnlyAt = if (videoOnlyDraw) now else -1L,
+                        )
+                        waitingForEncode = false
+                        try {
+                            jobs.submit(ticket, buffer.bitmap, buffer.priority, window, targetQuality,
+                                maxJpegBytesExclusive, jpegBudgetController, frameStartNs)
+                            stats.borrowedFrames++
+                        } catch (_: OutOfMemoryError) {
+                            trimRequested.set(1)
+                            return now + MIN_DYNAMIC_INTERVAL_MS
+                        }
+                        return Long.MAX_VALUE
+                    }
+                    if (refining) {
+                        // Optional work must never lower the dynamic budget or undo
+                        // lamp protection. Even an oversize refinement is one-shot.
+                        delivery.attemptedRefinement()
+                        val ok = try {
+                            encoder.encode(window, scheduleQuality, stats, false, false,
+                                buffer.priority, minOf(maxJpegBytesExclusive, ReceiverPacing.MAX_DETAIL_BYTES + 1),
+                                refinement = true)
+                        } catch (_: RuntimeException) { false }
+                        if (!ok || encoder.protectedBlocks < 0) return delivery.pingAt
+                    } else {
+                        var convertFailed = false
+                        val encodeOutcome =
+                            jpegBudgetController.encodeWithLength(
+                                targetQuality = targetQuality,
+                                elapsedMsProvider = { (System.nanoTime() - frameStartNs) / 1_000_000L },
+                                maxBytesExclusive = maxJpegBytesExclusive,
+                                encodeOnce = { q ->
+                                    val encoded = encoder.encode(window, q, stats, allowed, probe,
+                                        buffer.priority, maxJpegBytesExclusive)
+                                    if (encoded) {
+                                        convertFailed = false
+                                        encoder.length
+                                    } else {
+                                        convertFailed = encoder.overBudgetBytes == 0
+                                        if (convertFailed) -1 else encoder.overBudgetBytes
+                                    }
+                                },
+                            )
+                        if (encodeOutcome.retried) stats.retries++
+                        if (!encodeOutcome.ok) {
+                            stats.encodeFailures++
+                            if (convertFailed) {
+                                // A conversion failure may leave only part of the RGBA surface valid.
+                                lastMode = null
+                            }
+                            invalidateOutput()
+                            nextRetryAllowedMs = SystemClock.elapsedRealtime() + RETRY_BACKOFF_MS
+                            return nextRetryAllowedMs
+                        }
+                        deliveredQuality = encodeOutcome.qualityUsed
+                        if (encoder.protectedBlocks < 0) jpegBudgetController.priorityOverflow(deliveredQuality)
+                    }
+                    if (!sourceValid(window, active)) {
+                        invalidateOutput()
+                        return SystemClock.elapsedRealtime() + 100L
+                    }
+                    // Compare only with a completed write, never with a speculative encode.
+                    val identical = !busy && fullOutput &&
+                        deliveredJpeg.matches(session, deliveredQuality, encoder.bytes, encoder.length)
+                    if (identical && delivery.reuse(session, deliveredQuality)) {
+                        stats.skipped++
+                        action = delivery.action(session, deliveredQuality, SystemClock.elapsedRealtime())
+                    }
                 }
             }
 
@@ -2164,6 +2308,7 @@ class ClusterCompositorEngine(
                     !allowSimulationNavOnCluster &&
                     adapter.currentLink().port10010Connected
             if (simBlockedBeforeSend) {
+                if (isH264) h264Encoder?.requestKeyFrame()
                 invalidateOutput()
                 wake()
                 return SystemClock.elapsedRealtime() + MIN_DYNAMIC_INTERVAL_MS
@@ -2171,8 +2316,23 @@ class ClusterCompositorEngine(
 
             if (action != FrameSchedule.Action.WAIT && window.mode == ClusterOutputMode.FULL_THEME &&
                 !CriticalFrames.current(sample, adapter.currentSample(), caps, active)
-            ) return resample()
+            ) {
+                if (isH264 && action == FrameSchedule.Action.FRAME) h264Encoder?.requestKeyFrame()
+                return resample()
+            }
             if (action == FrameSchedule.Action.FRAME && fullOutput && pages != null) {
+                if (isH264) {
+                    val h264 = checkNotNull(h264Encoder)
+                    val receipt = receiptFor(paced, false)
+                    val ticket = FrameTicket(
+                        delivery.revision, outputEpoch, session, deliveredQuality, requestedQuality, sample, pages,
+                        page, false, drawn, lastAssetInvalidationSeq, lastSafety, barEnabled,
+                        checkNotNull(lastBoundL31Prefs),
+                        receipt,
+                        0, h264.backend, false,
+                    )
+                    return offerFrame(ticket, h264.bytes, h264.length, busy)
+                }
                 val encoder = checkNotNull(pixels?.encoder)
                 // Paced probes already serialize through ACK, including the initial parked F510S probe.
                 val probe = encoder.restart && adapter.currentLink().restartSupport != RestartSupport.ACCEPTED
@@ -2185,7 +2345,7 @@ class ClusterCompositorEngine(
                         receipt,
                         encoder.protectedBlocks, encoder.backend, refining,
                     )
-                    return offerFrame(ticket, encoder, busy)
+                    return offerFrame(ticket, encoder.bytes, encoder.length, busy)
                 }
                 if (busy) return now + MIN_DYNAMIC_INTERVAL_MS
             }
@@ -2194,9 +2354,10 @@ class ClusterCompositorEngine(
                     FrameSchedule.Action.WAIT -> return minOf(delivery.pingAt, delivery.refineAt(session, stillTarget))
                     FrameSchedule.Action.PING ->
                         adapter.keepAlive(session, sample).also { if (it) stats.pings++ }
-                    FrameSchedule.Action.FRAME -> sendFrame(window, sample, active, session)
+                    FrameSchedule.Action.FRAME -> sendFrame(window, sample, active, session, isH264)
                 }
             if (!ok) {
+                if (isH264 && action == FrameSchedule.Action.FRAME) h264Encoder?.requestKeyFrame()
                 if (window.mode == ClusterOutputMode.FULL_THEME &&
                     !CriticalFrames.current(sample, adapter.currentSample(), caps, active)
                 ) return resample()
@@ -2206,12 +2367,18 @@ class ClusterCompositorEngine(
             }
             nextRetryAllowedMs = 0L
             if (action == FrameSchedule.Action.FRAME) {
-                val encoder = pixels?.encoder
-                confirmedBackend = if (drawn.jpeg != null) "DIRECT" else encoder?.backend ?: "NONE"
-                confirmedStill = false
-                if (window.mode == ClusterOutputMode.FULL_THEME && drawn.jpeg == null && encoder != null && !encoder.restart)
-                    deliveredJpeg.record(session, deliveredQuality, encoder.bytes, encoder.length, encoder.protectedBlocks)
-                else deliveredJpeg.clear()
+                if (isH264) {
+                    confirmedBackend = h264Encoder?.backend ?: "H264"
+                    confirmedStill = false
+                    deliveredJpeg.clear()
+                } else {
+                    val encoder = pixels?.encoder
+                    confirmedBackend = if (drawn.jpeg != null) "DIRECT" else encoder?.backend ?: "NONE"
+                    confirmedStill = false
+                    if (window.mode == ClusterOutputMode.FULL_THEME && drawn.jpeg == null && encoder != null && !encoder.restart)
+                        deliveredJpeg.record(session, deliveredQuality, encoder.bytes, encoder.length, encoder.protectedBlocks)
+                    else deliveredJpeg.clear()
+                }
             }
             delivery.delivered(session, deliveredQuality, SystemClock.elapsedRealtime())
             return delivery.pingAt
@@ -2230,6 +2397,7 @@ class ClusterCompositorEngine(
             sample: VehicleSample,
             active: ThemePackage?,
             session: Int,
+            isH264: Boolean = false,
         ): Boolean {
             val start = System.nanoTime()
             drawn.jpeg?.let { packet ->
@@ -2241,8 +2409,18 @@ class ClusterCompositorEngine(
                 return ok
             }
             if (!sourceValid(window, active)) return false
-            val encoder = checkNotNull(pixels?.encoder)
-            val ok =
+            val ok = if (isH264) {
+                val h264 = checkNotNull(h264Encoder)
+                adapter.sendVideoFrame(
+                    session,
+                    sample,
+                    h264.bytes,
+                    wantAck = sentFrames.getAndIncrement() % 90L == 0L,
+                    length = h264.length,
+                    restart = false,
+                )
+            } else {
+                val encoder = checkNotNull(pixels?.encoder)
                 adapter.sendVideoFrame(
                     session,
                     sample,
@@ -2251,6 +2429,7 @@ class ClusterCompositorEngine(
                     length = encoder.length,
                     restart = encoder.restart,
                 )
+            }
             stats.write(System.nanoTime() - start, ok)
             return ok
         }
@@ -2264,6 +2443,7 @@ class ClusterCompositorEngine(
 
     companion object {
         const val AUTO_JPEG_QUALITY = 0
+        private const val H264_QUALITY_SENTINEL = 100
         const val DEFAULT_SHOW_SAFETY_OVERLAY = false
         const val MIN_DYNAMIC_FPS = 30
         const val DEFAULT_DYNAMIC_FPS = MIN_DYNAMIC_FPS

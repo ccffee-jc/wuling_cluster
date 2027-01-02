@@ -24,6 +24,11 @@ data class AdapterDeviceInfo(
         }
 }
 
+enum class VideoCodec(val label: String) {
+    MJPEG("MJPEG"),
+    H264("H.264"),
+}
+
 enum class ClusterOutputMode(val keepLayer1: Int, val label: String) {
     FULL_THEME(0, "全屏主题合成"),
     OEM_PIP(1, "原车+局部开窗"),
@@ -53,6 +58,9 @@ data class ClusterLinkSnapshot(
     /** The local ends of the accepted sockets identify the instrument network on multi-NIC units. */
     val local10010: java.net.InetAddress? = null,
     val local10011: java.net.InetAddress? = null,
+    val h264Capable: Boolean = false,
+    val h264Loaded: Boolean = false,
+    val activeCodec: VideoCodec = VideoCodec.MJPEG,
 )
 
 interface VehicleAdapterListener {
@@ -109,6 +117,8 @@ interface ClusterDriver {
     fun stop()
 
     fun setPersistEnabled(enabled: Boolean, playSplashOnRestore: Boolean)
+
+    fun setH264Overlay(enabled: Boolean, wmodBytes: ByteArray? = null) {}
 
     fun requestGate(enable: Boolean, playSplash: Boolean)
 

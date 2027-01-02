@@ -290,10 +290,13 @@ internal fun sameVehicleLink(a: ClusterLinkSnapshot, b: ClusterLinkSnapshot) =
 internal fun sameConnectionSettings(a: ClusterLinkSnapshot, b: ClusterLinkSnapshot) =
     a.vehicleFresh == b.vehicleFresh && a.deviceInfo == b.deviceInfo &&
         a.port10010Connected == b.port10010Connected && a.port10011Connected == b.port10011Connected &&
-        a.remote10010 == b.remote10010 && a.remote10011 == b.remote10011
+        a.remote10010 == b.remote10010 && a.remote10011 == b.remote10011 &&
+        a.h264Capable == b.h264Capable && a.h264Loaded == b.h264Loaded &&
+        a.activeCodec == b.activeCodec
 
 internal fun sameRenderLink(a: ClusterLinkSnapshot, b: ClusterLinkSnapshot) =
-    a.decodedFps == b.decodedFps && a.restartSupport == b.restartSupport
+    a.decodedFps == b.decodedFps && a.restartSupport == b.restartSupport &&
+        a.activeCodec == b.activeCodec && a.h264Loaded == b.h264Loaded
 
 @Composable
 private fun InstrumentCounters() {
@@ -341,6 +344,7 @@ fun SettingsScreen() {
     }
     var targetFps by remember { mutableIntStateOf(ClusterHubRuntime.compositor.targetFps) }
     val fixedDrawFps by ClusterHubRuntime.fixedDrawFps.collectWhileStarted()
+    val h264Enabled by ClusterHubRuntime.h264OverlayEnabled.collectWhileStarted()
 
     Column(
         modifier = Modifier
@@ -498,6 +502,31 @@ fun SettingsScreen() {
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        Text("H.264 硬解投屏（RAM 热加载）", color = BizColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Switch(checked = h264Enabled, onCheckedChange = { ClusterHubRuntime.setH264OverlayEnabled(it) })
+                    }
+                    val h264Status = when {
+                        link.activeCodec == org.wulingcluster.protocol.VideoCodec.H264 ->
+                            "当前状态：H.264 硬解运行中（已热加载到仪表 RAM）"
+                        h264Enabled && link.h264Capable ->
+                            "当前状态：已开启，等待投屏会话热加载（V1.19+ 仪表支持）"
+                        h264Enabled && link.port10010Connected ->
+                            "当前状态：当前仪表固件不支持 RAM 热加载，已自动回退 MJPEG"
+                        link.h264Capable ->
+                            "仪表支持 V1.19+ RAM 热加载，开启后按需加载 H.264 硬解，关闭即卸载并切回 MJPEG。"
+                        else ->
+                            "需仪表运行 V1.19+ 热加载固件，不支持时自动回退 MJPEG。"
+                    }
+                    Text(
+                        h264Status,
+                        color = if (link.activeCodec == org.wulingcluster.protocol.VideoCodec.H264) BizColors.Ok else BizColors.TextSecondary,
+                        fontSize = 12.sp, lineHeight = 17.sp,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text("仅允许白名单 App 接入开放接口", color = BizColors.TextPrimary, fontSize = 13.sp)
                         Switch(checked = whitelist, onCheckedChange = { ClusterHubRuntime.setWhitelistEnabled(it) })
                     }
@@ -556,7 +585,7 @@ private fun RenderDiagnostics() {
     val mode = if (stats.fixedDrawFps == 0) "自动" else "固定 ${stats.fixedDrawFps} FPS"
     val protection = if (stats.thermalLimited) "    系统高温保护" else ""
     Text(
-        "绘制模式  $mode    绘制上限 ${stats.frameLimit} fps$protection\n" +
+        "绘制模式  $mode    绘制上限 ${stats.frameLimit} fps    传输 ${link.activeCodec.label}$protection\n" +
             "绘制 ${stats.drawFps.oneDecimal()} fps    编码 ${stats.encodeFps.oneDecimal()} fps    " +
             "发送 ${stats.sendFps.oneDecimal()} fps    仪表解码 $decoded    编码前合并 ${stats.drawDrops} 帧",
         color = if (stats.thermalLimited) BizColors.Warn else BizColors.TextPrimary,

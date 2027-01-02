@@ -225,6 +225,10 @@ object ClusterHubRuntime {
     private val _fixedDrawFps = MutableStateFlow(ProjectionPreferences.DEFAULT_DRAW_FPS)
     internal val fixedDrawFps = _fixedDrawFps.asStateFlow()
 
+    private val _h264OverlayEnabled = MutableStateFlow(false)
+    val h264OverlayEnabled: StateFlow<Boolean> = _h264OverlayEnabled.asStateFlow()
+    @Volatile private var h264WmodBytes: ByteArray? = null
+
     // Short, in-memory history. No vehicle payloads, locations or bitmaps.
     private val _renderStats = MutableStateFlow<List<RenderStats>>(emptyList())
     val renderStats = _renderStats.asStateFlow()
@@ -525,6 +529,13 @@ object ClusterHubRuntime {
         )
 
         // 自动扫描外部侧载目录（便于通过 adb push 直接加载原车 1:1 复刻 .wctheme.zip）
+        h264WmodBytes = runCatching {
+            appContext.assets.open("overlays/f510s_h264.wmod").use { it.readBytes() }
+        }.onFailure {
+            addLog("warn", "未找到 H.264 热加载模块资源: ${it.message}")
+        }.getOrNull()
+        _h264OverlayEnabled.value = projectionPrefs.h264OverlayEnabled
+        adapter.setH264Overlay(_h264OverlayEnabled.value, h264WmodBytes)
         autoImportSideLoadedThemes()
         val active = loadActiveTheme()
         refreshThemes()
@@ -834,6 +845,16 @@ object ClusterHubRuntime {
     internal fun setFullRangeJpeg(enabled: Boolean) {
         projectionPrefs.fullRangeJpeg = enabled
         compositor.fullRangeJpeg = enabled
+    }
+
+    fun setH264OverlayEnabled(enabled: Boolean) {
+        projectionPrefs.h264OverlayEnabled = enabled
+        _h264OverlayEnabled.value = enabled
+        if (initialized) {
+            adapter.setH264Overlay(enabled, h264WmodBytes)
+            compositor.wake()
+        }
+        addLog("info", "H.264 硬解热加载开关: ${if (enabled) "开启" else "关闭"}")
     }
 
     internal fun setDrawMode(fps: Int) {
@@ -1219,6 +1240,7 @@ object ClusterHubRuntime {
                 "叠层更新=${s.overlayUpdateMs.oneDecimal()}ms 视频轮询延后=${s.videoPollDeferrals} " +
                 "最近确认=${a.latestMs}ms " +
                 "解码帧率=${adapter.currentLink().decodedFps?.oneDecimal() ?: "—"} " +
+                "编码模式=${adapter.currentLink().activeCodec.label} " +
                 "回执频率=${s.confirmedHz.oneDecimal()}Hz GC=${s.gcCount}"
             diagnostics.record(summary)
             android.util.Log.i("ClusterDiagnostics", summary)
@@ -1255,7 +1277,8 @@ object ClusterHubRuntime {
         val usb = usbLink.value
         val usesNav = _activeTheme.value?.let { it.usesNavigationWidgets || isNavVectorTheme(it) } == true
         return "link(10010=${l.port10010Connected},10011=${l.port10011Connected},fresh=${l.vehicleFresh}," +
-            "anim=${l.animDone},allow=${l.allowDisp},disp=${l.dispMode},session=${l.sessionReady}) " +
+            "anim=${l.animDone},allow=${l.allowDisp},disp=${l.dispMode},session=${l.sessionReady}," +
+            "codec=${l.activeCodec.label},h264Cap=${l.h264Capable},h264Loaded=${l.h264Loaded}) " +
             "vehicle(gear=${s.gear},gearValid=${s.gearValid},speed=${s.speedKmh}km/h,soc=${s.soc}%," +
             "page=${s.curPage},fault=${s.faultPopupId},adas=${s.adasPopupId}) " +
             "assist(lamp=${assist?.workingIndicator},set=${assist?.setSpeedKmh},style=${assist?.setSpeedStyle}) " +

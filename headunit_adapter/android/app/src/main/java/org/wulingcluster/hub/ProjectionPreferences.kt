@@ -37,6 +37,12 @@ internal class ProjectionPreferences(private val prefs: SharedPreferences) {
             prefs.edit().putBoolean("full_range_jpeg", value).apply()
         }
 
+    var h264OverlayEnabled: Boolean
+        get() = prefs.all["h264_overlay_enabled"] as? Boolean ?: false
+        set(value) {
+            prefs.edit().putBoolean("h264_overlay_enabled", value).apply()
+        }
+
     val manualJpegQuality: Int
         get() = (prefs.all[MANUAL_QUALITY] as? Int)
             ?.takeIf { it in MIN_MANUAL_QUALITY..JpegBudgetController.MAX_QUALITY }
