@@ -2039,14 +2039,14 @@ class ThemeCanvasRenderer {
                     centered(warning ?: "暂无门盖告警", footer, 14f)
             }
             1 -> {
-                textPaint.color = fg
-                textPaint.textSize = 36f
-                canvas.drawText("${state.evRangeKm} km", cx - dst.width() * 0.22f, cy - 6f, textPaint)
-                canvas.drawText(if (state.powertrain == "PHEV") "${state.fuelRangeKm} km" else "--", cx + dst.width() * 0.22f, cy - 6f, textPaint)
-                textPaint.color = sub
-                textPaint.textSize = 15f
-                canvas.drawText("纯电续航", cx - dst.width() * 0.22f, cy + 28f, textPaint)
-                canvas.drawText("燃油续航", cx + dst.width() * 0.22f, cy + 28f, textPaint)
+                state.pageRanges(dst.width()) { dx, label, km ->
+                    textPaint.color = fg
+                    textPaint.textSize = 36f
+                    canvas.drawText("$km km", cx + dx, cy - 6f, textPaint)
+                    textPaint.color = sub
+                    textPaint.textSize = 15f
+                    canvas.drawText(label, cx + dx, cy + 28f, textPaint)
+                }
                 centered("小计 ${"%.1f".format(state.tripKm)} km · 实时 ${state.powerKw} kW", footer, 15f)
             }
             2 -> {
@@ -2084,7 +2084,7 @@ class ThemeCanvasRenderer {
                 textPaint.textSize = 16f
                 val x0 = dst.left + 32f
                 canvas.drawText("车型标识: ${state.modelId} (${state.powertrain})", x0, dst.top + 96f, textPaint)
-                canvas.drawText("总里程  : ${state.odoKm} km (HEV ${state.hevOdoKm} km)", x0, dst.top + 136f, textPaint)
+                canvas.drawText(state.pageOdometerText(), x0, dst.top + 136f, textPaint)
                 canvas.drawText("故障位图: W1=0x${state.lampWord1.toString(16)}  W2=0x${state.lampWord2.toString(16)}", x0, dst.top + 176f, textPaint)
                 canvas.drawText("软件版本: ${state.swVersion.ifBlank { "—" }}", x0, dst.top + 216f, textPaint)
             }

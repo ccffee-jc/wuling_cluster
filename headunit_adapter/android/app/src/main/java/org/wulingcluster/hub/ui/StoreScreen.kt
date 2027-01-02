@@ -212,7 +212,7 @@ private fun StoreCatalog(
             { download = theme to it }, { active = null })
     }
     download?.let { (theme, version) ->
-        StoreDownloadDialog(repo, theme, version, openLocal, {
+        StoreDownloadDialog(repo, info, theme, version, openLocal, {
             active = active?.let { it.copy(downloads = it.downloads + 1) }
             retry++
         }, { download = null })
@@ -335,7 +335,10 @@ private fun StoreCard(
                 Title(theme.name, Modifier.weight(1f))
                 BizPill("v${version.version}", BizColors.Accent, BizColors.AccentSoft)
             }
-            StoreLine("${theme.author}   ·   ${storeModelText(version)}", Modifier.padding(vertical = 6.dp))
+            Row(Modifier.padding(vertical = 6.dp)) {
+                StoreLine(theme.author, Modifier.weight(1f, fill = false))
+                StoreLine("   ·   ${storeModelText(version, compactFor = info)}")
+            }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StoreLike(theme, info.like, likePending, like)
                 StoreLine("↓ ${storeCount(theme.downloads)}   ·   ${storeBytes(version.size)}", Modifier.weight(1f))

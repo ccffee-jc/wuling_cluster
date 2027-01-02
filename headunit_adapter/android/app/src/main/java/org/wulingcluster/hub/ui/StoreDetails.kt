@@ -138,7 +138,7 @@ internal fun StoreDetails(
                                             })
                                         }
                                         StoreLine(
-                                            reason ?: "${storeModelText(version)}   ·   ${storeBytes(version.size)}",
+                                            reason ?: "${storeModelText(version, compactFor = info)}   ·   ${storeBytes(version.size)}",
                                             color = if (reason == null) BizColors.TextSecondary else BizColors.Warn,
                                         )
                                     }
@@ -166,7 +166,7 @@ internal fun StoreDetails(
 
 @Composable
 internal fun StoreDownloadDialog(
-    repo: StoreRepository, theme: StoreTheme, version: StoreVersion,
+    repo: StoreRepository, info: StoreInfo, theme: StoreTheme, version: StoreVersion,
     openLocal: () -> Unit, complete: () -> Unit, close: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -204,7 +204,7 @@ internal fun StoreDownloadDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("${theme.name}   v${version.version}", maxLines = 2, overflow = TextOverflow.Ellipsis)
-                StoreLine("${storeModelText(version)}   ·   ${storeBytes(version.size)}")
+                StoreLine("${storeModelText(version, compactFor = info)}   ·   ${storeBytes(version.size)}")
                 when {
                     busy && importing -> LinearProgressIndicator(Modifier.fillMaxWidth())
                     busy -> LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())

@@ -41,11 +41,13 @@ internal fun storeBytes(size: Long): String = when {
     else -> String.format(Locale.ROOT, "%.1f MiB", size / 1048576.0)
 }
 
-internal fun storeModelText(version: StoreVersion): String {
+internal fun storeModelText(version: StoreVersion, compactFor: StoreInfo? = null): String {
     val models = version.supportedModels
     return when {
         models.isEmpty() -> "车型待确认"
-        models.toSet() == storeModels.keys -> "全部车型"
+        // Older repositories can advertise only the original three models.
+        compactFor != null && models.toSet() == storeModels.keys &&
+            compactFor.models.toSet() == storeModels.keys -> "全车型通用"
         else -> models.joinToString(" / ") { storeModels[it] ?: it }
     }
 }

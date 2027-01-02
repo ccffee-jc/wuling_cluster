@@ -729,8 +729,8 @@ class LiveScene(val theme: ThemePackage) {
                         a.driveStatusText() != b.driveStatusText()
                 1 ->
                     a.evRangeKm != b.evRangeKm ||
-                        a.fuelRangeKm != b.fuelRangeKm ||
-                        a.powertrain != b.powertrain ||
+                        a.pageShowsFuel != b.pageShowsFuel ||
+                        (b.pageShowsFuel && a.fuelRangeKm != b.fuelRangeKm) ||
                         a.powerKw != b.powerKw ||
                         a.tripKm != b.tripKm
                 2 -> a.tireDataChanged(b)
@@ -739,7 +739,7 @@ class LiveScene(val theme: ThemePackage) {
                     a.modelId != b.modelId ||
                         a.powertrain != b.powertrain ||
                         a.odoKm != b.odoKm ||
-                        a.hevOdoKm != b.hevOdoKm ||
+                        (b.pageShowsFuel && a.hevOdoKm != b.hevOdoKm) ||
                         a.lampWord1 != b.lampWord1 ||
                         a.lampWord2 != b.lampWord2 ||
                         a.swVersion != b.swVersion
