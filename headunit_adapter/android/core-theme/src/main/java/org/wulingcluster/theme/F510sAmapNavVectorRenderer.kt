@@ -1054,6 +1054,12 @@ internal class F510sAmapNavVectorRenderer(showRoadMessages: Boolean = false) {
         val visual = if (snap.mode == NavMode.NAVIGATING) guidance(snap, nowElapsedMs) else null
         if (logic.resolveDisplayTrafficLight(snap.trafficLight, visual, snap.mode, nowElapsedMs, displayLight)) {
             widgets.drawSignal(canvas, displayLight)
+        } else {
+            // 导航态无法唯一裁决本向主灯时，降级用紧凑多灯并排展示全部有效方向（各自带箭头），既不黑窗也不误导。
+            val count = cruiseLights.resolve(snap.trafficLight, nowElapsedMs, snap.mode)
+            if (count > 0) {
+                widgets.drawCruiseSignals(canvas, cruiseLights, count, compact = true, hasRoad = false)
+            }
         }
     }
 
@@ -1186,10 +1192,16 @@ internal class F510sAmapNavVectorRenderer(showRoadMessages: Boolean = false) {
                     if (laneLayout.hasProtocolData) roadWithLanes = road
                     if (!roadOnly) {
                         if (visual != null) {
-                            val hasLight = logic.resolveDisplayTrafficLight(snap.trafficLight, visual, mode, nowElapsedMs, displayLight)
+                            val hasSingle = logic.resolveDisplayTrafficLight(snap.trafficLight, visual, mode, nowElapsedMs, displayLight)
+                            val fallbackCount = if (!hasSingle) cruiseLights.resolve(snap.trafficLight, nowElapsedMs, mode) else 0
+                            val hasLight = hasSingle || fallbackCount > 0
                             drawTurnHeader(canvas, snap, visual, hasLight)
                             widgets.drawFooter(canvas, snap, nowElapsedMs)
-                            if (hasLight) widgets.drawSignal(canvas, displayLight)
+                            if (hasSingle) {
+                                widgets.drawSignal(canvas, displayLight)
+                            } else if (fallbackCount > 0) {
+                                widgets.drawCruiseSignals(canvas, cruiseLights, fallbackCount, compact = true, hasRoad = false)
+                            }
                         } else {
                             drawCruise(canvas, snap, nowElapsedMs)
                         }

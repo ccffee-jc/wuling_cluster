@@ -117,7 +117,7 @@
       "transform": {"x": 12, "y": 4, "width": 496, "height": 96},
       "components": [
         {"type": "INSTRUMENT", "component": "NAV_TURN", "max": 100, "min": 0, "overflow": "fit"},
-        {"condition": "missing:nav.light.phase", "page": -1, "type": "Visibility"}
+        {"condition": "eq:nav.light.count:0", "page": -1, "type": "Visibility"}
       ]
     },
     {
@@ -125,7 +125,7 @@
       "transform": {"x": 12, "y": 4, "width": 332, "height": 96},
       "components": [
         {"type": "INSTRUMENT", "component": "NAV_TURN", "visual": "native.nav.compactTurn", "max": 100, "min": 0, "overflow": "fit"},
-        {"condition": "nav:mainLight", "page": -1, "type": "Visibility"}
+        {"condition": "nav:light", "page": -1, "type": "Visibility"}
       ]
     },
     {
@@ -133,7 +133,7 @@
       "transform": {"x": 356, "y": 4, "width": 152, "height": 96},
       "components": [
         {"type": "INSTRUMENT", "component": "NAV_LIGHT", "max": 100, "min": 0, "overflow": "fit"},
-        {"condition": "nav:mainLight", "page": -1, "type": "Visibility"}
+        {"condition": "nav:light", "page": -1, "type": "Visibility"}
       ]
     },
     {

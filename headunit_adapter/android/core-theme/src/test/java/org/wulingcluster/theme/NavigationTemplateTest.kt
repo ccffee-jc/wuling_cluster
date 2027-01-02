@@ -108,6 +108,22 @@ class NavigationTemplateTest {
         assertEquals(496, shown.single { it.component == NAV_TURN }.width)
     }
 
+    @Test fun navigatingMultiDirectionFallbackShowsCompactLightPanelWithoutOverlap() {
+        // 导航态引导方向未知 + 多个异向活跃灯：显示右侧信号灯槽位降级并排绘制，转向头切换紧凑宽度不重叠
+        val multiNav = route.copy(
+            guide = route.guide!!.copy(turnIcon = 0, newTurnIcon = 0),
+            trafficLight = route.trafficLight!!.copy(
+                items = listOf(
+                    NavTrafficLightItem(dir = 1, status = 1, redCountDownSec = 20),
+                    NavTrafficLightItem(dir = 2, status = 2, greenLastSec = 12),
+                ),
+            ),
+        )
+        val shown = visible(multiNav)
+        assertTrue(shown.any { it.component == NAV_LIGHT })
+        assertEquals(332, shown.single { it.component == NAV_TURN }.width)
+    }
+
     @Test fun cruiseSupportsSeveralLightsAndStandbyRetainsCarWarnings() {
         val cruise = route.copy(mode = NavMode.CRUISE, trafficLight = route.trafficLight!!.copy(
             items = listOf(

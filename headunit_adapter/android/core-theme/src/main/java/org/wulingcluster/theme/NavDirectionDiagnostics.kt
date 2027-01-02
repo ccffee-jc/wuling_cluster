@@ -129,15 +129,7 @@ class NavTrafficLightDiagnostics {
         if (mode == NavMode.CRUISE) {
             directions.clear()
             val count = cruiseLights.resolve(light, nowElapsedMs)
-            val dirs = if (count > 0) {
-                buildString {
-                    for (i in 0 until count) {
-                        if (i > 0) append(',')
-                        val slot = cruiseLights[i]
-                        append(slot.dir).append(':').append(slot.phase)
-                    }
-                }
-            } else "-"
+            val dirs = formatCruiseDirs(count)
             val reason = if (count > 0) "ok" else diagnoseHiddenReason(light, 0, mode, nowElapsedMs)
             return emitIfChanged(
                 "mode=CRUISE shown=${count > 0} count=$count dirs=$dirs " +
@@ -150,6 +142,16 @@ class NavTrafficLightDiagnostics {
         val shown = F510sAmapNavVectorLogic.resolveDisplayTrafficLight(
             light, visual, mode, nowElapsedMs, displayLight,
         )
+        if (!shown) {
+            val fallbackCount = cruiseLights.resolve(light, nowElapsedMs, mode)
+            if (fallbackCount > 0) {
+                val dirs = formatCruiseDirs(fallbackCount)
+                return emitIfChanged(
+                    "mode=$mode shown=true fallback=multi_dir count=$fallbackCount dirs=$dirs " +
+                        "expectedDir=$expectedDir items=${light.items.size} status=${light.status} reason=fallback_multi_dir",
+                )
+            }
+        }
         val reason = if (shown) "ok" else diagnoseHiddenReason(light, expectedDir, mode, nowElapsedMs)
         return emitIfChanged(
             "mode=$mode shown=$shown dir=${displayLight.dir} phase=${displayLight.phase} " +
@@ -157,6 +159,16 @@ class NavTrafficLightDiagnostics {
                 "expectedDir=$expectedDir items=${light.items.size} status=${light.status} reason=$reason",
         )
     }
+
+    private fun formatCruiseDirs(count: Int): String = if (count > 0) {
+        buildString {
+            for (i in 0 until count) {
+                if (i > 0) append(',')
+                val slot = cruiseLights[i]
+                append(slot.dir).append(':').append(slot.phase)
+            }
+        }
+    } else "-"
 
     private fun diagnoseHiddenReason(
         light: NavTrafficLightData,

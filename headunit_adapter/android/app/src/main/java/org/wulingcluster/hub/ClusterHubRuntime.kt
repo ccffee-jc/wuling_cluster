@@ -459,7 +459,7 @@ object ClusterHubRuntime {
                     reportDiagnostic("info", it)
                 }
                 navLights.onSnapshot(snapshot, nowElapsedMs)?.let { line ->
-                    runCatching { android.util.Log.d("ClusterNavLightRender", line) }
+                    runCatching { android.util.Log.i("ClusterNavLightRender", line) }
                 }
                 if (::djiNavMap.isInitialized) {
                     djiNavMap.onNavSnapshot(snapshot)

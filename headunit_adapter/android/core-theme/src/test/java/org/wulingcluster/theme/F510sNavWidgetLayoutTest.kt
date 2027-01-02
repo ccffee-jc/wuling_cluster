@@ -772,7 +772,7 @@ class F510sNavWidgetLayoutTest {
         assertTrue(cruiseLine!!, cruiseLine.contains("mode=CRUISE") && cruiseLine.contains("count=2") && cruiseLine.contains("reason=ok"))
         assertNull("同状态推进秒数不应刷屏", diag.onSnapshot(cruiseSnap, 3_000L))
 
-        // 导航态无方向引导 + 多异向活跃灯：明确标注 multi_dir_ambiguous
+        // 导航态无方向引导 + 多异向活跃灯：降级并排多灯展示，明确标注 fallback_multi_dir
         val ambiguousNav = ClusterNavSnapshot(
             mode = NavMode.NAVIGATING,
             guide = NavGuideData(turnIcon = 0, newTurnIcon = 0, expiresAtElapsedMs = 10_000L),
@@ -780,7 +780,13 @@ class F510sNavWidgetLayoutTest {
         )
         val ambiguousLine = diag.onSnapshot(ambiguousNav, 3_500L)
         assertNotNull(ambiguousLine)
-        assertTrue(ambiguousLine!!, ambiguousLine.contains("shown=false") && ambiguousLine.contains("reason=multi_dir_ambiguous"))
+        assertTrue(
+            ambiguousLine!!,
+            ambiguousLine.contains("shown=true") &&
+                ambiguousLine.contains("fallback=multi_dir") &&
+                ambiguousLine.contains("count=2") &&
+                ambiguousLine.contains("reason=fallback_multi_dir"),
+        )
 
         // 同向灯色冲突：明确标注 same_dir_conflict
         val conflictNav = ambiguousNav.copy(

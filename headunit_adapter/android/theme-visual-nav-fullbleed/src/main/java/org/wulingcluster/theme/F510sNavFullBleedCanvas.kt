@@ -133,8 +133,11 @@ class F510sNavFullBleedCanvas(
                 val hasLight = showTrafficLight && F510sAmapNavVectorLogic.resolveDisplayTrafficLight(
                     snap.trafficLight, visual, mode, nowMs, displayLight,
                 )
+                val fallbackCount = if (showTrafficLight && !hasLight) {
+                    cruiseLights.resolve(snap.trafficLight, nowMs, mode)
+                } else 0
                 drawNavigationHud(canvas, skin, snap, visual)
-                drawFloatingPills(canvas, skin, snap, hasLight, nowMs)
+                drawFloatingPills(canvas, skin, snap, hasLight, nowMs, fallbackCount)
             } else if (mode == NavMode.CRUISE) {
                 val count = if (showTrafficLight) cruiseLights.resolve(snap.trafficLight, nowMs) else 0
                 if (showCruiseHud) drawCruiseHud(canvas, skin, snap)
@@ -622,12 +625,35 @@ class F510sNavFullBleedCanvas(
         snap: ClusterNavSnapshot,
         hasLight: Boolean,
         nowMs: Long,
+        fallbackLightCount: Int = 0,
     ) {
         val safety = snap.safetyAlert?.takeIf { it.isValidAt(nowMs) }
         val camera = if (showCamera && safety == null) snap.camera?.takeIf { it.isValidAt(nowMs) } else null
         val showEvent = safety != null || camera != null
-        val lightW = if (hasLight) measureLightPill(skin) else 0f
         val eventW = if (showEvent) measureEventPill(skin, safety, camera) else 0f
+        if (!hasLight && fallbackLightCount > 0) {
+            // 导航态无法唯一裁决本向主灯时，降级并排展示全部有效方向灯（带箭头），空间紧张时事件胶囊自动折到下一行。
+            val layout = CruiseSignalLayout.FULL_BLEED
+            val itemGap = 8f
+            val multiW = fallbackLightCount * layout.width + (fallbackLightCount - 1) * itemGap
+            val cy = PILL_TOP + layout.height / 2f
+            val inlineEvent = eventW > 0f && multiW + 10f + eventW <= 560f
+            val rowW = if (inlineEvent) multiW + 10f + eventW else multiW
+            var x = W / 2f - rowW / 2f
+            for (i in 0 until fallbackLightCount) {
+                assets.drawCruiseSignal(canvas, cruiseLights[i], x + layout.width / 2f, cy, layout)
+                x += layout.width + itemGap
+            }
+            if (eventW > 0f) {
+                if (inlineEvent) {
+                    drawEventPill(canvas, skin, safety, camera, x - itemGap + 10f, PILL_TOP, PILL_HEIGHT, eventW)
+                } else {
+                    drawEventPill(canvas, skin, safety, camera, W / 2f - eventW / 2f, PILL_TOP + PILL_HEIGHT + 8f, PILL_HEIGHT, eventW)
+                }
+            }
+            return
+        }
+        val lightW = if (hasLight) measureLightPill(skin) else 0f
         if (lightW <= 0f && eventW <= 0f) return
         val gap = if (lightW > 0f && eventW > 0f) 10f else 0f
         var x = W / 2f - (lightW + eventW + gap) / 2f
