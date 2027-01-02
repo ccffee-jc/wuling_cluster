@@ -9,6 +9,7 @@
 | 沿用官方导航 | `nav` 已含 `NAV_BACKDROP`、`NAV_LEFT_WING`、`NAVIGATION`、`NAV_RIGHT_WING`、`NAV_BAY`、`NAV_ODO`、`NAV_TOP_BAR`。左翼自带车速、功率和巡航，全景自带道路、车模、提示和目标，避免叠放同一信息。 |
 | 从空白加车模 | 用 `CAR` 自动匹配车身和门灯。需要智驾道路和跟车距离用 `ASSIST_ROAD`，需要导航全景用 `NAVIGATION`。仅要前车用 `FRONT_TARGET`。 |
 | 分拆导航 | `NAV_TURN`、`NAV_LANES`、`NAV_LIMIT`、`NAV_LIGHT`、`NAV_EVENTS`、`NAV_TRIP`、`NAV_TRAFFIC`、`NAV_SERVICE`、`NAV_ROAD` 按需放置。全幅地图 `MAP_FULLBLEED` 依赖 App 注册对应绘制模块，须留意与置顶信息的关系。 |
+| 透明叠加地图 | `add work/draft NAV_MAP --set params.safeTopY=104 --set params.edgeFade=true`。默认 420×260，宽或高小于 40 时不绘制。`safeTopY` 是顶栏下缘在画布上的绝对 Y，默认 104，取非负整数。`edgeFade` 默认开启，设为 `false` 仍会避让侵入地图区域的顶栏。无有效路线时透明。 |
 | 智驾与安全 | 按需要安排 `CRUISE`、`ALERTS`、`ROAD_MESSAGES`、`TAKEOVER`、`REAR_WARNING`、`LANE_DEPARTURE`、`LANE_CHANGE`、`DRIVER_ASSIST`、`TIRE_STATUS`。用 `NAV_TOP_BAR` 或 `SAFETY_BAR` 留出固定安全区。选用基础灯带时，给 `LAMP` 指定 `--set lampKey=ALL_STRIP --box 0 0 1280 104 --set topSafety=true`，自身及父级保持常显。单灯用 `INDICATOR` 指定 `lampKey`，READY 用 `hv_ready`，高压指示用特殊键 `hv`。 |
 | 动力与能源 | `POWER_STATE`、`ENERGY`、`RANGE`、`CHARGING`、`NAV_RIGHT_WING`。油量原始值 `fuel.bars` 有效范围 0–100，油表指示采用分段映射，不能直接当升数。燃油行可用 `powertrain:PHEV` 条件，功率与功率百分比分别用 `vehicle.power`、`vehicle.power_pct`。 |
 | 混动能量流 | 原生组件 `ENERGY_FLOW` 可单独拖拽和缩放，默认 900×30，使用运行时 5。混动 F510S、F510C、F410S 有效时自动显示，纯电、无效值和失联时隐藏。预留区域可用 `missing:vehicle.energy_flow_code` 显示替代内容。发动机图标采用原厂工作指示，箭头为工况示意。 |
@@ -83,7 +84,13 @@ p.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf8")
 - 指定 `modelId=EQ100`、声明 `EQ100` 变体、使用 `model:EQ100` 或 `state:eq100_ambient` 条件，或在独立车模中加入 `ambient` 灯图层或组合。通用主题仅在 `supportedModels` 列出云朵不会因此提高下限。
 - 使用 `vehicle.fuel_gauge_percent`、[能量流或油耗新字段](signals.md#能量流和巡航)，包括 `requiredSignals`、绑定和可见条件。发动机状态条件 `state:flow_engine_on` 和 `state:flow_engine_off` 也有相同要求。
 
-原生 `ENERGY_FLOW` 组件、`media.lyric_prev_2` 至 `media.lyric_prev_4`、`media.lyric_next_2` 至 `media.lyric_next_4` 或歌词文字的 `overflow=ellipsis` 需要 `minRuntime=5`。最低基座版本号仍为 10004。只看基座版本号无法判断是否支持，需同时确认运行时等级。45、60 FPS [壁纸](wallpaper.md)还需核对基座是否提供相应档位。
+`media.lyric_prev_2` 至 `media.lyric_prev_4`、`media.lyric_next_2` 至 `media.lyric_next_4` 或歌词文字的 `overflow=ellipsis` 需要 `minRuntime=5`。最低基座版本号仍为 10004，需同时确认运行时等级。
+
+以下内容需要 `minAppVersionCode=10005`、`minAppVersionName=1.0.5` 或更高版本。
+
+- 原生 `ENERGY_FLOW`、`NAV_MAP` 组件需要 `minRuntime=5`。
+- [壁纸](wallpaper.md)显式配置 45 或 60 FPS 需要 `minRuntime=3`。静态样式和轮播项也会检查。
+- [五个新增导航信号](signals.md#导航通道与缺值)用于绑定、必需信号或显示条件时沿用 `minRuntime=2`，用于状态条件或动画数据源时按 `effects` 要求使用 `minRuntime=4`。
 
 工具按主布局及所有变体检查。打包会在 ZIP 内提升清单下限，保留更高的版本号。检查已有 ZIP 时声明过低会报错，需先解包再重新打包。
 

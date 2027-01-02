@@ -87,6 +87,11 @@ def _rule_styles(wall, key):
             yield f"{condition}[{index}]", style
 
 
+def has_high_fps(wall):
+    """Explicit fps values also affect compatibility on static styles."""
+    return any(style.get("fps", 15) > 30 for _, style in _rule_styles(wall, "wallpaper"))
+
+
 def check(wall, key, asset, draft, *, notes=None, max_fps=None):
     for condition, s in _rule_styles(wall, key):
         require(isinstance(s, dict) and set(s) <= TEXT | BOOL | RANGES.keys() | CHOICES.keys(),
@@ -115,8 +120,7 @@ def check(wall, key, asset, draft, *, notes=None, max_fps=None):
             where = f"{key}.{condition}.fps"
             require(max_fps is None or fps <= max_fps, f"{where} 为 {fps}，超过目标壁纸上限 {max_fps} FPS")
             if fps > 30 and notes is not None:
-                notes.append(f"{where} 为 {fps}，需支持该档位的基座。v1.0.4 发布版最高 30 FPS，"
-                             "仅凭清单版本无法确认兼容性")
+                notes.append(f"{where} 为 {fps}，最低基座为 1.0.5（10005）。v1.0.4 发布版最高 30 FPS")
         src, poster = s.get("asset"), s.get("poster")
         start, end = s.get("startMs", 0), s.get("endMs", 0)
         require(not end or end > start, f"{key} 结束时间必须晚于起始时间")

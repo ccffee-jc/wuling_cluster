@@ -32,6 +32,10 @@ RUNTIME4_SIGNALS = {
 }
 RUNTIME4_SIGNALS.update(k for k in CAT["signals"] if k.startswith("alert.") or k=="bay.currentPage")
 RUNTIME4_CONDITIONS = {"state:tire_warning", "state:flow_engine_on", "state:flow_engine_off", "model:EQ100", "state:eq100_ambient"}
+APP_105_COMPONENTS = {"ENERGY_FLOW", "NAV_MAP"}
+APP_105_SIGNALS = {
+    "nav.curSegNum", "nav.mapSpeed", "nav.nextSegRemainTime", "nav.roadSpeedRaw", "nav.routeAllTime",
+}
 
 
 def signal_runtime(key):
@@ -40,19 +44,18 @@ def signal_runtime(key):
     return 4 if key in RUNTIME4_SIGNALS else 2
 
 
-def condition_runtime(condition):
-    if condition.startswith("media:bay.") or condition in RUNTIME4_CONDITIONS:
-        return 4
-    return signal_runtime(condition.partition(":")[2].partition(":")[0])
-
-
-def layout_runtime(doc):
-    """Use V2 wire fields, including hidden nodes and group visibility rules."""
-    runtime = 2
+def layout_requirements(doc, required_signals=()):
+    """Track runtime and released App versions separately, including hidden nodes and groups."""
+    runtime, app = 2, 1
+    signals = set(required_signals)
     for node in doc["nodes"]:
         for part in node["components"]:
-            if part.get("overflow") == "ellipsis" or part.get("component") == "ENERGY_FLOW":
-                return 5
+            if part.get("component") in APP_105_COMPONENTS:
+                runtime, app = 5, 10005
+            if part.get("overflow") == "ellipsis":
+                runtime = 5
+            if part["type"] == "INSTRUMENT" or part.get("dynamic") or part.get("borderWidth", 0) > 0:
+                app = max(app, 10002)
             params = part.get("params") or {}
             if isinstance(params,str):
                 params = parse(params) if params else {}
@@ -62,24 +65,28 @@ def layout_runtime(doc):
                     (part.get("dynamic")=="media.cover" and not (part.get("assetDark") or part.get("assetLight")))):
                 runtime = max(runtime, 4)
             if part["type"] == "Binding":
-                runtime = max(runtime, signal_runtime(part["source"]))
+                signals.add(part["source"])
+            effects = part.get("effects", {})
+            signals.update(motion.get("source", "") for motion in effects.get("motions", []))
+            conditions = [c for state in effects.get("states", []) for c in state.get("conditions", [])]
             if part["type"] == "Visibility":
-                runtime = max(runtime, condition_runtime(part.get("condition", "")))
-            for state in part.get("effects", {}).get("states", []):
-                for condition in state.get("conditions", []):
-                    runtime = max(runtime, condition_runtime(condition))
+                conditions.append(part.get("condition", ""))
+            for condition in conditions:
+                if condition.startswith("media:bay.") or condition in RUNTIME4_CONDITIONS:
+                    runtime = max(runtime, 4)
+                signals.add(condition.partition(":")[2].partition(":")[0])
             if part.get("component") == "CAR":
                 if params.get("source") and ("ambient" in params.get("lights", {}) or
                         any(k.startswith("ambient+") for k in params.get("combinations", {}))):
                     runtime = max(runtime, 4)
             if "wallpaper" in part:
                 runtime = max(runtime, 3)
-    return runtime
-
-
-def advanced(doc):
-    return any(p["type"]=="INSTRUMENT" or p.get("dynamic") or p.get("borderWidth",0)>0 or
-               "wallpaper" in p for n in doc["nodes"] for p in n["components"])
+                app = max(app, 10005 if wallpaper.has_high_fps(part["wallpaper"]) else 10002)
+    for signal in signals:
+        runtime = max(runtime, signal_runtime(signal))
+        if signal in APP_105_SIGNALS:
+            app = max(app, 10005)
+    return runtime, app
 
 
 def encode(obj):
@@ -217,9 +224,10 @@ def validate(path, preview=None, *, draft=False, overlay=None, max_wallpaper_fps
     variants = manifest.get("variants",{})
     # The app may populate supportedModels for a generic theme. Only explicit targeting needs EQ100 support.
     eq100 = manifest.get("modelId") == "EQ100" or "EQ100" in variants
-    uses_advanced = advanced(main)
     require(isinstance(variants,dict) and len(variants)<=32, "变体数量或类型错误")
-    floor = max(4 if eq100 else 2, layout_runtime(main), *map(signal_runtime, needs))
+    floor, app_floor = layout_requirements(main, needs)
+    if eq100:
+        floor = max(floor, 4)
     for target, key in variants.items():
         require(re.fullmatch("[A-Za-z0-9_-]{1,64}",target),f"变体 ID 无效 {target}")
         require(key.startswith("variants/") and key.endswith(".json"), f"变体路径错误 {key}")
@@ -228,13 +236,14 @@ def validate(path, preview=None, *, draft=False, overlay=None, max_wallpaper_fps
         variant = parse(read(key))
         verify_scene(variant,variant["width"],variant["height"],target,asset,notes,draft,
                      max_wallpaper_fps=max_wallpaper_fps)
-        floor = max(floor, layout_runtime(variant))
-        uses_advanced |= advanced(variant)
+        variant_runtime, variant_app = layout_requirements(variant)
+        floor = max(floor, variant_runtime)
+        app_floor = max(app_floor, variant_app)
 
     code = manifest.get("minAppVersionCode", 1)
     require(type(code) is int and 1 <= code <= 2147483647, "minAppVersionCode 须为正整数")
     declared = max(runtime, floor)
-    wanted = max(code, 10004 if declared >= 4 else 10002 if uses_advanced else 1)
+    wanted = max(code, app_floor, 10004 if declared >= 4 else 1)
     name = (f"{wanted // 10000}.{wanted // 100 % 100}.{wanted % 100}"
             if wanted>=10000 else manifest.get("minAppVersionName",""))
     if runtime<floor or code<wanted or manifest.get("minAppVersionName","")!=name:
@@ -242,7 +251,7 @@ def validate(path, preview=None, *, draft=False, overlay=None, max_wallpaper_fps
             manifest.update(minRuntime=declared, minAppVersionCode=wanted, minAppVersionName=name)
             files["manifest.json"] = encode(manifest)
             notes.append(f"打包时将声明 minRuntime={declared}，最低 App 版本 {name}（{wanted}），布局保持 V2")
-        elif floor >= 3 or declared >= 4:
+        elif floor >= 3 or declared >= 4 or app_floor >= 10005:
             require(False, f"此主题须声明 minRuntime={declared}、minAppVersionCode={wanted}、minAppVersionName={name}")
         else:
             notes.append("旧主题兼容导入，重新打包时将补齐版本下限")
@@ -578,7 +587,10 @@ def main():
         for line in studio.list_items(args.kind,args.query.strip().casefold(),args.category):
             print(line)
     elif args.command=="node":
+        from layer_check import check_drawing
         nodes=studio.create(args)
+        for node in nodes:
+            check_drawing(studio.drawing(node), node["id"], [])
         print(encode(nodes[0] if len(nodes)==1 else nodes).decode("utf-8"),end="")
     elif args.command in ("add","edit","skin","wallpaper","tree","group","fit","save-component","insert","expand","resize"):
         update(args)

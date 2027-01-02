@@ -69,6 +69,7 @@ object Verify {
     private val guide = NavGuideData(
         curRoadName = "云杉路", nextRoadName = "银杏大道", turnIcon = 2, segRemainDis = 320,
         limitedSpeed = 80, routeRemainDis = 7300, routeRemainTime = 780, etaText = "16:56",
+        curSegNum = 3, nextSegRemainTime = 52, routeAllTime = 1200, mapSpeed = 62, roadSpeedRaw = 68,
         updatedAtElapsedMs = 1000L, expiresAtElapsedMs = 60000L, source = NavChannelSource.DEMO
     )
     private val route = ClusterNavSnapshot(mode = NavMode.NAVIGATING, guide = guide)

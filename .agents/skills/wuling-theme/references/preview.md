@@ -5,7 +5,7 @@
 ## 定位本机环境
 
 1. 优先用当前项目和环境变量 `WULING_ANDROID_ROOT`、`WULING_RENDER_DEPS`，或以参数明确指定。Windows 已使用过本项目时，可在用户的 `WorkBuddy/*/wuling_cluster/headunit_adapter/android` 和 `Documents/Codex/*/*/work/road-native` 中分别查找工程和测试依赖。多份工程时按用户指定的目标版本核对。不要将个人路径写入可分享的主题包。
-2. `--android-root` 指向含 `app`、`core-theme`、`cluster-sdk`、`core-protocol`、`theme-visual-nav-fullbleed` 的目录。请使用含完整分层资源的 v1.0.4 或更新构建。需要同一次构建的 `app/build/outputs/apk/debug/app-debug.apk`、同目录的 `output-metadata.json` 和后四个模块的 `build/tmp/kotlin-classes/debug`。工具读取该 APK 的实际版本号验证最低基座要求。请核实构建是否对应目标源码，早期同版本号构建可能缺少分层功能。
+2. `--android-root` 指向含 `app`、`core-theme`、`cluster-sdk`、`core-protocol`、`theme-visual-nav-fullbleed` 的目录。当前导航样例需要 v1.0.5 源码或更新构建。构建对应版本的 Debug APK 时加 `-PclusterVersionName=1.0.5 -PclusterVersionCode=10005`。需要同一次构建的 `app/build/outputs/apk/debug/app-debug.apk`、同目录的 `output-metadata.json` 和后四个模块的 `build/tmp/kotlin-classes/debug`。工具读取该 APK 的实际版本号验证最低基座要求。请核实构建是否对应目标源码，早期同版本号构建可能缺少分层功能。
 3. 参考环境为 JDK 21、Android SDK platform 34、Gradle 8.11.1 和 Gradle 缓存中的 Kotlin 标准库 1.9.24。脚本读取 `JAVA_HOME`、`ANDROID_HOME` 或 `ANDROID_SDK_ROOT`、`GRADLE_USER_HOME`、`GRADLE_HOME`。也可传 `--jdk`、`--sdk`、`--gradle-user-home`、`--gradle-home`。Windows 的原生绘图库需要短且只含 ASCII 的临时路径，必要时传 `--temp-root` 指向这样的已有目录。
 4. `--deps` 指向已有的 Robolectric 缓存目录。根部要有 `android-all-instrumented-14-robolectric-10818077-i6.jar`。其 `lib/` 下需有 Robolectric 4.12.2、JUnit 4.13.2 及传递依赖、原生绘图库，并包含从 AndroidX 的 monitor 1.6.1 和 espresso-idling-resource 3.5.1 两个 AAR 取出的 `classes.jar`，分别命名为 `monitor-1.6.1.jar` 和 `espresso-idling-resource-3.5.1.jar`。技能包不附带这些二进制文件。
 
@@ -13,7 +13,7 @@
 
 预览器从 Debug APK 加载图片和 `org/wulingcluster/theme/components/` 下的 JSON，逐一检查目录引用与车模配置。当前有 33 个模板，含导航紧凑版、页脚和四车型车模在内共 41 份 JSON（含目录）。若提示缺少布局，请核对 APK 与编译目录的构建来源。请勿混用其他版本的布局文件。
 
-48 个原生仪表中，32 个有对应的分层模板，`CAR` 另可按车型展开。其余 15 个保留整体绘制，例如 `ENERGY_FLOW`、`NAV_LIGHT`、`NAV_TURN`、`MAP_FULLBLEED`、`NAV_MAP`。第 33 个模板 `TPL_ALERT_SUMMARY` 是纯布局。带独立效果、壁纸或专用绘制层的节点还有[展开限制](layers.md)。原生能量流和多行歌词扩展需核对运行时 5。
+48 个原生仪表中，32 个有对应的分层模板，`CAR` 另可按车型展开。其余 15 个保留整体绘制，例如 `ENERGY_FLOW`、`NAV_LIGHT`、`NAV_TURN`、`MAP_FULLBLEED`、`NAV_MAP`。第 33 个模板 `TPL_ALERT_SUMMARY` 是纯布局。带独立效果、壁纸或专用绘制层的节点还有[展开限制](layers.md)。原生能量流、透明叠加地图和多行歌词扩展需核对运行时 5。`NAV_MAP` 预览固定绘制离线示例，不加载真实路线和瓦片，也无法验证 `safeTopY`、`edgeFade` 实车效果。
 
 比较改动前后效果时，分别渲染原包与展开后的主题。对照同车型、同场景的截图。已展开的节点来自主题包，保留的原生组件使用目标 APK 内的布局。例如副舱的故障卡与提醒需分别看 `faults` 和 `reminder`，只看正常行驶无法验证。车模自定义整车图和原生门灯的联动行为也要分别确认。
 
@@ -67,14 +67,14 @@ python -B "$scripts/render_theme.py" work/preview.wctheme.zip work/shots-fps --a
 | `fps60` | 60 | 60 / 58 / 10 | 29 | 0 / 0 ms | 0 |
 | `fps15` | 30 | 30 / 15 / 2 | 8 | 1 / 45 ms | 2 |
 
-两组模拟本地抽样回执测试版，`app.confirmation.paced` 都为假。`fps15` 表示绘制 30 FPS、成功发送 15 FPS。主题应分别标注这两个值。回执频率用 Hz 标注。截图不会调整 App 的投屏设置、启动视频解码或模拟调速过程，也不能证明实车能达到 60 帧。
+两组都模拟抽样回执，`app.confirmation.paced` 都为假。`fps15` 表示绘制 30 FPS、成功发送 15 FPS。主题应分别标注这两个值。回执频率用 Hz 标注。截图不会调整 App 的投屏设置、启动视频解码或模拟调速过程，也不能证明实车能达到 60 帧。
 
 ## 从模拟截图到实车验证
 
 - **近 50 km 能耗**。绑定电耗、油耗和综合油耗后，星光与星光 S 的 `day` 样例依次显示 7.1、1.9、3.9，云海为 14.3、5.2、4.7。`ev` 只保留电耗，`invalid` 与云朵三项都应为空。示例值仅用于核对排版与绑定。
 
 - **车型与能量流**。F510C、F510S、F410S 用 `day` 的混动工况 8 对照 `idle` 的工况 0，再查 `ev` 与 `invalid`。这些是独立静帧，未遍历全部 14 种工况，也无法证明工况切换后及时清除旧画面。EQ100 只模拟纯电。F410S 和 EQ100 的车模素材缺失时可能回退到示意车模。云朵的逻辑页 4、5 不模拟原车页码。
-- **导航与媒体**。模拟路线、灯组、电子眼和车道使用固定输入，无法证明目标车机能收到相同数据。对照[导航通道与缺值](signals.md#导航通道与缺值)核实实车来源。App 编辑器可切换路线导航、道路巡航、区间测速、提醒过期和无导航等场景。歌词滚动需在播放中观察，可用编辑器切换完整歌词、长句、单句、无歌词及拖动进度。
+- **导航与媒体**。模拟路线包含路段编号 3、下段剩余 52 秒、路线总时间 1200 秒、地图速度原始值 62 和道路速度原始值 68。灯组、电子眼和车道也使用固定输入，无法证明目标车机能收到相同数据。对照[导航通道与缺值](signals.md#导航通道与缺值)核实实车来源。App 编辑器可切换路线导航、道路巡航、区间测速、提醒过期和无导航等场景。歌词滚动需在播放中观察，可用编辑器切换完整歌词、长句、单句、无歌词及拖动进度。
 - **常规截图**使用固定示例值，包括版本 DEMO、CPU 17.5%、发送质量 90、绘制 20 帧每秒。系统时间来自模拟环境。未注入的字段可能为空，使用 `has:` 的节点可能隐藏。
 - **实车核对**。停车时在同一车型、同一主题下分别观察静止页面和持续动画，按可用的[绘制模式](wallpaper.md#车机绘制模式)分别记录 USB 协商速率、绘制目标、源视频解码、按目标跳过、过期、替换、取消、绘制、编码、发送、仪表解码及回执频率，见[投屏性能读数](signals.md#投屏性能读数)。静止页面可跳过重复帧。另核对实际翻页、灯光变化、歌词滚动、视频合成与恢复。固定 30 档用同一段高帧率原片和 30 帧副本对照，分开记录首页可见和后台时的 CPU、取帧路径、借用画面与缓冲复制次数。检查裁剪起点、循环边界、暂停恢复、顶栏与灯区清晰度。报告中分开列出静态检查、模拟导入与截图、实车验证结果。
 

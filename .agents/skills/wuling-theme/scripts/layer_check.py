@@ -114,6 +114,9 @@ def check_drawing(d, key, notes):
     if "colorRole" in params:
         require(isinstance(params["colorRole"], str) and params["colorRole"] in ROLES,
                 f"{key} 无效配色角色，请选用 {', '.join(sorted(ROLES))}")
+    if ident == "NAV_MAP":
+        bounded(params.get("safeTopY", 104), 0, 2147483647, key + ".params.safeTopY")
+        flags(params, "edgeFade", key + ".params")
     if ident in ROAD:
         flags(params, "roadGlow", key)
         bounded(params.get("roadDashCount", 7), 3, 12, key + ".roadDashCount")

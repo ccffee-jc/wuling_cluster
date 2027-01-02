@@ -97,7 +97,7 @@ def extract_resources(apk, root, models):
                 shutil.copyfileobj(src, dst)
     for prefix in RESOURCES:
         require(any(n.startswith(prefix) and n.endswith(".png") for n in seen), f"APK 缺少资源 {prefix}*.png")
-    require("catalog.json" in layouts, "缺少分层组件目录，请使用含分层组件的 v1.0.4 或更高版本 Debug 构建")
+    require("catalog.json" in layouts, "缺少分层组件目录，请使用含分层组件的 v1.0.5 或更高版本 Debug 构建")
     index = json.loads((root / COMPONENTS / "catalog.json").read_text(encoding="utf-8"))
     require(index.get("schemaVersion") == 2, "不支持的内置组件目录版本")
     expected = {f"car/{model}/layout.json" for model in models}

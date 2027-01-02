@@ -36,13 +36,13 @@ python -B "$tool" list lamps
 | --- | --- |
 | 绘制目标与输入 | `app.frameLimit` 表示当前绘制调度目标。自动模式随调速变化，固定模式正常运行时为 30 或 60。单看这个数无法判断用户选择的模式。`app.vehicleHz` 为车况输入频率，`app.windowMs` 为本次渲染统计窗口的毫秒数。 |
 | 绘制与发送 | `app.drawFps`、`app.sendFps`、`app.previewFps` 分别统计绘制、成功写出和本机预览。`app.outputFps` 由协议层另按发送窗口计算。两处发送读数的采样时刻可能不同。 |
-| 仪表确认 | `app.confirmation.paced` 为 1 时启用逐帧确认。本地抽样测试版全屏主题下为 0，仍有回执。`app.confirmedHz` 为每秒收到的有效回执数，`app.confirmation.outstanding` 为等待回执的帧数，`app.confirmation.waitingMs` 为当前等待时间，`app.confirmation.latestMs` 为最近一次确认耗时。 |
+| 仪表确认 | `app.confirmation.paced` 为 1 时启用逐帧确认。全屏主题启用抽样回执时为 0，仍有回执。`app.confirmedHz` 为每秒收到的有效回执数，`app.confirmation.outstanding` 为等待回执的帧数，`app.confirmation.waitingMs` 为当前等待时间，`app.confirmation.latestMs` 为最近一次确认耗时。 |
 | 延迟与故障 | 结合 `app.delivery.ackSamples` 读 `app.delivery.ackP95Ms`。转向灯变化从接收到写出、到仪表确认分别看 `app.delivery.turnP95Ms`、`app.confirmation.turnP95Ms`。先核对对应的 `app.delivery.turnSamples`、`app.confirmation.turnSamples` 大于 0。另看 `app.delivery.sendFailures`、`app.confirmation.timeouts`、`app.confirmation.rejects`。 |
 | 负载与画质 | `app.cpuPercent`、`app.frameP95Ms`、`app.encodeMs`、`app.writeP95Ms` 分别看进程 CPU、帧耗时、编码和写入。`app.loadTier` 是本地降载等级。`app.qualityLimit` 为质量上限，`app.sentQuality` 为已发基础质量。`app.protectedBlocks` 正数表示灯区 Q100 块数，0 表示无保护块，负数表示本帧灯区随整帧降级。 |
 
 `app.sentFrames`、`app.clusterDecodedFrames`、`app.confirmation.total` 和 `app.confirmation.lastAtMs` 虽然显示数字，目录仅支持文字绑定。确认耗时 P75、接收端调速档位、编码路径、静止精修及预编码和覆写次数可在 App 诊断中核对，当前没有对应主题字段。
 
-抽样测试版的连续普通画面每两帧请求一次回执，首帧、转向等关键变化、分段编码探测和静止精修单独确认。不能将回执频率直接翻倍推算实际帧率。诊断页的「仪表解码」按仪表两次上报的累计解码帧数差和运行时间差计算。首次采样、断连或数据过期时显示「—」。此读数与屏幕物理刷新率有区别，目前仅供 App 诊断使用。
+抽样模式下，连续普通画面每两帧请求一次回执，首帧、转向等关键变化、分段编码探测和静止精修单独确认。不能将回执频率直接翻倍推算实际帧率。诊断页的「仪表解码」按仪表两次上报的累计解码帧数差和运行时间差计算。首次采样、断连或数据过期时显示「—」。此读数与屏幕物理刷新率有区别，目前仅供 App 诊断使用。
 
 主题里的 `app.*` 性能文字约每秒采样一次。若视频停在封面且车况稳定，性能文字本身可能成为主要的重绘来源。`app.frameLimit` 表示当前绘制上限，空闲为 0，仅本机预览时为 10。进程 CPU 的 100% 对应一个逻辑核。灯区 Q100 和整图 JPEG 质量分别统计。
 
@@ -74,7 +74,8 @@ python -B "$tool" node TEXT --bind app.confirmation.total --condition has:app.co
 
 - 原车 SGMW 接口可提供引导、车道和路况。已核对的德赛西威版可提供下一道路、连续转向、剩余里程与时间、预计到达、服务区、出口和分段路况。分别用 `nav.nextRoadName`、`nav.etaText`、`nav.sapaName`、`nav.exitNameInfo` 等显示。剩余距离以米为单位时用 `nav.routeRemainDis`，直接显示带单位文字用 `nav.routeRemainText`。
 - 此版德赛西威接口未提供实时信号灯、车道和电子眼回调。其他通道有有效数据时，`nav:light`、`nav:lanes`、`nav:camera` 可分别显示。分段路况 `nav:traffic` 和剩余红绿灯数 `nav.routeRemainTrafficLightNum` 均不能推算当前灯色或倒计时。
-- `NAVIGATION` 提供官方导航全景，`MAP_FULLBLEED` 提供全幅自绘地图。选择组件时以 `list instruments` 为准。定位和路线概览字段不保证能还原整条规划折线。
+- App 1.0.5 新增五个数值信号，仅在有效路线引导时按上游提供的值显示。`nav.curSegNum` 是当前路段编号，`nav.nextSegRemainTime` 与 `nav.routeAllTime` 分别是下个路段剩余秒数与路线总秒数。`nav.mapSpeed` 和 `nav.roadSpeedRaw` 为地图速度与道路速度原始值，不能代替常显车速 `vehicle.speed` 或限速 `nav.limitedSpeed`。缺值时用 `has:nav.mapSpeed` 等条件隐藏相应文字。
+- `NAVIGATION` 提供官方导航全景，`MAP_FULLBLEED` 提供全幅自绘地图，`NAV_MAP` 提供[透明叠加地图](authoring.md#选择组件)。选择组件时以 `list instruments` 为准。定位和路线概览字段不保证能还原整条规划折线。
 
 ## 告警和副舱
 
@@ -113,7 +114,7 @@ python -B "$tool" node TEXT --bind app.confirmation.total --condition has:app.co
 
 ## 能量流和巡航
 
-- 原生 `ENERGY_FLOW` 需要运行时 5。直接绑定下列能量流信号需要运行时 4。仅 F510C、F510S、F410S 的有效混动数据有值。纯电、失联或未上报时隐藏，云朵 EQ100 按纯电处理。
+- 原生 `ENERGY_FLOW` 需要运行时 5、App 1.0.5。直接绑定下列能量流信号需要运行时 4、App 1.0.4。仅 F510C、F510S、F410S 的有效混动数据有值。纯电、失联或未上报时隐藏，云朵 EQ100 按纯电处理。
 - 星光、星光 S、云海混动版用 `vehicle.energy_flow_code` 选择 0–13 的能量流素材。例如 `eq:vehicle.energy_flow_code:3` 只在原厂工况 3 显示。无数据时隐藏图层，工况 0 仍是有效值。
 - `vehicle.energy_flow_engine` 显示原厂能量流图中的发动机状态，`vehicle.energy_flow_engine_active` 提供 1 或 0。发动机图标可使用 `state:flow_engine_on` 和 `state:flow_engine_off`。没有有效工况时两个条件都不成立。不要用 EV/HEV 模式替代发动机工作指示，也不要据此推算喷油量。
 - `vehicle.cumulative_fuel_l_per_100km` 为星光 F510C 累计平均油耗。`vehicle.instant_fuel_l_per_100km` 只接收独立瞬时读数，目前 XG10 实车帧没有已确认来源。用 `has:vehicle.instant_fuel_l_per_100km` 控制读数和单位同时出现。
