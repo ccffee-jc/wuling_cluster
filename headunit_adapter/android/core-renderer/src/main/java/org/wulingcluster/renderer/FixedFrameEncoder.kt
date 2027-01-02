@@ -8,7 +8,7 @@ import org.wulingcluster.theme.DirtyRects
 import org.wulingcluster.theme.PriorityRegions
 
 /** Borrow completed pixels until encode finishes. The small Q100 mask is always snapshotted. */
-internal class FixedFrameEncoder<T : Any>(width: Int, height: Int, wake: () -> Unit) : AutoCloseable {
+internal class FixedFrameEncoder<T : Any>(width: Int, height: Int, fullRangeJpeg: Boolean, wake: () -> Unit) : AutoCloseable {
     class Encoded<T>(
         val tag: T,
         val budget: JpegBudgetController,
@@ -21,7 +21,7 @@ internal class FixedFrameEncoder<T : Any>(width: Int, height: Int, wake: () -> U
     private val priority = PriorityRegions()
     private val full = DirtyRects(width, height)
     private val metrics = Performance(AtomicInteger(), SystemClock.elapsedRealtime())
-    private val encoder = FrameEncoder(lease.spare)
+    private val encoder = FrameEncoder(lease.spare, fullRangeJpeg)
     private val jobs = SingleFlightEncoder<Encoded<T>>(wake) {
         encoder.releaseCompression()
         lease.spare.recycle()

@@ -31,6 +31,12 @@ internal class ProjectionPreferences(private val prefs: SharedPreferences) {
     val fixedDrawFps: Int
         get() = (prefs.all[FIXED_DRAW_FPS] as? Int)?.takeIf { validDrawRate(it) } ?: DEFAULT_DRAW_FPS
 
+    var fullRangeJpeg: Boolean
+        get() = prefs.all["full_range_jpeg"] as? Boolean ?: true
+        set(value) {
+            prefs.edit().putBoolean("full_range_jpeg", value).apply()
+        }
+
     val manualJpegQuality: Int
         get() = (prefs.all[MANUAL_QUALITY] as? Int)
             ?.takeIf { it in MIN_MANUAL_QUALITY..JpegBudgetController.MAX_QUALITY }

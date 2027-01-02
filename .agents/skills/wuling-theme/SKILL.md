@@ -43,7 +43,7 @@ python -B "$tool" list lamps
 - `add` 将组件直接加入草稿。`node` 仅打印 JSON，模板与 `SPEED_GROUP` 返回节点数组，单节点返回对象。重复添加同一组件时自动生成不同 ID，显式 ID 重名会报错。
 - `edit` 修改原节点。`edit --replace` 换成任意单节点基础、图形或仪表组件并保留位置和条件。`--set` 可重复指定属性，`--parent` 指定父级，`--page` 和 `--condition` 控制显示。`skin` 可给独立车模导入整套车身与门灯素材。
 - `wallpaper` 给 `BACKGROUND` 或 `NAV_BACKDROP` 设置纯色、渐变、图片及 MP4 壁纸。支持无损裁剪、调色、遮罩、日夜和驾驶状态联动。MP4 需要独立封面。当前支持 5、10、15、20、30、45、60 FPS，默认 15。用 [壁纸工具](references/wallpaper.md) 区分素材、节点帧率、绘制模式和实车表现。当前基座首次投屏默认固定 30 FPS，已选的自动、固定 30 或固定 60 保留。App 导入高帧率视频时可另生成无声的 30 FPS 副本，原文件保留。固定档支持符合条件的 29.97、30 FPS 和高帧率视频直接读取 YUV。用[投屏性能读数](references/signals.md#投屏性能读数)核对实际取帧路径、缓存和灯区保护。
-- 用户需要观察投屏时，按[投屏性能读数](references/signals.md#投屏性能读数)分别绑定绘制目标、实际绘制、发送和回执频率。主题不能切换绘制模式或设置 JPEG 质量。可给 `render_theme.py` 加 `--performance-samples` 检查两组模拟数值的排版。
+- 用户需要观察投屏时，按[投屏性能读数](references/signals.md#投屏性能读数)分别绑定绘制目标、实际绘制、发送和回执频率。绘制模式、JPEG 画质和全屏投屏色彩由基座设置。主题不能修改这些选项。对比预览与仪表色彩时，先核对[投屏色彩设置](references/signals.md#全屏投屏色彩)。可给 `render_theme.py` 加 `--performance-samples` 检查两组模拟数值的排版。
 - 生成工作流程、属性、分组、素材、分页规则见 [编辑器用法](references/studio.md) 和 [数据与布局规则](references/authoring.md)。大批量生成时可深拷贝 `references/studio.json` 的 `basic`、`states`、`presets` 和 `references/catalog.json` 的 `components`、`shapes`。UTF-8 写回，保持 ID 唯一和正确的父子关系。
 - 场景壁纸至少需要运行时 3、App 1.0.2（10002）。新绘制层、状态行为、角色色、告警与副舱信号、云朵专用资料、油表比例、能量流数据绑定或新增油耗绑定需要运行时 4、App 1.0.4（10004）或更高版本。原生 `ENERGY_FLOW`、上/下第 2 至 4 句歌词和歌词省略号需要运行时 5，最低基座版本号仍为 10004。打包按主布局、全部变体和必需信号提升清单下限。45、60 FPS 壁纸另需核实目标基座的实际选项。
 

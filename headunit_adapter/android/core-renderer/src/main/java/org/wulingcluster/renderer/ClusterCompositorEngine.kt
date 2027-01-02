@@ -128,6 +128,14 @@ class ClusterCompositorEngine(
             wake()
         }
 
+    /** Applies to the outgoing full theme only. Preview pixels and OEM layers stay unchanged. */
+    @Volatile
+    var fullRangeJpeg: Boolean = true
+        set(value) {
+            field = value
+            wake()
+        }
+
     @Volatile
     var hudThreshold: Int = 24
         set(value) {
@@ -747,6 +755,7 @@ class ClusterCompositorEngine(
         private val wallpaper = WallpaperPlayback { wake() }
         private val cadence = DrawCadence()
         private var fixedRate = 0
+        private var activeFullRange = false
         private var currentDrawLimit = 0
         private var memoryUntil = 0L
         private var videoLimit = -1
@@ -926,8 +935,10 @@ class ClusterCompositorEngine(
                 fixedDrawFps, sending && currentMode == ClusterOutputMode.FULL_THEME,
                 thermalLimited, now < memoryUntil,
             )
-            if (fixedRate != wanted) {
-                // A patch-only canvas from auto mode cannot be copied as a complete picture.
+            val wantedRange = currentMode == ClusterOutputMode.FULL_THEME && fullRangeJpeg
+            if (fixedRate != wanted || activeFullRange != wantedRange) {
+                // Partial canvases, encoded strips and queued frames belong to the old
+                // conversion. Start with one complete repaint, even on a static page.
                 closeFixedEncoder()
                 pixels?.releaseEncoder()
                 invalidateOutput()
@@ -935,6 +946,7 @@ class ClusterCompositorEngine(
                 nextFrame = 0L
                 cadence.reset()
                 fixedRate = wanted
+                activeFullRange = wantedRange
             }
             if (!sending || !link.sessionReady || currentMode != ClusterOutputMode.FULL_THEME)
                 pacing.bind(null)
@@ -2050,7 +2062,7 @@ class ClusterCompositorEngine(
             if (action == FrameSchedule.Action.FRAME && drawn.jpeg == null) {
                 val buffer = pixels ?: return now + 33L
                 val encoder =
-                    buffer.encoder ?: FrameEncoder(buffer.bitmap).also { buffer.encoder = it }
+                    buffer.encoder ?: FrameEncoder(buffer.bitmap, activeFullRange).also { buffer.encoder = it }
                 val allowed = encoder.restartAvailable && adapter.mayEncodeRestart(sample)
                 val probe = adapter.currentLink().restartSupport == RestartSupport.UNKNOWN
                 val maxJpegBytesExclusive = resolveMaxJpegBytesExclusive(window.mode, caps)
@@ -2064,7 +2076,7 @@ class ClusterCompositorEngine(
                     now >= memoryUntil && !thermalLimited && buffer.complete
                 ) {
                     val jobs = try {
-                        fixedEncoder ?: FixedFrameEncoder<FrameTicket>(width, height) {
+                        fixedEncoder ?: FixedFrameEncoder<FrameTicket>(width, height, activeFullRange) {
                             LockSupport.unpark(thread)
                         }.also { fixedEncoder = it }
                     } catch (_: OutOfMemoryError) {

@@ -497,6 +497,7 @@ object ClusterHubRuntime {
             fixedDrawFps = projectionPrefs.fixedDrawFps
             _fixedDrawFps.value = fixedDrawFps
             jpegQuality = projectionPrefs.jpegQuality
+            fullRangeJpeg = projectionPrefs.fullRangeJpeg
             setOutputMode(_outputMode.value)
             setIconProvider(AssetClusterIconProvider(appContext.assets, "f510s_icons"))
             widgetsAboveNormalVideo = _widgetsAboveVideo.value
@@ -828,6 +829,11 @@ object ClusterHubRuntime {
     // 只保存用户选择的目标值，链路降档、画质回退和静态精修不会改写偏好。
     internal fun saveEncodingPreferences() {
         projectionPrefs.saveEncoding(compositor.targetFps, compositor.jpegQuality, compositor.fixedDrawFps)
+    }
+
+    internal fun setFullRangeJpeg(enabled: Boolean) {
+        projectionPrefs.fullRangeJpeg = enabled
+        compositor.fullRangeJpeg = enabled
     }
 
     internal fun setDrawMode(fps: Int) {
