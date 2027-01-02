@@ -184,7 +184,7 @@ jobs:
             '五菱星光 F510C 老款，仪表 `510C00600HA0340009`，原厂 V1.14，适配 V1.16，包内目标版本 `5.10.11`。'
           add_firmware vehicles/f510c_starlight/prebuilt/F510C_vid10010_ic_V2.27.zip \
             d1a12160fae9cbd90ad31901f608b7d3c86cc546e6b029bcbd6c749645539b51 \
-            '五菱星光 F510C 新款，仪表 `510C00600HA0520006`，原厂 V2.25，适配 V2.27。'
+            '五菱星光 F510C 新款，仪表 `510C00600HA0520006`，原厂 V2.05，适配 V2.27。'
           add_firmware vehicles/f410s_yunhai/prebuilt/F410S_vid10010_v1.11.zip \
             a5774364cfb370b37fb8373b03daaaf56e7bb260cd447236796d70e1392c1f4d \
             '宝骏云海 F410S / HV10410S，仪表 `410S00600HA0140002`，原厂 V1.09，适配 V1.11。**不适用于 F411S**。'

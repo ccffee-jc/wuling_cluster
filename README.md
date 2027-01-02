@@ -45,7 +45,7 @@
 | --- | --- | --- | --- | --- |
 | [五菱星光 S · F510S](vehicles/f510s_starlight_s_v2/) | `510S00600HA0740006` | V1.05 | [V1.17 v2](vehicles/f510s_starlight_s_v2/prebuilt/F510S_vid10010_v117_v2.zip) | 已实车验证 |
 | [五菱星光 · F510C 老版](vehicles/f510c_starlight/) | `510C00600HA0340009` | V1.14 | [V1.16](vehicles/f510c_starlight/prebuilt/F510C_vid10010_ic_V1.16.zip) | 仅离线验证 |
-| [五菱星光 · F510C 新版](vehicles/f510c_starlight/) | `510C00600HA0520006` | V2.25 | [ic_V2.27](vehicles/f510c_starlight/prebuilt/F510C_vid10010_ic_V2.27.zip) | 仅离线验证 |
+| [五菱星光 · F510C 新版](vehicles/f510c_starlight/) | `510C00600HA0520006` | V2.05 | [ic_V2.27](vehicles/f510c_starlight/prebuilt/F510C_vid10010_ic_V2.27.zip) | 仅离线验证 |
 | [宝骏云朵 · EQ100 LV2](vehicles/eq100_yunduo/) | `Q10000600HA0140006` | v1.11（包内 `5.10.09`） | [5.10.11](vehicles/eq100_yunduo/prebuilt/EQ100_vid10010_ic_5.10.11.zip) | 仅离线验证 |
 | [宝骏云海 · F410S](vehicles/f410s_yunhai/) | `410S00600HA0140002` | V1.09 | [V1.11](vehicles/f410s_yunhai/prebuilt/F410S_vid10010_v1.11.zip) | 仅离线验证 |
 
