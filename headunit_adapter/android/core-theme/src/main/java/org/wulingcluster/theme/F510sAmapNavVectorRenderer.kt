@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.util.Log
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.cos
@@ -675,26 +676,29 @@ object F510sAmapNavVectorLogic {
                 }
             }
 
-            // 2. 单灯显示区域无法表达多个异向灯，禁止任取一个作为放行依据。
-            var uniqueDir = 0
+            // 2. 单灯显示区域无法表达多个异向灯：改为「本向优先唯一裁决 + 明确显示转向箭头」，
+            //    替代原整组 return false（原逻辑在导航态 expectedDir 不可信且多向活跃时造成仪表黑窗/丢灯）。
+            //    优先级：直行(2) > 左转(1) > 右转(3) > 其它(4)；同向灯色冲突时顺延下一方向。
+            val activeDirs = LinkedHashSet<Int>()
             for (i in 0 until items.size) {
                 val item = items[i]
                 if (item.dir !in 1..4) continue
-                val phase = resolveItemPhase(light, item, nowElapsedMs, mode)
-                if (phase == NavSignalPhase.NONE) continue
-                if (uniqueDir == 0) {
-                    uniqueDir = item.dir
-                } else if (uniqueDir != item.dir) {
-                    // 多个异向活跃灯无法唯一裁决，拒绝误导展示
-                    return false
+                if (resolveItemPhase(light, item, nowElapsedMs, mode) != NavSignalPhase.NONE) {
+                    activeDirs.add(item.dir)
                 }
             }
-            if (uniqueDir == 0) return false
-            val single = pickDirWithoutConflict(light, items, uniqueDir, nowElapsedMs, out, mode)
-            if (single <= 0) return false
-            out.directionTrusted = false
-            out.showDirection = true
-            return true
+            if (activeDirs.isEmpty()) return false
+            val orderedDirs = activeDirs.sortedWith(compareBy<Int> { dir ->
+                when (dir) { 2 -> 0; 1 -> 1; 3 -> 2; else -> 3 }
+            })
+            for (dir in orderedDirs) {
+                if (pickDirWithoutConflict(light, items, dir, nowElapsedMs, out, mode) > 0) {
+                    out.directionTrusted = false
+                    out.showDirection = true
+                    return true
+                }
+            }
+            return false
         }
 
         // 单灯兼容路径（items 为空）
@@ -1042,16 +1046,31 @@ internal class F510sAmapNavVectorRenderer(showRoadMessages: Boolean = false) {
         else drawTurnHeader(canvas, snap, resolved, hasLight = part == NavigationPart.COMPACT_TURN)
     }
 
+    private var lastLightRenderLogMs = 0L
+
+    private fun logLightRender(msg: String, nowElapsedMs: Long) {
+        // 1s 节流，消除「数据层通过但画面无灯」的校验盲区，避免 60fps 刷屏
+        if (nowElapsedMs - lastLightRenderLogMs >= 1_000L) {
+            lastLightRenderLogMs = nowElapsedMs
+            Log.d("ClusterNavLightRender", msg)
+        }
+    }
+
     fun drawLightPanel(canvas: Canvas, snap: ClusterNavSnapshot, nowElapsedMs: Long, part: String = "") {
         if (snap.mode == NavMode.CRUISE) {
             val count = cruiseLights.resolve(snap.trafficLight, nowElapsedMs)
+            logLightRender("mode=CRUISE count=$count items=${snap.trafficLight?.items?.size ?: 0} " +
+                "status=${snap.trafficLight?.status ?: -1} part=$part", nowElapsedMs)
             if (count > 0) widgets.drawCruiseSignals(canvas, cruiseLights, count,
                 compact = part != NavigationPart.CRUISE_LIGHTS && part != NavigationPart.CRUISE_LIGHTS_ONLY,
                 hasRoad = part != NavigationPart.CRUISE_LIGHTS_ONLY)
             return
         }
         val visual = if (snap.mode == NavMode.NAVIGATING) guidance(snap, nowElapsedMs) else null
-        if (logic.resolveDisplayTrafficLight(snap.trafficLight, visual, snap.mode, nowElapsedMs, displayLight)) {
+        val shown = logic.resolveDisplayTrafficLight(snap.trafficLight, visual, snap.mode, nowElapsedMs, displayLight)
+        logLightRender("mode=${snap.mode} shown=$shown dir=${displayLight.dir} phase=${displayLight.phase} " +
+            "items=${snap.trafficLight?.items?.size ?: 0} status=${snap.trafficLight?.status ?: -1}", nowElapsedMs)
+        if (shown) {
             widgets.drawSignal(canvas, displayLight)
         }
     }
