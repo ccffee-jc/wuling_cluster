@@ -39,14 +39,15 @@
 
 ## 当前支持车型
 
-> 严禁跨车型混刷固件！刷入前请确认车辆型号与仪表原厂底包版本一致。
+**请先核对车型、仪表件号和原厂底包。** 星光 F510C 的两个分支不能互刷。星光 V1.16 与云朵的包内目标版本都为 `5.10.11`，仅凭版本号无法选包。
 
-| 车型 | 平台代号 | 仪表原厂底包 | 推荐刷入固件 | 固件包路径 | 实车状态 |
-| --- | --- | --- | --- | --- | --- |
-| 五菱星光 S | `F510S` | `V1.05` | `V1.16`（含 L1 显存截屏；另提供 `V1.15`） | [vehicles/f510s_starlight_s/prebuilt/](vehicles/f510s_starlight_s/prebuilt/) | 已实车验证 |
-| 五菱星光 | `F510C` | `V2.05` | `ic_V2.26` | [vehicles/f510c_starlight/prebuilt/](vehicles/f510c_starlight/prebuilt/) | 已实车验证 |
-| 宝骏云朵 | `EQ100 LV2` | `v1.11`（包内 `5.10.09`） | `5.10.10` | [vehicles/eq100_yunduo/prebuilt/](vehicles/eq100_yunduo/prebuilt/) | [已实车验证](vehicles/eq100_yunduo/) |
-| 宝骏云海 | `F410S` | `V1.09` | `V1.10`（含 L1 显存截屏） | [vehicles/f410s_yunhai/prebuilt/](vehicles/f410s_yunhai/prebuilt/) | 已实车验证 |
+| 车型与适用说明 | 仪表件号 | 原厂底包 | 本次固件 | 验证范围 |
+| --- | --- | --- | --- | --- |
+| [五菱星光 S · F510S](vehicles/f510s_starlight_s_v2/) | `510S00600HA0740006` | V1.05 | [V1.17 v2](vehicles/f510s_starlight_s_v2/prebuilt/F510S_vid10010_v117_v2.zip) | 已实车验证 |
+| [五菱星光 · F510C 老版](vehicles/f510c_starlight/) | `510C00600HA0340009` | V1.14 | [V1.16](vehicles/f510c_starlight/prebuilt/F510C_vid10010_ic_V1.16.zip) | 仅离线验证 |
+| [五菱星光 · F510C 新版](vehicles/f510c_starlight/) | `510C00600HA0520006` | V2.05 | [ic_V2.27](vehicles/f510c_starlight/prebuilt/F510C_vid10010_ic_V2.27.zip) | 仅离线验证 |
+| [宝骏云朵 · EQ100 LV2](vehicles/eq100_yunduo/) | `Q10000600HA0140006` | v1.11（包内 `5.10.09`） | [5.10.11](vehicles/eq100_yunduo/prebuilt/EQ100_vid10010_ic_5.10.11.zip) | 仅离线验证 |
+| [宝骏云海 · F410S](vehicles/f410s_yunhai/) | `410S00600HA0140002` | V1.09 | [V1.11](vehicles/f410s_yunhai/prebuilt/F410S_vid10010_v1.11.zip) | 仅离线验证 |
 
 ---
 
@@ -56,11 +57,8 @@
 
 1. **确保存储空间充足**：保持车机**内置存储至少有 8 GB 以上可用空间**，避免升级校验或解压失败。
 2. **准备 FAT32 格式 U 盘**：使用空 U 盘并将其**格式化为 FAT32 文件系统**（**必须为 FAT32**，不建议使用 NTFS 或 exFAT）。
-3. **核对并获取固件包**：根据车型下载或取出对应的预编译升级包：
-   - 星光 S（`F510S`）：`vehicles/f510s_starlight_s/prebuilt/F510S_vid10010_v116.zip`
-   - 星光（`F510C`）：`vehicles/f510c_starlight/prebuilt/F510C_vid10010_ic_V2.26.zip`
-   - 宝骏云朵（`EQ100 LV2`，件号 `Q10000600HA0140006`），详见 [适用范围](vehicles/eq100_yunduo/)。固件位于 `vehicles/eq100_yunduo/prebuilt/EQ100_vid10010_ic_5.10.10.zip`。
-   - 宝骏云海（`F410S`）：`vehicles/f410s_yunhai/prebuilt/F410S_vid10010_v110.zip`
+3. **核对并获取固件包**。按[车型表](#当前支持车型)只下载对应的一份 ZIP。使用 GitHub Release 附件时，按同一版本的 `SHA256SUMS.txt` 核对文件。若无法确认适用分支或校验不符，请勿刷写。
+4. **暂停投屏**。已使用基座的车辆在升级前先停止投屏，避免视频传输占用升级链路。
 
 ### 2. 刷入仪表固件
 
@@ -102,10 +100,11 @@ adb install -r WulingClusterHub.apk
 ```text
 wuling_cluster/
 ├── vehicles/                      # 车型仪表固件源码、预编译刷机包与回归测试
-│   ├── eq100_yunduo/              # 宝骏云朵（EQ100 LV2）5.10.10 预编译包与校验说明
-│   ├── f410s_yunhai/              # 宝骏云海（F410S）V1.10 固件构建工程、预编译包与 Unicorn 仿真
-│   ├── f510c_starlight/           # 五菱星光（F510C）ic_V2.26 预编译包
-│   └── f510s_starlight_s/         # 五菱星光 S（F510S）V1.16 固件构建工程与 Unicorn 仿真
+│   ├── eq100_yunduo/              # 宝骏云朵（EQ100 LV2）5.10.11 预编译包与校验说明
+│   ├── f410s_yunhai/              # 宝骏云海（F410S）V1.11 预编译包与 V1.10 构建工程
+│   ├── f510c_starlight/           # 五菱星光（F510C）V1.16、ic_V2.27 两个分支
+│   ├── f510s_starlight_s/         # 五菱星光 S（F510S）历史固件、原厂底包与构建资源
+│   └── f510s_starlight_s_v2/      # 五菱星光 S（F510S）V1.17 v2 固件与 Unicorn 仿真
 ├── headunit_adapter/              # 车机端适配工程
 │   ├── docs/                      # XG10 通信协议规范、V2 主题包规范与性能基线
 │   ├── native_tools/              # 车机端 C 命令行调试与抓拍工具

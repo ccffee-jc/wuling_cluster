@@ -1,6 +1,6 @@
 # 五菱星光 S（F510S）仪表双端口固件构建工程（`V1.17` / `v2`）
 
-本目录是独立于 [f510s_starlight_s/](../f510s_starlight_s/)（V1.16 实车定版）的 F510S 性能优化工程。构建脚本直接复用 `../f510s_starlight_s/orig_base/` 官方 V1.05 原厂底包与 `../f510s_starlight_s/assets/` 水印图，不改动原目录及 CI 发布流，构建产物输出到 `build/F510S_vid10010_v117_v2.zip`，实车验证定版已归档在 `prebuilt/F510S_vid10010_v117_v2.zip`。
+本目录是独立于 [f510s_starlight_s/](../f510s_starlight_s/)（V1.16 实车定版）的 F510S 性能优化工程。构建脚本直接复用 `../f510s_starlight_s/orig_base/` 官方 V1.05 原厂底包与 `../f510s_starlight_s/assets/` 水印图。构建产物输出到 `build/F510S_vid10010_v117_v2.zip`。GitHub Release 使用已实车验证的[归档包](prebuilt/F510S_vid10010_v117_v2.zip)，仪表件号为 `510S00600HA0740006`。
 
 ## 相对 V1.16 的 4 项核心改动
 
