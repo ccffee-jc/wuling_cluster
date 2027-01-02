@@ -277,6 +277,7 @@ internal class ClusterGlPipeline<T : Any>(
     private var oesSamplerLoc = -1
     private var oesGainLoc = -1
     private var oesAlphaLoc = -1
+    private var oesUseTexAlphaLoc = -1
     private var oesSizeLoc = -1
     private var oesRadiusLoc = -1
 
@@ -736,19 +737,21 @@ internal class ClusterGlPipeline<T : Any>(
             uniform samplerExternalOES uTex;
             uniform float uGain;
             uniform float uAlpha;
+            uniform float uUseTexAlpha;
             uniform vec2 uSizePx;
             uniform float uRadiusPx;
             void main() {
-                vec3 rgb = texture2D(uTex, vTex).rgb * uGain;
-                float a = uAlpha;
+                vec4 tex = texture2D(uTex, vTex);
+                float mask = uAlpha;
                 if (uRadiusPx > 0.5) {
                     vec2 halfSize = uSizePx * 0.5;
                     vec2 p = (vLocalUv - 0.5) * uSizePx;
                     vec2 q = abs(p) - (halfSize - vec2(uRadiusPx));
                     float dist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uRadiusPx;
-                    a *= 1.0 - smoothstep(-0.75, 0.75, dist);
+                    mask *= 1.0 - smoothstep(-0.75, 0.75, dist);
                 }
-                gl_FragColor = vec4(rgb, a);
+                float a = mix(1.0, tex.a, uUseTexAlpha) * mask;
+                gl_FragColor = vec4(tex.rgb * uGain * mask, a);
             }
         """.trimIndent()
 
@@ -766,6 +769,7 @@ internal class ClusterGlPipeline<T : Any>(
         oesSamplerLoc = GLES20.glGetUniformLocation(oesProgram, "uTex")
         oesGainLoc = GLES20.glGetUniformLocation(oesProgram, "uGain")
         oesAlphaLoc = GLES20.glGetUniformLocation(oesProgram, "uAlpha")
+        oesUseTexAlphaLoc = GLES20.glGetUniformLocation(oesProgram, "uUseTexAlpha")
         oesSizeLoc = GLES20.glGetUniformLocation(oesProgram, "uSizePx")
         oesRadiusLoc = GLES20.glGetUniformLocation(oesProgram, "uRadiusPx")
     }
@@ -1140,7 +1144,7 @@ internal class ClusterGlPipeline<T : Any>(
                     trU = q.trU, trV = q.trV,
                     blU = q.blU, blV = q.blV,
                     brU = q.brU, brV = q.brV,
-                    gain = q.gain, alpha = 1f,
+                    gain = q.gain, alpha = 1f, useTexAlpha = false,
                     sizePxW = width.toFloat(), sizePxH = height.toFloat(),
                     radiusPx = 0f, blend = false,
                 )
@@ -1199,6 +1203,7 @@ internal class ClusterGlPipeline<T : Any>(
             brU = 1f, brV = 0f,
             gain = 1f,
             alpha = layer.alpha,
+            useTexAlpha = true,
             sizePxW = layer.width.toFloat(),
             sizePxH = layer.height.toFloat(),
             radiusPx = layer.cornerRadius,
@@ -1264,6 +1269,7 @@ internal class ClusterGlPipeline<T : Any>(
         brV: Float,
         gain: Float,
         alpha: Float,
+        useTexAlpha: Boolean,
         sizePxW: Float,
         sizePxH: Float,
         radiusPx: Float,
@@ -1271,8 +1277,9 @@ internal class ClusterGlPipeline<T : Any>(
     ) {
         if (blend) {
             GLES20.glEnable(GLES20.GL_BLEND)
-            // OES camera/video textures are straight (non-premultiplied) RGB.
-            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+            // External Android Surface RGBA_8888 layers (e.g. Sentry feathered mirror) use premultiplied alpha,
+            // matching Android Skia Canvas.drawBitmap() semantics; opaque layers (tex.a == 1) also blend identically.
+            GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
         } else {
             GLES20.glDisable(GLES20.GL_BLEND)
         }
@@ -1291,6 +1298,7 @@ internal class ClusterGlPipeline<T : Any>(
         GLES20.glUniformMatrix4fv(oesMatLoc, 1, false, stMatrix, 0)
         GLES20.glUniform1f(oesGainLoc, gain)
         GLES20.glUniform1f(oesAlphaLoc, alpha)
+        GLES20.glUniform1f(oesUseTexAlphaLoc, if (useTexAlpha) 1f else 0f)
         GLES20.glUniform2f(oesSizeLoc, sizePxW, sizePxH)
         GLES20.glUniform1f(oesRadiusLoc, radiusPx)
 
@@ -1308,7 +1316,6 @@ internal class ClusterGlPipeline<T : Any>(
 
     private fun renderPreviewIfNeededOnGlThread(surface: Surface?) {
         val disp = eglDisplay ?: return
-        val ctx = eglContext ?: return
         if (surface == null || !surface.isValid) {
             if (previewEglSurface != null && previewEglSurface != EGL14.EGL_NO_SURFACE) destroyPreviewSurfaceOnGlThread()
             return
@@ -1418,7 +1425,7 @@ internal class ClusterGlPipeline<T : Any>(
             trU = 1f, trV = 1f,
             blU = 0f, blV = 0f,
             brU = 1f, brV = 0f,
-            gain = 1f, alpha = 1f,
+            gain = 1f, alpha = 1f, useTexAlpha = true,
             sizePxW = w.toFloat(), sizePxH = h.toFloat(),
             radiusPx = 0f, blend = false,
         )
