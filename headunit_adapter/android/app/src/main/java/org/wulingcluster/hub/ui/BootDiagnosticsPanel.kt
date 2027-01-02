@@ -8,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -18,13 +19,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.wulingcluster.hub.BootDiagnostics
 import org.wulingcluster.hub.ClusterHubRuntime as Hub
+import org.wulingcluster.hub.ClusterPower
 import org.wulingcluster.hub.IpoMembership
 import org.wulingcluster.hub.clusterPort
 import org.wulingcluster.hub.requestManualStart
@@ -35,11 +40,26 @@ internal fun BootDiagnosticsPanel() {
     CompactChip("开机与唤醒") { visible = true }
     if (!visible) return
 
-    val app = LocalContext.current.applicationContext
+    val context = LocalContext.current
+    val app = context.applicationContext
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val notify = rememberNotice()
     var refresh by remember { mutableIntStateOf(0) }
     var ipo by remember { mutableStateOf<IpoMembership?>(null) }
+    var listenerGranted by remember { mutableStateOf(ClusterPower.hasNotificationListenerAccess(app)) }
+    DisposableEffect(lifecycle, app) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                listenerGranted = ClusterPower.hasNotificationListenerAccess(app)
+                Hub.onStandardMediaAccessChanged()
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     LaunchedEffect(app, refresh) {
         ipo = null
+        listenerGranted = ClusterPower.hasNotificationListenerAccess(app)
         BootDiagnostics.load(app)
         ipo = withContext(Dispatchers.IO) { BootDiagnostics.readIpo(app.packageName) }
     }
@@ -78,9 +98,30 @@ internal fun BootDiagnosticsPanel() {
             KeyVal("仪表服务", if (running) "运行中" else "未运行")
             KeyVal("控制通道 ${app.clusterPort(10010)} / 车况通道 ${app.clusterPort(10011)}",
                 "${connected(link.port10010Connected)} / ${connected(link.port10011Connected)}")
-            KeyVal("熄火保活（IPO）", ipo?.label ?: "检测中…")
+            KeyVal(
+                "通知使用权（防熄火强停）",
+                if (listenerGranted) "已开启（推荐）" else "未开启（熄火后可能无法自启）",
+            )
+            if (!listenerGranted) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        "开启「自启保活与第三方歌词」通知使用权后，无需 Root 或修改系统名单即可在熄火强停后自动恢复自启。",
+                        Modifier.weight(1f), color = BizColors.Warn, fontSize = 14.sp,
+                    )
+                    CompactChip("去开启") {
+                        if (!ClusterPower.openNotificationListenerSettings(context)) {
+                            notify("当前系统未提供通知使用权设置页")
+                        }
+                    }
+                }
+            }
+            KeyVal("熄火保活（IPO 扩展名单）", ipo?.label ?: "检测中…")
             Text(
-                "仅查看系统扩展名单。是否在熄火时被强制停止，需在唤醒后、手动打开应用前核实。",
+                "开启上方「通知使用权」或列入 IPO 名单满足其一即可防熄火断启。",
                 color = BizColors.TextSecondary, fontSize = 14.sp,
             )
             Text("最近 ${BootDiagnostics.LIMIT} 条启动与唤醒记录", fontWeight = FontWeight.SemiBold,

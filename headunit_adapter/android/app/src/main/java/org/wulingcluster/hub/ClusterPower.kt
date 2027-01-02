@@ -1,27 +1,52 @@
 package org.wulingcluster.hub
 
+import android.app.NotificationManager
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.PowerManager
 import android.os.SystemClock
 import android.os.UserManager
+import android.provider.Settings
 import android.util.Log
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.*
 import org.wulingcluster.hub.ClusterHubRuntime as Hub
 import org.wulingcluster.hub.PowerCycle.Decision
+import org.wulingcluster.hub.music.online.StandardMediaSessionListenerService
 
 /** 进程内合并开机、IPO 和亮屏事件。只启动后台服务，不代替用户开启显示许可。 */
 internal object ClusterPower {
     const val AUTO_START = "org.wulingcluster.hub.AUTO_START"
+    private const val LISTENER_RECOVERY_DELAY_MS = 2_000L
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var cycle: PowerCycle
     private var launch: Job? = null
+    private var listenerRecovery: Job? = null
     private var confirmation: Job? = null
     private var screenLaunch = false
+    private var launchDispatched = false
     private var foregroundReply: CompletableDeferred<RuntimeException?>? = null
+
+    fun hasNotificationListenerAccess(context: Context): Boolean {
+        val app = context.applicationContext
+        val nm = app.getSystemService(NotificationManager::class.java) ?: return false
+        return runCatching {
+            nm.isNotificationListenerAccessGranted(
+                ComponentName(app, StandardMediaSessionListenerService::class.java),
+            )
+        }.getOrDefault(false)
+    }
+
+    fun openNotificationListenerSettings(context: Context): Boolean =
+        runCatching {
+            val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
 
     fun install(app: Context) {
         cycle = PowerCycle(app.getSystemService(PowerManager::class.java).isInteractive, unlocked(app))
@@ -56,6 +81,7 @@ internal object ClusterPower {
     fun preferenceChanged(enabled: Boolean) {
         if (!enabled) {
             launch?.cancel()
+            listenerRecovery?.cancel()
             confirmation?.cancel()
             Hub.setPowerStandby(false)
         }
@@ -65,6 +91,31 @@ internal object ClusterPower {
     fun foregroundResult(failure: RuntimeException?) {
         foregroundReply?.complete(failure)
         if (failure != null) cycle.retryAllowed()
+    }
+
+    /**
+     * 系统重绑通知监听服务后的亮屏兜底：
+     * - 熄火强杀后 200~500ms 内的重绑会被 2 秒延迟期间的 SCREEN_OFF/SLEEP 或 isInteractive==false 拦截，绝不误拉服务；
+     * - 若冷启动或唤醒时通知监听重绑晚于全部开机广播，则在确认亮屏、未休眠且服务未运行时补拉前台服务。
+     */
+    fun onNotificationListenerConnected(context: Context) {
+        val app = context.applicationContext
+        if (!::cycle.isInitialized) return
+        if (!ClusterBootReceiver.isEnabled(app) || Hub.serviceRunning) return
+        if (launch?.isActive == true) return
+        listenerRecovery?.cancel()
+        listenerRecovery = scope.launch {
+            delay(LISTENER_RECOVERY_DELAY_MS)
+            if (launch?.isActive == true || Hub.serviceRunning) return@launch
+            val interactive = runCatching {
+                app.getSystemService(PowerManager::class.java).isInteractive
+            }.getOrDefault(false)
+            if (!cycle.canRecoverFromListener(ClusterBootReceiver.isEnabled(app), unlocked(app), interactive)) {
+                return@launch
+            }
+            Hub.setPowerStandby(false)
+            startServiceWithRetry(app, "通知服务重绑")
+        }
     }
 
     fun receive(receiver: BroadcastReceiver, context: Context, action: String?) {
@@ -77,21 +128,32 @@ internal object ClusterPower {
             Decision.IGNORE -> return
             Decision.SCREEN_OFF -> {
                 if (screenLaunch) launch?.cancel()
+                listenerRecovery?.cancel()
                 return
             }
             Decision.SLEEP -> {
                 launch?.cancel()
+                listenerRecovery?.cancel()
                 confirmation?.cancel()
                 BootDiagnostics.record(app, "收到 $source，等待车况断开后暂停耗电模块")
                 if (unlocked(app)) Hub.setPowerStandby(true)
                 return
             }
             Decision.WAIT_UNLOCK -> {
+                listenerRecovery?.cancel()
                 BootDiagnostics.record(app, "收到 $source，等待用户存储解锁")
                 return
             }
-            Decision.WAKE -> launch?.cancel()
-            Decision.SCREEN_WAKE -> if (launch?.isActive == true) return
+            Decision.WAKE -> {
+                listenerRecovery?.cancel()
+                // 若前一次唤醒已发出服务启动请求且仍在等待系统确认，则直接复用避免重复拉起和重复日志。
+                if (launch?.isActive == true && launchDispatched) return
+                launch?.cancel()
+            }
+            Decision.SCREEN_WAKE -> {
+                listenerRecovery?.cancel()
+                if (launch?.isActive == true) return
+            }
         }
         val pending = receiver.goAsync()
         screenLaunch = decision == Decision.SCREEN_WAKE
@@ -105,31 +167,38 @@ internal object ClusterPower {
                     confirm(app)
                     return@launch
                 }
-                for ((attempt, wait) in PowerCycle.retryDelaysMs.withIndex()) {
-                    delay(wait)
-                    if (!canStart(app) || Hub.serviceRunning) return@launch
-                    val reply = CompletableDeferred<RuntimeException?>()
-                    try {
-                        foregroundReply = reply
-                        startClusterHubService(app, automatic = true)
-                        BootDiagnostics.record(app, "$source · 已请求启动服务（第 ${attempt + 1} 次）")
-                        // 系统接受请求后仍可能拒绝提升前台。仅明确失败时再试，超时不重复拉起。
-                        withTimeoutOrNull(600) { reply.await() }?.let { throw it }
-                        confirm(app)
-                        return@launch
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: RuntimeException) {
-                        Log.w("ClusterBoot", "系统未接受 $source 的服务请求", e)
-                        BootDiagnostics.record(app, "$source · 请求失败 ${e.javaClass.simpleName}")
-                        cycle.retryAllowed()
-                        if (e is SecurityException) break
-                    } finally {
-                        if (foregroundReply === reply) foregroundReply = null
-                    }
-                }
+                startServiceWithRetry(app, source)
             } finally {
+                launchDispatched = false
                 pending?.finish()
+            }
+        }
+    }
+
+    private suspend fun startServiceWithRetry(app: Context, source: String) {
+        for ((attempt, wait) in PowerCycle.retryDelaysMs.withIndex()) {
+            delay(wait)
+            if (!canStart(app) || Hub.serviceRunning) return
+            val reply = CompletableDeferred<RuntimeException?>()
+            try {
+                launchDispatched = true
+                foregroundReply = reply
+                startClusterHubService(app, automatic = true)
+                BootDiagnostics.record(app, "$source · 已请求启动服务（第 ${attempt + 1} 次）")
+                // 系统接受请求后仍可能拒绝提升前台。仅明确失败时再试，超时不重复拉起。
+                withTimeoutOrNull(600) { reply.await() }?.let { throw it }
+                confirm(app)
+                return
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: RuntimeException) {
+                launchDispatched = false
+                Log.w("ClusterBoot", "系统未接受 $source 的服务请求", e)
+                BootDiagnostics.record(app, "$source · 请求失败 ${e.javaClass.simpleName}")
+                cycle.retryAllowed()
+                if (e is SecurityException) break
+            } finally {
+                if (foregroundReply === reply) foregroundReply = null
             }
         }
     }

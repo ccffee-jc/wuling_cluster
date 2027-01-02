@@ -13,6 +13,7 @@ import android.os.HandlerThread
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import org.wulingcluster.hub.ClusterHubRuntime
+import org.wulingcluster.hub.ClusterPower
 import org.wulingcluster.sdk.L31MusicSnapshot
 
 /** The only standard MediaSession state the Hub uses: track metadata, position and speed. */
@@ -278,6 +279,7 @@ class StandardMediaSessionListenerService : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         ClusterHubRuntime.onStandardMediaAccessChanged()
+        ClusterPower.onNotificationListenerConnected(applicationContext)
     }
 
     override fun onListenerDisconnected() {

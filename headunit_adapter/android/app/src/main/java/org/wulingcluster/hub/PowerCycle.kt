@@ -53,6 +53,9 @@ internal class PowerCycle(interactive: Boolean, unlockedAtInstall: Boolean = tru
 
     fun canStart(enabled: Boolean, unlocked: Boolean) = enabled && unlocked && !sleeping
 
+    fun canRecoverFromListener(enabled: Boolean, unlocked: Boolean, interactive: Boolean) =
+        canStart(enabled, unlocked) && interactive
+
     fun reset() {
         sleeping = false
         waitingUnlock = false

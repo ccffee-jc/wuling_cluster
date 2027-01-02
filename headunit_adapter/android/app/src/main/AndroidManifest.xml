@@ -124,7 +124,7 @@
 
         <service
             android:name=".music.online.StandardMediaSessionListenerService"
-            android:label="第三方音乐歌词"
+            android:label="自启保活与第三方歌词"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
             android:exported="true">
             <intent-filter>

@@ -50,6 +50,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.math.roundToInt
 import kotlinx.coroutines.*
 import org.wulingcluster.hub.ClusterHubRuntime as Hub
+import org.wulingcluster.hub.ClusterPower
 import org.wulingcluster.hub.R
 import org.wulingcluster.hub.store.StoreRepository
 import org.wulingcluster.hub.update.AppUpdates
@@ -629,8 +630,10 @@ private fun OverviewScreen(
                         OverviewLamps(link)
                         Spacer(Modifier.width(2.dp))
                         if (!onlineMusic.permissionGranted) {
-                            CompactChip("开启第三方歌词") {
-                                context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                            CompactChip("开启自启保活与歌词") {
+                                if (!ClusterPower.openNotificationListenerSettings(context)) {
+                                    notice("当前系统未提供通知使用权设置页")
+                                }
                             }
                         }
                         when {
@@ -1630,6 +1633,20 @@ private fun SettingsHub(
     val gestureResume by Hub.pagingGestureResume.collectWhileStarted()
     val safetyOverlay by Hub.safetyOverlay.collectWhileStarted()
     val aboveNormal by Hub.widgetsAboveVideo.collectWhileStarted()
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val notify = rememberNotice()
+    var listenerGranted by remember { mutableStateOf(ClusterPower.hasNotificationListenerAccess(context)) }
+    DisposableEffect(lifecycle, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                listenerGranted = ClusterPower.hasNotificationListenerAccess(context)
+                Hub.onStandardMediaAccessChanged()
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     Column {
         Bar {
             listOf("关于", "显示偏好", "仪表源", "外部应用", "车况数据", "连接诊断").forEachIndexed { i, name ->
@@ -1650,6 +1667,30 @@ private fun SettingsHub(
                     ThemeModeSelector(themeMode, onThemeMode)
                     Toggle("开机自启动", startOnBoot, Hub::setStartOnBoot)
                     Text("开机或休眠唤醒后在后台启动仪表服务。可在「连接诊断 → 开机与唤醒」查看记录。", color = BizColors.TextSecondary)
+                    if (startOnBoot) {
+                        if (listenerGranted) {
+                            Text(
+                                "自启保活已就绪 · 已授权通知使用权（防熄火强停，同时支持第三方歌词）。",
+                                color = BizColors.Ok, fontSize = 14.sp,
+                            )
+                        } else {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Text(
+                                    "车机熄火休眠时会强制停止普通后台应用，导致下次上电无法自启。建议开启「通知使用权」（自启保活与第三方歌词），无需 Root 即可由系统自动恢复自启。",
+                                    Modifier.weight(1f), color = BizColors.Warn, fontSize = 14.sp,
+                                )
+                                Action("去开启通知使用权", primary = true) {
+                                    if (!ClusterPower.openNotificationListenerSettings(context)) {
+                                        notify("当前系统未提供通知使用权设置页")
+                                    }
+                                }
+                            }
+                        }
+                    }
                     Toggle("上电恢复投屏", persist) { Hub.setPersistence(it) }
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("五连翻返回原车后", color = BizColors.TextPrimary, fontWeight = FontWeight.SemiBold)
