@@ -15,13 +15,14 @@
 !vehicles/f510s_starlight_s_v2/prebuilt/F510S_vid10010_v117_v2.zip
 
 # F510C（五菱星光）预构建刷机包（允许入库）
-!vehicles/f510c_starlight/prebuilt/F510C_vid10010_ic_V2.26.zip
+!vehicles/f510c_starlight/prebuilt/F510C_vid10010_ic_V1.16.zip
+!vehicles/f510c_starlight/prebuilt/F510C_vid10010_ic_V2.27.zip
 
 # F410S（宝骏云海）预构建刷机包（允许入库）
-!vehicles/f410s_yunhai/prebuilt/F410S_vid10010_v110.zip
+!vehicles/f410s_yunhai/prebuilt/F410S_vid10010_v1.11.zip
 
 # EQ100（宝骏云朵）预构建刷机包（允许入库）
-!vehicles/eq100_yunduo/prebuilt/EQ100_vid10010_ic_5.10.10.zip
+!vehicles/eq100_yunduo/prebuilt/EQ100_vid10010_ic_5.10.11.zip
 
 # Android / Gradle 构建与本地配置
 .gradle/

@@ -1,11 +1,15 @@
 """Mirror one signed GitHub APK to the public Gitee update repository."""
+import errno
 import hashlib
 import json
 import os
 import re
 import secrets
+import socket
+import ssl
 import sys
 import time
+from contextlib import contextmanager
 from http.client import HTTPException, HTTPSConnection
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -33,10 +37,47 @@ def log(message):
 def failure(error):
     # Never print exception messages, request bodies, signed URLs or remote text.
     if isinstance(error, HTTPError):
-        return f"HTTP {error.code}"
+        hints = {
+            400: "请求参数错误", 401: "身份验证失败", 403: "访问被拒绝",
+            404: "资源不可见或尚未就绪", 408: "请求超时", 409: "资源冲突",
+            413: "请求体过大", 422: "参数校验失败或资源冲突", 429: "请求限流",
+        }
+        hint = hints.get(error.code, "服务端或网关异常" if 500 <= error.code < 600 else "非预期响应")
+        return f"HTTP {error.code} {hint}"
     if isinstance(error, URLError):
-        return f"URLError/{type(error.reason).__name__}"
+        return failure(error.reason) if isinstance(error.reason, Exception) else "URL 请求失败"
+    if isinstance(error, socket.gaierror):
+        return "DNS 解析失败"
+    if isinstance(error, ssl.SSLCertVerificationError):
+        return "TLS 证书验证失败"
+    if isinstance(error, ssl.SSLError):
+        return "TLS 握手或加密传输失败"
+    if isinstance(error, TimeoutError):
+        return "网络超时"
+    if isinstance(error, ConnectionRefusedError):
+        return "TCP 连接被拒绝"
+    if isinstance(error, ConnectionError):
+        return f"连接中断 ({type(error).__name__})"
+    if isinstance(error, OSError) and error.errno in (errno.ENETUNREACH, errno.EHOSTUNREACH):
+        return "网络或目标主机不可达"
+    if isinstance(error, (json.JSONDecodeError, UnicodeDecodeError)):
+        return "接口响应不是有效的 JSON"
+    if isinstance(error, NotReady):
+        return "远端版本、附件或校验值尚未符合预期"
     return type(error).__name__
+
+
+@contextmanager
+def phase(label):
+    # Time the actual operation, without a second probe that could use a different route.
+    started = time.monotonic()
+    log(f"{label} 开始")
+    try:
+        yield
+    except (OSError, HTTPException, ValueError):
+        log(f"{label} 未完成，耗时 {time.monotonic() - started:.1f}s")
+        raise
+    log(f"{label} 完成，耗时 {time.monotonic() - started:.1f}s")
 
 
 def retry_delay(attempt, error):
@@ -67,7 +108,10 @@ def stage(label, action, *, confirm=None, wait_for_file=False):
             transient = (code is None or code in (408, 429) or 500 <= code < 600
                          or (wait_for_file and code == 404))
             if not transient and not conflict:
-                hint = "，请检查 GITEE_TOKEN 及仓库发行版权限" if code in (401, 403) else ""
+                hint = ""
+                if code in (401, 403):
+                    hint = ("，请检查 GITEE_TOKEN、仓库发行版权限和访问策略" if confirm else
+                            "，本次请求未携带令牌，请检查公开访问权限和下载限制")
                 sys.exit(f"Gitee {label}失败 ({reason}){hint}。")
             if attempt == attempts and not confirm:
                 break
@@ -110,10 +154,14 @@ def lookup(tag):
     try:
         with urlopen(Request(f"https://gitee.com{API}/tags/{tag}", headers=PUBLIC_HEADERS),
                      timeout=API_TIMEOUT) as response:
-            return json.load(response)
+            with phase("读取版本响应并解析 JSON"):
+                result = json.load(response)
+            log("未查到该标签" if result is None else "已收到版本数据")
+            return result
     except HTTPError as error:
         if error.code != 404:
             raise
+        log("匿名查询返回 HTTP 404，未查到该标签或仓库不可见")
         return None
 
 
@@ -134,24 +182,27 @@ def write(method, path, fields=None, apk=None):
     client = HTTPSConnection("gitee.com", timeout=API_TIMEOUT)
     try:
         started = time.monotonic()
-        client.connect()
-        client.sock.settimeout(UPLOAD_TIMEOUT if apk is not None else METADATA_WRITE_TIMEOUT)
-        if apk is not None:
-            log(f"上传连接已建立，耗时 {time.monotonic() - started:.1f}s，"
-                f"APK {apk.stat().st_size} 字节，发送超时 {UPLOAD_TIMEOUT}s")
-        client.request(method, API + path, data, {"Content-Type": mime, "User-Agent": "WulingClusterHub"})
+        with phase(f"连接 Gitee API（DNS、TCP、TLS，超时 {API_TIMEOUT}s）"):
+            client.connect()
+        timeout = UPLOAD_TIMEOUT if apk is not None else METADATA_WRITE_TIMEOUT
+        client.sock.settimeout(timeout)
+        content = f"APK {apk.stat().st_size} 字节" if apk is not None else "版本信息"
+        with phase(f"发送{content}（超时 {timeout}s）"):
+            client.request(method, API + path, data, {"Content-Type": mime, "User-Agent": "WulingClusterHub"})
         if apk is not None:
             elapsed = time.monotonic() - started
-            client.sock.settimeout(max(API_TIMEOUT, UPLOAD_TIMEOUT - elapsed))
-            log(f"上传请求已发出，耗时 {elapsed:.1f}s，等待服务端确认")
-        response = client.getresponse()
+            timeout = max(API_TIMEOUT, UPLOAD_TIMEOUT - elapsed)
+            client.sock.settimeout(timeout)
+        with phase(f"等待 Gitee 返回响应头（超时 {timeout:.1f}s）"):
+            response = client.getresponse()
         if response.status not in (200, 201):
             raise HTTPError("https://gitee.com" + API + path, response.status, "Gitee API",
                             getattr(response, "headers", {}), None)
         log(f"写入响应 HTTP {response.status}")
         # Only creation needs a response body. Attachment and PATCH are verified by reads.
         if not path:
-            return json.load(response)
+            with phase("读取新建版本响应并解析 JSON"):
+                return json.load(response)
     finally:
         client.close()
 
@@ -166,11 +217,17 @@ def has_apk(release, apk, url, *, allow_pending=False):
 
 
 def verify_download(url, size, digest):
+    started = time.monotonic()
     with urlopen(Request(url, headers=PUBLIC_HEADERS), timeout=DOWNLOAD_TIMEOUT) as response:
-        remote = response.read(size + 1)
+        redirected = getattr(response, "url", url) != url
+        log(f"匿名下载收到响应头，重定向={'是' if redirected else '否'}，耗时 {time.monotonic() - started:.1f}s")
+        with phase(f"读取匿名下载内容（超时 {DOWNLOAD_TIMEOUT}s）"):
+            remote = response.read(size + 1)
     log(f"匿名下载收到 {len(remote)}/{size} 字节")
     if len(remote) != size or hashlib.sha256(remote).hexdigest() != digest:
-        log("APK 大小或 SHA256 不匹配，保留远端原状")
+        if remote[:128].lstrip().startswith(b"<"):
+            log("下载返回网页或 XML，请检查匿名下载、登录或访问限制")
+        log(("APK 大小不匹配" if len(remote) != size else "APK SHA256 不匹配") + "，保留远端原状")
         raise NotReady()
 
 
@@ -252,4 +309,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as error:
+        # Malformed API responses may place remote strings in exception messages.
+        sys.exit(f"Gitee 同步异常终止 ({failure(error)})，请核对上一步的响应格式与配置。")

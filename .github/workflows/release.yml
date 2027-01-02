@@ -168,10 +168,29 @@ jobs:
           "$APKSIGNER" verify --verbose --print-certs "$OUT_DIR/$APK_NAME" | tee "$RUNNER_TEMP/apksigner.txt"
           CERT_SHA256="$(grep -m1 'certificate SHA-256 digest:' "$RUNNER_TEMP/apksigner.txt" | awk '{print toupper($NF)}' | sed 's/\(..\)/\1:/g; s/:$//')"
 
-          cp vehicles/f510s_starlight_s/prebuilt/F510S_vid10010_v116.zip "$OUT_DIR/"
-          cp vehicles/f510c_starlight/prebuilt/F510C_vid10010_ic_V2.26.zip "$OUT_DIR/"
-          cp vehicles/f410s_yunhai/prebuilt/F410S_vid10010_v110.zip "$OUT_DIR/"
-          cp vehicles/eq100_yunduo/prebuilt/EQ100_vid10010_ic_5.10.10.zip "$OUT_DIR/"
+          # Keep the pinned artifact, hardware notes and checksum together.
+          add_firmware() {
+            local src="$1" sha="$2" description="$3"
+            printf '%s  %s\n' "$sha" "$src" | sha256sum --check -
+            cp "$src" "$OUT_DIR/"
+            printf -- '- `%s`  %s\n' "${src##*/}" "$description" >> "$RUNNER_TEMP/firmware-notes.md"
+          }
+          : > "$RUNNER_TEMP/firmware-notes.md"
+          add_firmware vehicles/f510s_starlight_s_v2/prebuilt/F510S_vid10010_v117_v2.zip \
+            180ccf84bbbe7ae86be56e01e51352a4ac4a8be4534d99532889fe13cf71c926 \
+            '五菱星光 S F510S，仪表 `510S00600HA0740006`，原厂 V1.05，适配 V1.17 V2。'
+          add_firmware vehicles/f510c_starlight/prebuilt/F510C_vid10010_ic_V1.16.zip \
+            ac946e26e816cd0b21030bfaa3637a8d480ab4cbb5258186691b31808c8544a0 \
+            '五菱星光 F510C 老款，仪表 `510C00600HA0340009`，原厂 V1.14，适配 V1.16，包内目标版本 `5.10.11`。'
+          add_firmware vehicles/f510c_starlight/prebuilt/F510C_vid10010_ic_V2.27.zip \
+            d1a12160fae9cbd90ad31901f608b7d3c86cc546e6b029bcbd6c749645539b51 \
+            '五菱星光 F510C 新款，仪表 `510C00600HA0520006`，原厂 V2.25，适配 V2.27。'
+          add_firmware vehicles/f410s_yunhai/prebuilt/F410S_vid10010_v1.11.zip \
+            a5774364cfb370b37fb8373b03daaaf56e7bb260cd447236796d70e1392c1f4d \
+            '宝骏云海 F410S / HV10410S，仪表 `410S00600HA0140002`，原厂 V1.09，适配 V1.11。**不适用于 F411S**。'
+          add_firmware vehicles/eq100_yunduo/prebuilt/EQ100_vid10010_ic_5.10.11.zip \
+            da0dcb83e28b3c30ce6129709623669c99d116deee4adc4b6462ed78d1e4042c \
+            '宝骏云朵 EQ100 LV2，仪表 `Q10000600HA0140006`，原厂归档 v1.11（包内 5.10.09），适配 5.10.11。'
 
           (
             cd "$OUT_DIR"
@@ -186,11 +205,10 @@ jobs:
 
           ### 附件说明
           - \`$APK_NAME\`：车机 Android 端正式签名基座（启用分段重启 JPEG 编码，未开启混淆，支持 \`arm64-v8a\` / \`armeabi-v7a\`）
-          - \`F510S_vid10010_v116.zip\`：五菱星光 S（F510S）仪表固件升级包（底包要求：原厂 \`V1.05\`）
-          - \`F510C_vid10010_ic_V2.26.zip\` 适用于五菱星光（F510C），要求原厂底包 \`V2.05\`。
-          - \`F410S_vid10010_v110.zip\` 适用于宝骏云海（F410S / HV10410S），要求原厂底包 \`V1.09\`，不适用于 F411S。
-          - \`EQ100_vid10010_ic_5.10.10.zip\` 适用于宝骏云朵 EQ100 LV2，件号 \`Q10000600HA0140006\`，原厂归档 \`v1.11\`（包内 \`5.10.09\`）。已实车验证。
-          - \`SHA256SUMS.txt\` 包含 APK 和四款仪表固件的 SHA-256 校验值。
+          $(cat "$RUNNER_TEMP/firmware-notes.md")
+          - \`SHA256SUMS.txt\` 包含正式 APK 和 5 个固件包的 SHA-256 校验值。
+
+          > **请按仪表件号及原厂底包选择固件。** 星光 F510C 两个分支不能互刷，老款星光和云朵的包内版本均为 \`5.10.11\`。本次新增的四份固件已核对文件完整性，尚未确认实车刷写结果。
 
           [查看本次自动构建与签名记录](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})
 
@@ -240,6 +258,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.release_tag }}
+          target_commitish: ${{ github.sha }}
           name: Wuling Cluster ${{ steps.meta.outputs.release_tag }}
           body_path: ${{ runner.temp }}/release-notes.md
           overwrite_files: true
@@ -278,6 +297,15 @@ jobs:
             --json tagName,body,isDraft,isPrerelease > "$RUNNER_TEMP/github-release.json"
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
             --pattern "WulingClusterHub-$RELEASE_TAG.apk" --dir "$RUNNER_TEMP"
+
+      - name: Measure anonymous Gitee API connectivity
+        shell: bash
+        run: |
+          # This probe has no credentials. A failed probe must not prevent the real sync.
+          curl --silent --output /dev/null --connect-timeout 8 --max-time 15 \
+            --write-out 'Gitee API (anonymous, cumulative seconds) DNS=%{time_namelookup} TCP=%{time_connect} TLS=%{time_appconnect} first_byte=%{time_starttransfer} total=%{time_total} HTTP=%{http_code}\n' \
+            'https://gitee.com/api/v5/repos/cc_ff_ee/wuling_cluster_update/releases/latest' \
+            || echo "::warning::Gitee 匿名探测失败 (curl exit $?)，继续实际同步。"
 
       - name: Publish only the checked APK and changelog to Gitee
         env:
