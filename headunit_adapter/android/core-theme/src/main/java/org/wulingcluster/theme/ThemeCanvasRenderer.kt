@@ -86,6 +86,8 @@ class ThemeCanvasRenderer {
     private var staging: Bitmap? = null
     private var stagingCanvas: Canvas? = null
     private var videoOverlay: VideoOverlay? = null
+    val videoOverlayBitmap: Bitmap?
+        get() = videoOverlay?.bitmap
     private var overlayAllocationFailed = false
     enum class OverlayPass { OFF, REBUILD, PATCH, REUSE }
     var lastOverlayPass = OverlayPass.OFF
@@ -654,6 +656,7 @@ class ThemeCanvasRenderer {
         scratchOnly: Boolean = false,
         lampOnlySafety: Boolean = false,
         reuseVideoDecor: Boolean = false,
+        skipVideoComposite: Boolean = false,
         video: (Canvas) -> T,
     ): T {
         val overlay = videoOverlay
@@ -686,7 +689,9 @@ class ThemeCanvasRenderer {
                 lastOverlayUpdateNs = System.nanoTime() - start
                 lastOverlayPass = if (dirty.full) OverlayPass.REBUILD else OverlayPass.PATCH
             } else lastOverlayPass = OverlayPass.REUSE
-            overlay.composite(canvas, damage) { drawItem(canvas, frame.theme, overlay.background, state, false) }
+            if (!skipVideoComposite) {
+                overlay.composite(canvas, damage) { drawItem(canvas, frame.theme, overlay.background, state, false) }
+            }
             return video(canvas)
         }
         // Never reuse stale pixels after a draw that could not use the cache.

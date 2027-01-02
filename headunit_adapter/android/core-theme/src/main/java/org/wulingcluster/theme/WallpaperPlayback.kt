@@ -80,7 +80,7 @@ class WallpaperPlayback(private val onFrameReady: (() -> Unit)? = null) : AutoCl
 
     fun update(
         scene: LiveScene?, now: Long, limit: Int, defer: Boolean = false, tier: Int = 0,
-        fixed: Boolean = false,
+        fixed: Boolean = false, gpuSink: GpuWallpaperSink? = null,
     ): Boolean {
         if (scene !== owner) close()
         hasVideo = false
@@ -94,13 +94,16 @@ class WallpaperPlayback(private val onFrameReady: (() -> Unit)? = null) : AutoCl
         }
         next = Long.MAX_VALUE
         var changed = false
+        val gpuEligibleId = if (gpuSink != null && tier == 0) scene.gpuWallpaperEligibleId() else null
         val iterator = players.iterator()
         while (iterator.hasNext()) {
             val (id, lease) = iterator.next()
             if (scene.wallpapers[id] !== lease.style) {
                 lease.player.close()
                 iterator.remove()
-                if (scene.videoFrames.remove(id) != null) {
+                val removedCpu = scene.videoFrames.remove(id) != null
+                val removedGpu = scene.gpuVideoFrames.remove(id) != null
+                if (removedCpu || removedGpu) {
                     scene.wallpaperChanged(id)
                     changed = true
                 }
@@ -115,6 +118,8 @@ class WallpaperPlayback(private val onFrameReady: (() -> Unit)? = null) : AutoCl
             val lease = players.getOrPut(id) {
                 Lease(style, File(scene.theme.rootDirPath).child(style.asset), scene.theme.scene.world.getValue(id), stats)
             }
+            val p = lease.player
+            p.gpuSink = if (id == gpuEligibleId) gpuSink else null
             val fps = minOf(style.fps, limit)
             currentLimit = maxOf(currentLimit, fps)
             val cadence = lease.cadence
@@ -126,18 +131,30 @@ class WallpaperPlayback(private val onFrameReady: (() -> Unit)? = null) : AutoCl
                     continue
                 }
                 val old = scene.videoFrames[id]
-                val p = lease.player
+                val oldGpuRev = scene.gpuVideoFrames[id]
                 val image = p.frame(
                     lease.file, style.startMs, style.endMs, style.speed, style.loop, fps, tier,
-                    if (fixed) onFrameReady else null,
+                    if (fixed || p.gpuSink != null) onFrameReady else null,
                 )
-                if (image !== old?.pixels || (image != null && old?.revision != p.revision)) {
-                    if (image == null) scene.videoFrames.remove(id)
-                    else scene.videoFrames[id] = WallpaperFrame(image, p.revision)
-                    scene.wallpaperChanged(id)
-                    changed = true
+                if (p.gpuFramePublished && p.gpuSink != null) {
+                    val rev = p.gpuRevision
+                    val cpuCleared = scene.videoFrames.remove(id) != null
+                    if (oldGpuRev != rev || cpuCleared) {
+                        scene.gpuVideoFrames[id] = rev
+                        scene.wallpaperChanged(id)
+                        changed = true
+                    }
+                    cadence.advance(now, fps, p.finished, p.failed, fixed, hasFrame = true)
+                } else {
+                    val gpuCleared = scene.gpuVideoFrames.remove(id) != null
+                    if (gpuCleared || image !== old?.pixels || (image != null && old?.revision != p.revision)) {
+                        if (image == null) scene.videoFrames.remove(id)
+                        else scene.videoFrames[id] = WallpaperFrame(image, p.revision)
+                        scene.wallpaperChanged(id)
+                        changed = true
+                    }
+                    cadence.advance(now, fps, p.finished, p.failed, fixed, hasFrame = image != null)
                 }
-                cadence.advance(now, fps, p.finished, p.failed, fixed, hasFrame = image != null)
                 if (p.failed) p.close()
             }
             next = minOf(next, cadence.due)
@@ -151,9 +168,12 @@ class WallpaperPlayback(private val onFrameReady: (() -> Unit)? = null) : AutoCl
         val scene = owner
         var changed = false
         for ((id, lease) in players) {
+            lease.player.gpuSink = null
             lease.player.close()
-            if (scene?.videoFrames?.remove(id) != null) {
-                scene.wallpaperChanged(id)
+            val removedCpu = scene?.videoFrames?.remove(id) != null
+            val removedGpu = scene?.gpuVideoFrames?.remove(id) != null
+            if (removedCpu || removedGpu) {
+                scene?.wallpaperChanged(id)
                 changed = true
             }
         }

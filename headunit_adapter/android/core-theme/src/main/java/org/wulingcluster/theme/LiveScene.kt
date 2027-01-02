@@ -107,6 +107,7 @@ class LiveScene(val theme: ThemePackage) {
     private val backgrounds = nodes.indices.filter { nodes[it].widget.wallpaper != null }
     internal val wallpapers = LinkedHashMap<String, WallpaperStyle>()
     internal val videoFrames = HashMap<String, WallpaperFrame>()
+    internal val gpuVideoFrames = HashMap<String, Long>()
     internal fun wallpaperChanged(id: String) {
         for (i in backgrounds) if (nodes[i].widget.id == id && drawable[i]) dirty.set(i)
     }
@@ -152,6 +153,7 @@ class LiveScene(val theme: ThemePackage) {
             if (wallpapers[w.id] === selected) continue
             if (selected == null) wallpapers.remove(w.id) else wallpapers[w.id] = selected
             videoFrames.remove(w.id)
+            gpuVideoFrames.remove(w.id)
             // Include the old rectangle when a rule stops matching.
             dirty.set(i)
         }

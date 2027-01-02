@@ -54,6 +54,7 @@ import org.wulingcluster.theme.ThemeMediaState
 import org.wulingcluster.theme.ThemePackage
 import org.wulingcluster.theme.WallpaperPlayback
 import org.wulingcluster.theme.ThemePages
+import org.wulingcluster.theme.isGpuVideoBackdrop
 import org.wulingcluster.theme.videoBackdrop
 
 /** One worker owns both live and full-frame rendering. Session policy lives in the vehicle adapter. */
@@ -86,6 +87,12 @@ class ClusterCompositorEngine(
     private var latestBitmap: Bitmap? = null
     private var latestBitmapReady: Boolean = false
     private val jpegCapture = AtomicReference<CompletableFuture<DeliveredJpegSnapshot?>?>()
+    private val glPipeline = ClusterGlPipeline<FrameTicket>(width, height, ::wake)
+    @Volatile private var lastFrameGpuComposited = false
+
+    init {
+        videoManager.attachGpuBridge(glPipeline)
+    }
 
     private val inputs = AtomicInteger()
     private val trimRequested = AtomicInteger()
@@ -405,11 +412,15 @@ class ClusterCompositorEngine(
     }
 
     /** Copy a completed frame only. Local preview decorations never enter this bitmap. */
-    fun captureLatestRenderedBitmap(): Bitmap? =
-        synchronized(latestBitmapLock) {
+    fun captureLatestRenderedBitmap(): Bitmap? {
+        if (lastFrameGpuComposited) {
+            glPipeline.captureFrameBitmap()?.let { return it }
+        }
+        return synchronized(latestBitmapLock) {
             if (!latestBitmapReady) return@synchronized null
             latestBitmap?.takeIf { !it.isRecycled }?.copy(Bitmap.Config.ARGB_8888, false)
         }
+    }
 
     /** Debug receiver calls on a background thread. Only the compositor may read the reusable buffer. */
     fun captureLatestDeliveredJpeg(): DeliveredJpegSnapshot? {
@@ -633,7 +644,11 @@ class ClusterCompositorEngine(
             // Called under latestBitmapLock before mutation, release or a mode change. In the
             // common case JPEG has already finished and the same canvas is immediately writable.
             fun prepareWrite(preserve: Boolean) {
-                val next = fixedEncoder?.writable(bitmap) ?: asyncH264Encoder?.writable(bitmap) ?: return
+                val next = when {
+                    fixedEncoder != null -> fixedEncoder!!.writable(bitmap)
+                    asyncH264Encoder != null -> asyncH264Encoder!!.writable(bitmap)
+                    else -> glPipeline.writable(bitmap)
+                }
                 if (next === bitmap) return
                 val previous = bitmap
                 bitmap = next
@@ -707,6 +722,11 @@ class ClusterCompositorEngine(
             wallpaper.close()
             closeFixedEncoder()
             closeH264Encoder()
+            gpuTopBarCanvas?.setBitmap(null)
+            gpuTopBarCanvas = null
+            gpuTopBarBitmap?.recycle()
+            gpuTopBarBitmap = null
+            lastFrameGpuComposited = false
             invalidateOutput()
             writer?.close()
             writer = null
@@ -767,6 +787,22 @@ class ClusterCompositorEngine(
         private var submittedH264Epoch = -1L
         private var submittedH264Revision = -1L
         private var waitingForEncode = false
+
+        // Stage 1/2/3 GPU compositor state (owned exclusively by Worker thread).
+        private var gpuTopBarBitmap: Bitmap? = null
+        private var gpuTopBarCanvas: Canvas? = null
+        private var gpuUseWallpaper = false
+        private var gpuHasUi = true
+        private var gpuUiOpaque = true
+        private var gpuUiUsesOverlayBitmap = false
+        private var gpuHasTopBar = false
+        private var gpuBelowLayers: List<ExternalGpuLayerDraw> = emptyList()
+        private var gpuAboveLayers: List<ExternalGpuLayerDraw> = emptyList()
+        private var gpuUiRevision = 0L
+        private var gpuUploadedUiRevision = -1L
+        private var gpuTopBarRevision = 0L
+        private var gpuUploadedTopBarRevision = -1L
+        private var gpuLastUiSourceTag = 0
         private var wallpaperWindow = RenderStats()
         private var nextWallpaperLog = 0L
         private var loggedWallpaperLimit = -1
@@ -1409,9 +1445,17 @@ class ClusterCompositorEngine(
                         stats.videoPollDeferrals++
                     }
                 }
+                val glH264Eligible =
+                    sending &&
+                        link.activeCodec == VideoCodec.H264 &&
+                        currentMode == ClusterOutputMode.FULL_THEME &&
+                        glPipeline.surfaceEncoderAvailable &&
+                        now >= memoryUntil &&
+                        !thermalLimited
                 val wallpaperChanged = wallpaper.update(
                     scene, now, wallpaperLimit, tier = if (fixed) 0 else load.tier,
                     defer = criticalEdge || blinkDue || videoRetryAt > 0L, fixed = fixed,
+                    gpuSink = if (glH264Eligible && !fullscreenVideo) glPipeline.wallpaperSink else null,
                 )
                 videoLimit = wallpaper.currentLimit
                 if (!wallpaper.hasVideo) loggedWallpaperLimit = -1
@@ -1445,14 +1489,43 @@ class ClusterCompositorEngine(
                     val snapshot =
                         if (videoRevision == revision) layers
                         else videoManager.snapshot()
+                    val separateTop = safety || safetyEnabled
+                    val split = snapshot.topPassStart(separateTop)
+                    val gpuTopExtract =
+                        if (glH264Eligible && direct == null && scene != null && split < snapshot.size) {
+                            videoManager.extractGpuLayers(snapshot, start = split)
+                        } else null
+                    val gpuBelowExtract =
+                        if (glH264Eligible && direct == null && scene != null && split > 0 &&
+                            (!separateTop || fullscreenVideo)
+                        ) {
+                            videoManager.extractGpuLayers(snapshot, start = 0, end = split)
+                        } else null
+                    val skipCpuTop = split < snapshot.size && gpuTopExtract != null
+                    val skipCpuBelow = split > 0 && gpuBelowExtract != null
+                    val hasNormalCpuLayers = split > 0 && !skipCpuBelow
+                    val allowVideoOverlay =
+                        fixed && !trim && !fullscreenVideo &&
+                            (snapshot.isEmpty() || (glH264Eligible && !hasNormalCpuLayers && !skipCpuBelow))
                     if (scene != null) {
                         // Keep a single immutable layer snapshot through preparation and
                         // composition. Even a lamp-only update must refresh the retained HUD.
                         renderer.prepareLive(scene, state, damage, forceFull,
-                            cacheVideoOverlay = fixed && !trim && !fullscreenVideo && snapshot.isEmpty())
+                            cacheVideoOverlay = allowVideoOverlay)
                         renderer.invalidateLegacyMusicOverlay(scene.theme, damage)
                     } else damage.reset(forceFull)
-                    damage.includeLayers(layers, snapshot)
+                    val useGpuWallpaper =
+                        glH264Eligible && direct == null && scene != null &&
+                            scene.isGpuVideoBackdrop() && renderer.videoOverlayBitmap != null &&
+                            !fullscreenVideo && !hasNormalCpuLayers
+                    if (skipCpuBelow && skipCpuTop) {
+                        // All external video layers (e.g. Sentry TOP / CarPlay) composite on GPU: zero CPU damage!
+                    } else if (skipCpuTop && !skipCpuBelow) {
+                        val oldSplit = layers.topPassStart(separateTop)
+                        damage.includeLayers(layers.subList(0, oldSplit), snapshot.subList(0, split))
+                    } else {
+                        damage.includeLayers(layers, snapshot)
+                    }
                     // 仅当安全顶栏开启且自身变化/闪烁、或局部脏区与顶栏重叠时才标脏顶栏区域，保留上游局部重绘收益
                     val topBarOverlapped =
                         safetyEnabled &&
@@ -1463,93 +1536,209 @@ class ClusterCompositorEngine(
                     if (effectiveSafetyTopBarDirty && !damage.full) {
                         damage.add(0, 0, width, SAFETY_OVERLAY_DIRTY_HEIGHT)
                     }
-                    if (damage.full || damage.count > 0 || layers != snapshot) {
-                        if (damage.count == 0) damage.reset(true)
-                        if (direct != null) {
-                            if (!previewWanted) releasePixels() else pixels?.releaseEncoder()
-                            drawn = direct
-                            lastBlinkDeadlineMs = null
-                        } else if (scene == null && !previewWanted && snapshot.isEmpty()) {
-                            // No source in OEM PiP/HUD. Let the cluster display its own UI.
-                            releasePixels()
-                            drawn = ExternalVideoManager.DrawnLayers(0, null, null)
-                            lastBlinkDeadlineMs = null
-                        } else {
-                            val buffer = ensurePixels()
-                            if (lastMode != currentMode) buffer.releaseEncoder()
-                            val scratch =
-                                scene != null &&
-                                    sending && !fixed &&
-                                    !previewWanted &&
-                                    !damage.full &&
-                                    buffer.encoder?.canUseScratch == true
-                            // If an intermediate frame was never converted (e.g. waiting for
-                            // START), neither cache is a valid source for another partial update.
-                            if (!buffer.complete && !scratch) damage.reset(true)
-                            val redrawSafetyTopBar =
-                                shouldRedrawDeclarativeSafetyTopBar(
-                                    showSafetyOverlay = safetyEnabled,
-                                    damageFull = damage.full,
-                                    safetyTopBarDirty = effectiveSafetyTopBarDirty,
-                                    scratch = scratch,
+                    val gpuLayersChanged = (layers != snapshot) && (skipCpuTop || skipCpuBelow)
+                    val gpuWallpaperTick = useGpuWallpaper && wallpaperChanged
+                    if (damage.full || damage.count > 0 || layers != snapshot || gpuWallpaperTick) {
+                        val gpuOnlySkipCpuPaint =
+                            glH264Eligible && direct == null && scene != null &&
+                                !damage.full && damage.count == 0 && !effectiveSafetyTopBarDirty &&
+                                (gpuLayersChanged || gpuWallpaperTick) &&
+                                pixels != null && pixels!!.complete &&
+                                (useGpuWallpaper == gpuUseWallpaper) &&
+                                (!useGpuWallpaper || renderer.videoOverlayBitmap != null)
+                        if (gpuOnlySkipCpuPaint) {
+                            // Pure GPU wallpaper or Sentry-mirror tick with 0 UI damage: skip CPU draw AND UI upload!
+                            val belowDrawn = gpuBelowExtract?.drawn ?: ExternalVideoManager.DrawnLayers(0, null, null)
+                            drawn = if (skipCpuTop) {
+                                val topList = gpuTopExtract!!
+                                ExternalVideoManager.DrawnLayers(
+                                    count = belowDrawn.count + topList.drawn.count,
+                                    top = topList.drawn.top ?: belowDrawn.top,
+                                    token = topList.drawn.token ?: belowDrawn.token,
                                 )
-                            if (redrawSafetyTopBar && !damage.full) {
-                                damage.add(0, 0, width, SAFETY_OVERLAY_DIRTY_HEIGHT)
+                            } else belowDrawn
+                            gpuBelowLayers = if (skipCpuBelow && fullscreenVideo && separateTop) {
+                                gpuBelowExtract!!.gpuLayers
+                            } else emptyList()
+                            gpuAboveLayers = buildList {
+                                if (skipCpuBelow && !(fullscreenVideo && separateTop)) addAll(gpuBelowExtract!!.gpuLayers)
+                                if (skipCpuTop) addAll(gpuTopExtract!!.gpuLayers)
                             }
-                            buffer.encoder?.invalidate(damage)
-                            if (!damage.full) stats.partial++
-                            paintFrame(buffer) {
-                                if (scene == null) {
-                                    clearVideoBackground(buffer.canvas)
-                                    drawn = videoManager.compositeOnto(buffer.canvas, snapshot, damage)
-                                    lastBlinkDeadlineMs = null
-                                } else {
-                                    drawn = snapshot.composeVideoPasses(
-                                        separateTop = safety || safetyEnabled,
-                                        below = { end ->
-                                            renderer.composeLive(
-                                                buffer.canvas, scene, state, damage, safety,
-                                                scratchOnly = scratch,
-                                                lampOnlySafety = fullscreenVideo,
-                                                reuseVideoDecor = fixed && wallpaperChanged && !trim && snapshot.isEmpty(),
-                                            ) { target ->
-                                                videoManager.compositeOnto(target, snapshot, damage, end = end)
-                                            }
-                                        },
-                                        overlay = {
-                                            if (redrawSafetyTopBar) {
-                                                renderTopBar {
-                                                    renderer.renderSafetyOverlay(
-                                                        buffer.canvas, state, now,
-                                                        showAllIconsPreview = false,
-                                                        fixedDateText = scene.dateText,
-                                                        lampsOnly = fullscreenVideo,
+                            gpuUseWallpaper = useGpuWallpaper
+                        } else {
+                            if (damage.count == 0) damage.reset(true)
+                            if (direct != null) {
+                                if (!previewWanted) releasePixels() else pixels?.releaseEncoder()
+                                drawn = direct
+                                lastBlinkDeadlineMs = null
+                                gpuUseWallpaper = false
+                                gpuBelowLayers = emptyList()
+                                gpuAboveLayers = emptyList()
+                            } else if (scene == null && !previewWanted && snapshot.isEmpty()) {
+                                // No source in OEM PiP/HUD. Let the cluster display its own UI.
+                                releasePixels()
+                                drawn = ExternalVideoManager.DrawnLayers(0, null, null)
+                                lastBlinkDeadlineMs = null
+                                gpuUseWallpaper = false
+                                gpuBelowLayers = emptyList()
+                                gpuAboveLayers = emptyList()
+                            } else {
+                                val buffer = ensurePixels()
+                                if (lastMode != currentMode) buffer.releaseEncoder()
+                                val scratch =
+                                    scene != null &&
+                                        sending && !fixed &&
+                                        !previewWanted &&
+                                        !damage.full &&
+                                        buffer.encoder?.canUseScratch == true
+                                // If an intermediate frame was never converted (e.g. waiting for
+                                // START), neither cache is a valid source for another partial update.
+                                if (!buffer.complete && !scratch) damage.reset(true)
+                                val redrawSafetyTopBar =
+                                    shouldRedrawDeclarativeSafetyTopBar(
+                                        showSafetyOverlay = safetyEnabled,
+                                        damageFull = damage.full,
+                                        safetyTopBarDirty = effectiveSafetyTopBarDirty,
+                                        scratch = scratch,
+                                    )
+                                if (redrawSafetyTopBar && !damage.full) {
+                                    damage.add(0, 0, width, SAFETY_OVERLAY_DIRTY_HEIGHT)
+                                }
+                                buffer.encoder?.invalidate(damage)
+                                if (!damage.full) stats.partial++
+                                if (useGpuWallpaper) glPipeline.waitOverlayUploadIdle()
+                                paintFrame(buffer) {
+                                    if (scene == null) {
+                                        clearVideoBackground(buffer.canvas)
+                                        drawn = videoManager.compositeOnto(buffer.canvas, snapshot, damage)
+                                        lastBlinkDeadlineMs = null
+                                        gpuUseWallpaper = false
+                                        gpuHasUi = true
+                                        gpuUiOpaque = true
+                                        gpuUiUsesOverlayBitmap = false
+                                        gpuHasTopBar = false
+                                        gpuBelowLayers = emptyList()
+                                        gpuAboveLayers = emptyList()
+                                        gpuLastUiSourceTag = 1
+                                        gpuUiRevision++
+                                    } else {
+                                        val gpuFullscreenBelow = fullscreenVideo && skipCpuBelow && separateTop
+                                        if (gpuFullscreenBelow) {
+                                            buffer.canvas.drawColor(Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
+                                        }
+                                        drawn = snapshot.composeVideoPasses(
+                                            separateTop = separateTop,
+                                            below = { end ->
+                                                renderer.composeLive(
+                                                    buffer.canvas, scene, state, damage, safety,
+                                                    scratchOnly = scratch,
+                                                    lampOnlySafety = fullscreenVideo,
+                                                    reuseVideoDecor = fixed && wallpaperChanged && !trim && snapshot.isEmpty(),
+                                                    skipVideoComposite = useGpuWallpaper,
+                                                ) { target ->
+                                                    if (skipCpuBelow) {
+                                                        gpuBelowExtract!!.drawn
+                                                    } else {
+                                                        videoManager.compositeOnto(target, snapshot, damage, end = end)
+                                                    }
+                                                }
+                                            },
+                                            overlay = {
+                                                if (redrawSafetyTopBar) {
+                                                    if (useGpuWallpaper) {
+                                                        if (gpuTopBarBitmap == null) {
+                                                            val bmp = Bitmap.createBitmap(
+                                                                width,
+                                                                SAFETY_OVERLAY_DIRTY_HEIGHT,
+                                                                Bitmap.Config.ARGB_8888,
+                                                            )
+                                                            gpuTopBarBitmap = bmp
+                                                            gpuTopBarCanvas = Canvas(bmp)
+                                                        }
+                                                        val tbCanvas = checkNotNull(gpuTopBarCanvas)
+                                                        tbCanvas.drawColor(
+                                                            Color.TRANSPARENT,
+                                                            android.graphics.PorterDuff.Mode.CLEAR,
+                                                        )
+                                                        renderer.renderSafetyOverlay(
+                                                            tbCanvas, state, now,
+                                                            showAllIconsPreview = false,
+                                                            fixedDateText = scene.dateText,
+                                                            lampsOnly = fullscreenVideo,
+                                                        )
+                                                        gpuTopBarRevision++
+                                                    } else {
+                                                        renderTopBar {
+                                                            renderer.renderSafetyOverlay(
+                                                                buffer.canvas, state, now,
+                                                                showAllIconsPreview = false,
+                                                                fixedDateText = scene.dateText,
+                                                                lampsOnly = fullscreenVideo,
+                                                            )
+                                                        }
+                                                    }
+                                                    lastBlinkDeadlineMs =
+                                                        F510sSafetyOverlayRenderer.nextBlinkDeadlineMs(state, now)
+                                                } else if (!safetyEnabled) {
+                                                    lastBlinkDeadlineMs = null
+                                                }
+                                            },
+                                            top = { start, normal ->
+                                                if (skipCpuTop) {
+                                                    val topExt = gpuTopExtract!!
+                                                    ExternalVideoManager.DrawnLayers(
+                                                        count = normal.count + topExt.drawn.count,
+                                                        top = topExt.drawn.top ?: normal.top,
+                                                        token = topExt.drawn.token ?: normal.token,
+                                                    )
+                                                } else {
+                                                    videoManager.compositeOnto(
+                                                        buffer.canvas, snapshot, damage, start = start, previous = normal,
                                                     )
                                                 }
-                                                lastBlinkDeadlineMs =
-                                                    F510sSafetyOverlayRenderer.nextBlinkDeadlineMs(state, now)
-                                            } else if (!safetyEnabled) {
-                                                lastBlinkDeadlineMs = null
+                                            },
+                                        )
+                                        when (renderer.lastOverlayPass) {
+                                            ThemeCanvasRenderer.OverlayPass.REBUILD -> stats.overlayRebuilds++
+                                            ThemeCanvasRenderer.OverlayPass.PATCH -> stats.overlayPatches++
+                                            ThemeCanvasRenderer.OverlayPass.REUSE -> stats.overlayReuses++
+                                            ThemeCanvasRenderer.OverlayPass.OFF -> Unit
+                                        }
+                                        stats.overlayUpdateNs += renderer.lastOverlayUpdateNs
+
+                                        gpuUseWallpaper = useGpuWallpaper
+                                        gpuBelowLayers = if (gpuFullscreenBelow) gpuBelowExtract!!.gpuLayers else emptyList()
+                                        gpuAboveLayers = buildList {
+                                            if (skipCpuBelow && !gpuFullscreenBelow) addAll(gpuBelowExtract!!.gpuLayers)
+                                            if (skipCpuTop) addAll(gpuTopExtract!!.gpuLayers)
+                                        }
+                                        if (useGpuWallpaper) {
+                                            gpuHasUi = true
+                                            gpuUiOpaque = false
+                                            gpuUiUsesOverlayBitmap = true
+                                            gpuHasTopBar = safetyEnabled
+                                            if (renderer.lastOverlayPass != ThemeCanvasRenderer.OverlayPass.REUSE ||
+                                                gpuLastUiSourceTag != 2
+                                            ) {
+                                                gpuLastUiSourceTag = 2
+                                                gpuUiRevision++
                                             }
-                                        },
-                                        top = { start, normal ->
-                                            videoManager.compositeOnto(
-                                                buffer.canvas, snapshot, damage, start = start, previous = normal,
-                                            )
-                                        },
-                                    )
-                                    when (renderer.lastOverlayPass) {
-                                        ThemeCanvasRenderer.OverlayPass.REBUILD -> stats.overlayRebuilds++
-                                        ThemeCanvasRenderer.OverlayPass.PATCH -> stats.overlayPatches++
-                                        ThemeCanvasRenderer.OverlayPass.REUSE -> stats.overlayReuses++
-                                        ThemeCanvasRenderer.OverlayPass.OFF -> Unit
+                                        } else {
+                                            gpuHasUi = true
+                                            gpuUiOpaque = !gpuFullscreenBelow
+                                            gpuUiUsesOverlayBitmap = false
+                                            gpuHasTopBar = false
+                                            gpuLastUiSourceTag = 1
+                                            gpuUiRevision++
+                                        }
                                     }
-                                    stats.overlayUpdateNs += renderer.lastOverlayUpdateNs
+                                    buffer.complete = !scratch
+                                    if (latestBitmap === buffer.bitmap) latestBitmapReady = buffer.complete
                                 }
-                                buffer.complete = !scratch
-                                if (latestBitmap === buffer.bitmap) latestBitmapReady = buffer.complete
                             }
                         }
+                        lastFrameGpuComposited = glH264Eligible &&
+                            (gpuUseWallpaper || gpuBelowLayers.isNotEmpty() || gpuAboveLayers.isNotEmpty())
                         layers = snapshot
                         lastSafetyTopBarKey = safetyTopBarKey
                         lastFingerprint = null
@@ -1742,41 +1931,53 @@ class ClusterCompositorEngine(
                 }
             }
             if (!buffer.complete) return false
-            synchronized(previewLock) {
-                if (previewSurface !== surface || !surface.isValid) return false
-                try {
-                    val target = surface.lockCanvas(null)
+            val gpuPreviewSnap = if (lastFrameGpuComposited && drawn.jpeg == null) {
+                glPipeline.captureFrameBitmap()
+            } else null
+            try {
+                synchronized(previewLock) {
+                    if (previewSurface !== surface || !surface.isValid) return false
                     try {
-                        previewDst.set(0, 0, target.width, target.height)
-                        synchronized(latestBitmapLock) {
-                            if (buffer.bitmap.isRecycled) return false
-                            // Filter only the downscaled local copy. A native preview stays pixel-exact.
-                            val nativeSize = target.width == buffer.bitmap.width && target.height == buffer.bitmap.height
-                            target.drawBitmap(buffer.bitmap, null, previewDst, if (nativeSize) null else previewFilter)
-                        }
-                        // Only the local Surface receives examples. Keep the captured bitmap untouched.
-                        if (lampPreview != null) {
-                            // lockCanvas can block while the operator switches the examples off.
-                            if (!showAllIconsPreview) return false
-                            val saved = target.save()
-                            try {
-                                target.scale(target.width.toFloat() / width, target.height.toFloat() / height)
-                                renderer.drawLocalLampPreview(
-                                    target, state, now, useThemeLayout = lampPreview.useThemeLayout,
-                                )
-                            } finally {
-                                target.restoreToCount(saved)
+                        val target = surface.lockCanvas(null)
+                        try {
+                            previewDst.set(0, 0, target.width, target.height)
+                            if (gpuPreviewSnap != null && !gpuPreviewSnap.isRecycled) {
+                                val nativeSize = target.width == gpuPreviewSnap.width && target.height == gpuPreviewSnap.height
+                                target.drawBitmap(gpuPreviewSnap, null, previewDst, if (nativeSize) null else previewFilter)
+                            } else {
+                                synchronized(latestBitmapLock) {
+                                    if (buffer.bitmap.isRecycled) return false
+                                    // Filter only the downscaled local copy. A native preview stays pixel-exact.
+                                    val nativeSize = target.width == buffer.bitmap.width && target.height == buffer.bitmap.height
+                                    target.drawBitmap(buffer.bitmap, null, previewDst, if (nativeSize) null else previewFilter)
+                                }
                             }
+                            // Only the local Surface receives examples. Keep the captured bitmap untouched.
+                            if (lampPreview != null) {
+                                // lockCanvas can block while the operator switches the examples off.
+                                if (!showAllIconsPreview) return false
+                                val saved = target.save()
+                                try {
+                                    target.scale(target.width.toFloat() / width, target.height.toFloat() / height)
+                                    renderer.drawLocalLampPreview(
+                                        target, state, now, useThemeLayout = lampPreview.useThemeLayout,
+                                    )
+                                } finally {
+                                    target.restoreToCount(saved)
+                                }
+                            }
+                        } finally {
+                            surface.unlockCanvasAndPost(target)
                         }
-                    } finally {
-                        surface.unlockCanvasAndPost(target)
+                    } catch (_: Surface.OutOfResourcesException) {
+                        return false
+                    } catch (_: RuntimeException) {
+                        // A detached preview must not terminate cluster delivery.
+                        return false
                     }
-                } catch (_: Surface.OutOfResourcesException) {
-                    return false
-                } catch (_: RuntimeException) {
-                    // A detached preview must not terminate cluster delivery.
-                    return false
                 }
+            } finally {
+                gpuPreviewSnap?.recycle()
             }
             stats.previews++
             return true
@@ -1848,11 +2049,15 @@ class ClusterCompositorEngine(
                 asyncH264Encoder?.close()
                 asyncH264Encoder = null
             }
+            glPipeline.closeEncoder()
+            gpuUploadedUiRevision = -1L
+            gpuUploadedTopBarRevision = -1L
             h264Encoder?.close()
             h264Encoder = null
         }
 
         private fun requestH264KeyFrame() {
+            glPipeline.requestKeyFrame()
             asyncH264Encoder?.requestKeyFrame()
             h264Encoder?.requestKeyFrame()
         }
@@ -1949,6 +2154,42 @@ class ClusterCompositorEngine(
         }
 
         private fun collectH264Encoded(now: Long) {
+            // Drain GPU Surface H.264 pipeline first, then fallback ByteBuffer pipeline.
+            while (writer?.hasPending != true && writer?.saturated != true) {
+                val glRes = glPipeline.poll(stats) ?: break
+                val finished = glRes.getOrElse {
+                    if (it is OutOfMemoryError) trimRequested.set(1)
+                    stats.encodeFailures++
+                    submittedH264Revision = -1L
+                    gpuUploadedUiRevision = -1L
+                    gpuUploadedTopBarRevision = -1L
+                    requestH264KeyFrame()
+                    if (!glPipeline.surfaceEncoderAvailable) {
+                        // Surface encoder rejected by device; force full CPU redraw for ByteBuffer fallback.
+                        lastMode = null
+                        lastFrameGpuComposited = false
+                    }
+                    delivery.changed(now)
+                    nextRetryAllowedMs = now + RETRY_BACKOFF_MS
+                    return
+                }
+                val ticket = finished.tag
+                val link = adapter.currentLink()
+                if (ticket.epoch != outputEpoch || ticket.pages !== themePages ||
+                    ticket.requestedQuality != jpegQuality || !link.sessionReady ||
+                    link.activeCodec != VideoCodec.H264 ||
+                    !CriticalFrames.current(ticket.sample, adapter.currentSample(),
+                        ticket.pages.capabilities, ticket.pages.theme)
+                ) {
+                    glPipeline.recyclePayload(finished.bytes)
+                    requestH264KeyFrame()
+                    stats.replaced++
+                    continue
+                }
+                val busy = writer?.busy == true
+                offerFrame(ticket.copy(backend = finished.backend), finished.bytes, finished.length, busy)
+                glPipeline.recyclePayload(finished.bytes)
+            }
             val enc = asyncH264Encoder ?: return
             // Only drain into LatestFrameWriter when pending slot is free so H.264 P-frames are never overwritten.
             while (writer?.hasPending != true && writer?.saturated != true) {
@@ -2060,7 +2301,10 @@ class ClusterCompositorEngine(
         ): Long {
             if (!sourceValid(window, active) || themePages !== pages) return now + 33L
             // A JPEG or H.264 frame may have finished during a long repaint. Consume it before offering this draw.
-            if (fixedEncoder?.busy == true || asyncH264Encoder?.hasCompleted == true || asyncH264Encoder?.busy == true) {
+            if (fixedEncoder?.busy == true ||
+                glPipeline.hasCompleted || glPipeline.busy ||
+                asyncH264Encoder?.hasCompleted == true || asyncH264Encoder?.busy == true
+            ) {
                 collectEncoded(SystemClock.elapsedRealtime())
                 if (now < nextRetryAllowedMs) return nextRetryAllowedMs
             }
@@ -2088,8 +2332,9 @@ class ClusterCompositorEngine(
             if (isH264) {
                 if (fixedEncoder != null) closeFixedEncoder()
                 pixels?.releaseEncoder()
-            } else if (asyncH264Encoder != null || h264Encoder != null) {
+            } else if (asyncH264Encoder != null || h264Encoder != null || lastFrameGpuComposited) {
                 closeH264Encoder()
+                lastFrameGpuComposited = false
             }
             // Validate the live session even on a static frame. Never encode or transmit for a dump.
             jpegCapture.get()?.let { request ->
@@ -2138,6 +2383,76 @@ class ClusterCompositorEngine(
                 if (isH264) {
                     if (submittedH264Epoch == outputEpoch && submittedH264Revision == delivery.revision) {
                         return Long.MAX_VALUE
+                    }
+                    val useGlEncoder = fullOutput && pages != null && now >= memoryUntil &&
+                        !thermalLimited && buffer.complete && glPipeline.surfaceEncoderAvailable
+                    if (useGlEncoder) {
+                        if (glPipeline.busy) {
+                            if (stats.rendered) waitingForEncode = true
+                            return Long.MAX_VALUE
+                        }
+                        if (asyncH264Encoder != null) {
+                            synchronized(latestBitmapLock) {
+                                pixels?.prepareWrite(preserve = false)
+                                asyncH264Encoder?.close()
+                                asyncH264Encoder = null
+                            }
+                        }
+                        h264Encoder?.close()
+                        h264Encoder = null
+                        val encFps = if (fixedRate == 30) 30 else H264FrameEncoder.DEFAULT_FRAME_RATE
+                        val encBitrate = if (encFps == 30) 8_000_000 else H264FrameEncoder.DEFAULT_BITRATE_BPS
+                        val ticket = FrameTicket(
+                            delivery.revision, outputEpoch, session, deliveredQuality, requestedQuality,
+                            sample, checkNotNull(pages), page, false, drawn, lastAssetInvalidationSeq, lastSafety,
+                            barEnabled, checkNotNull(lastBoundL31Prefs),
+                            receiptFor(paced, false), 0, "H264-GL", false,
+                            videoOnlyAt = if (videoOnlyDraw) now else -1L,
+                        )
+                        val uiNeedsUpload = gpuUiRevision != gpuUploadedUiRevision
+                        val uiBmp = if (uiNeedsUpload) {
+                            if (gpuUiUsesOverlayBitmap) renderer.videoOverlayBitmap else buffer.bitmap
+                        } else null
+                        val topBarNeedsUpload = gpuHasTopBar && gpuTopBarRevision != gpuUploadedTopBarRevision
+                        val tbBmp = if (topBarNeedsUpload) gpuTopBarBitmap else null
+                        val req = ClusterGlPipeline.FrameRequest(
+                            tag = ticket,
+                            session = session,
+                            bitrateBps = encBitrate,
+                            frameRate = encFps,
+                            fullRange = activeFullRange,
+                            useGpuWallpaper = gpuUseWallpaper,
+                            uiBitmap = uiBmp,
+                            uiOpaque = gpuUiOpaque,
+                            hasUiTexture = gpuHasUi,
+                            uiBorrowedFromLease = uiBmp != null && !gpuUiUsesOverlayBitmap,
+                            topBarBitmap = tbBmp,
+                            hasTopBar = gpuHasTopBar,
+                            topBarHeight = SAFETY_OVERLAY_DIRTY_HEIGHT,
+                            belowLayers = gpuBelowLayers,
+                            aboveLayers = gpuAboveLayers,
+                            previewSurface = null,
+                        )
+                        waitingForEncode = false
+                        if (glPipeline.trySubmit(req)) {
+                            if (uiBmp != null) gpuUploadedUiRevision = gpuUiRevision
+                            if (tbBmp != null) gpuUploadedTopBarRevision = gpuTopBarRevision
+                            submittedH264Epoch = outputEpoch
+                            submittedH264Revision = delivery.revision
+                            if (req.uiBorrowedFromLease) stats.borrowedFrames++
+                            return Long.MAX_VALUE
+                        } else if (!glPipeline.surfaceEncoderAvailable) {
+                            // Immediate runtime fallback to ByteBuffer AsyncH264Encoder if EGL init failed.
+                            if (lastFrameGpuComposited) {
+                                lastMode = null
+                                lastFrameGpuComposited = false
+                                delivery.changed(now)
+                                return now + MIN_DYNAMIC_INTERVAL_MS
+                            }
+                        } else {
+                            if (stats.rendered) waitingForEncode = true
+                            return Long.MAX_VALUE
+                        }
                     }
                     if (asyncH264Encoder?.busy == true) {
                         if (stats.rendered) waitingForEncode = true

@@ -44,9 +44,14 @@ class ExternalVideoManager(
     private val onLog: (String, String) -> Unit,
 ) {
     @Volatile internal var onFrameAvailable: () -> Unit = {}
+    @Volatile private var gpuBridge: ExternalGpuSurfaceBridge? = null
     private val version = AtomicLong()
     internal val revision: Long
         get() = version.get()
+
+    internal fun attachGpuBridge(bridge: ExternalGpuSurfaceBridge?) {
+        gpuBridge = bridge
+    }
 
     private fun frameAvailable() {
         version.incrementAndGet()
@@ -61,6 +66,7 @@ class ExternalVideoManager(
         val sourceType: String,
         val source: Any? = null, // "AIDL_SURFACE" | "TCP_WCV1"
         var imageReader: ImageReader? = null,
+        var gpuSlot: ExternalGpuSlot? = null,
         @Volatile var latestBitmap: Bitmap? = null,
         @Volatile var frameCount: Long = 0L,
         @Volatile var lastFrameMs: Long = SystemClock.elapsedRealtime(),
@@ -83,6 +89,7 @@ class ExternalVideoManager(
         val lock = Any()
         // Each TCP packet owns its byte array. Overwrite pending input, never queue bitmaps.
         var visualFrame = 0L
+        var gpuReadbackFrame = 0L
         var pendingImage: Image? = null
         var forceDecode = false
         var packet: ByteArray? = null
@@ -111,43 +118,61 @@ class ExternalVideoManager(
 
         val w = spec.width.coerceIn(32, screenWidth)
         val h = spec.height.coerceIn(32, screenHeight)
-        val reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3)
         val layer =
             ManagedLayer(
                 spec = spec.copy(width = w, height = h),
                 sourceType = "AIDL_SURFACE",
-                imageReader = reader,
                 owner = owner,
                 channel = channel,
                 ownerUid = callerUid,
             )
 
-        reader.setOnImageAvailableListener(
-            { r ->
-                val img =
-                    try {
-                        r.acquireLatestImage()
-                    } catch (_: IllegalStateException) {
-                        null
-                    } ?: return@setOnImageAvailableListener
-                synchronized(layer.lock) {
-                    if (layers[spec.layerId] !== layer) {
-                        img.close()
-                        return@setOnImageAvailableListener
+        val gpuSlot =
+            gpuBridge?.createExternalSurface(w, h) {
+                val notify =
+                    synchronized(layer.lock) {
+                        if (layers[spec.layerId] !== layer) return@synchronized false
+                        layer.visualFrame++
+                        layer.frameCount++
+                        layer.lastFrameMs = SystemClock.elapsedRealtime()
+                        layer.spec.visible && layer.spec.alpha > 0f
                     }
-                    // maxImages=3 leaves room for acquireLatestImage while one frame is pending.
-                    layer.pendingImage?.close()
-                    layer.pendingImage = img
-                    layer.visualFrame++
-                    layer.frameCount++
-                    layer.lastFrameMs = SystemClock.elapsedRealtime()
-                }
-                if (layer.spec.visible && layer.spec.alpha > 0f) frameAvailable()
-            },
-            readerHandler,
-        )
+                if (notify) frameAvailable()
+            }
 
-        val surface = reader.surface
+        val surface: Surface
+        if (gpuSlot != null) {
+            layer.gpuSlot = gpuSlot
+            surface = gpuSlot.surface
+        } else {
+            val reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3)
+            layer.imageReader = reader
+            reader.setOnImageAvailableListener(
+                { r ->
+                    val img =
+                        try {
+                            r.acquireLatestImage()
+                        } catch (_: IllegalStateException) {
+                            null
+                        } ?: return@setOnImageAvailableListener
+                    synchronized(layer.lock) {
+                        if (layers[spec.layerId] !== layer) {
+                            img.close()
+                            return@setOnImageAvailableListener
+                        }
+                        // maxImages=3 leaves room for acquireLatestImage while one frame is pending.
+                        layer.pendingImage?.close()
+                        layer.pendingImage = img
+                        layer.visualFrame++
+                        layer.frameCount++
+                        layer.lastFrameMs = SystemClock.elapsedRealtime()
+                    }
+                    if (layer.spec.visible && layer.spec.alpha > 0f) frameAvailable()
+                },
+                readerHandler,
+            )
+            surface = reader.surface
+        }
         layers.put(spec.layerId, layer)?.let(::releaseLayer)
         if (owner != null) {
             val death = IBinder.DeathRecipient { removeIfCurrent(layer) }
@@ -159,9 +184,10 @@ class ExternalVideoManager(
                 return null
             }
         }
+        val modeLabel = if (gpuSlot != null) "AIDL GPU Surface" else "AIDL Surface"
         onLog(
             "ok",
-            "外部视频层已注册 (AIDL Surface, ${channel.name}): ${spec.layerId} (${spec.x},${spec.y}) ${w}x${h} Z=${spec.zIndex}",
+            "外部视频层已注册 ($modeLabel, ${channel.name}): ${spec.layerId} (${spec.x},${spec.y}) ${w}x${h} Z=${spec.zIndex}",
         )
         notifyChanged()
         return surface
@@ -245,6 +271,17 @@ class ExternalVideoManager(
 
     /** Called under the layer lock on the compositor thread at most once per accepted packet. */
     private fun bitmap(layer: ManagedLayer): Bitmap? {
+        layer.gpuSlot?.let { slot ->
+            val frame = layer.visualFrame
+            val cached = layer.latestBitmap
+            if (cached != null && !cached.isRecycled && layer.gpuReadbackFrame == frame) {
+                return cached
+            }
+            val readback = gpuBridge?.readbackExternalSlot(slot, cached) ?: return cached
+            layer.latestBitmap = readback
+            layer.gpuReadbackFrame = frame
+            return readback
+        }
         layer.pendingImage?.let { image ->
             layer.pendingImage = null
             try {
@@ -361,6 +398,10 @@ class ExternalVideoManager(
         synchronized(removed.lock) {
             removed.pendingImage?.close()
             removed.pendingImage = null
+            removed.gpuSlot?.let { slot ->
+                removed.gpuSlot = null
+                gpuBridge?.releaseExternalSlot(slot)
+            }
             runCatching { removed.imageReader?.close() }
             runCatching { removed.latestBitmap?.recycle() }
             removed.latestBitmap = null
@@ -412,6 +453,54 @@ class ExternalVideoManager(
         val token: Any?,
         val jpeg: ByteArray? = null,
     )
+
+    internal data class GpuLayerExtraction(
+        val drawn: DrawnLayers,
+        val gpuLayers: List<ExternalGpuLayerDraw>,
+    )
+
+    /**
+     * Extract GPU-backed external layers in [start, end) without touching CPU Bitmaps.
+     * Returns null if any active layer in [start, end) is not GPU-backed (e.g. TCP JPEG or ImageReader).
+     */
+    internal fun extractGpuLayers(
+        snapshot: List<LayerStamp>,
+        start: Int = 0,
+        end: Int = snapshot.size,
+        previous: DrawnLayers? = null,
+    ): GpuLayerExtraction? {
+        var drawn = previous?.count ?: 0
+        var top = previous?.top
+        var token = previous?.token
+        val out = ArrayList<ExternalGpuLayerDraw>((end - start).coerceAtLeast(0))
+        for (index in start until end) {
+            val item = snapshot[index]
+            val sp = item.spec
+            val layer = layers[sp.layerId] ?: continue
+            synchronized(layer.lock) {
+                if (layer.token !== item.token || layer.spec != sp) return@synchronized
+                val slot = layer.gpuSlot ?: return null
+                val drawW = sp.width.coerceAtMost(screenWidth - sp.x)
+                val drawH = sp.height.coerceAtMost(screenHeight - sp.y)
+                if (drawW <= 0 || drawH <= 0) return@synchronized
+                out.add(
+                    ExternalGpuLayerDraw(
+                        slotId = slot.id,
+                        x = sp.x,
+                        y = sp.y,
+                        width = drawW,
+                        height = drawH,
+                        alpha = sp.alpha.coerceIn(0f, 1f),
+                        cornerRadius = sp.cornerRadius.coerceAtLeast(0f),
+                    ),
+                )
+                drawn++
+                top = sp
+                token = layer.token
+            }
+        }
+        return GpuLayerExtraction(DrawnLayers(drawn, top, token), out)
+    }
 
     fun stillActive(drawn: DrawnLayers): Boolean {
         val spec = drawn.top ?: return false

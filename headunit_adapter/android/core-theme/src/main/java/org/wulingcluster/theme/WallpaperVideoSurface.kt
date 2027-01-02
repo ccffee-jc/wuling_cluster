@@ -74,6 +74,14 @@ internal class WallpaperSampling(private val info: WallpaperVideoInfo, projectio
             else -> u to 1f - v
         }
     }
+
+    fun toGpuQuad(): GpuWallpaperQuad {
+        val (tlU, tlV) = texel(0f, 0f)
+        val (trU, trV) = texel(1f, 0f)
+        val (blU, blV) = texel(0f, 1f)
+        val (brU, brV) = texel(1f, 1f)
+        return GpuWallpaperQuad(tlU, tlV, trU, trV, blU, blV, brU, brV, gain)
+    }
 }
 
 /**
