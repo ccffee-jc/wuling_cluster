@@ -1001,6 +1001,11 @@ internal class F510sAmapNavVectorRenderer(showRoadMessages: Boolean = false) {
     private var lastDistance = Int.MIN_VALUE
     private var distance = logic.formatDistance(0)
 
+    /** Preserve the stationary timestamp used for the first rolling dash step. */
+    internal fun holdRoad(nowMs: Long) {
+        motionController.motion.advance(nowMs, 0f, 0f, 0, rolling = false)
+    }
+
     fun resetMotionState() {
         layerState = null
         layerSnapshot = ClusterNavSnapshot.EMPTY

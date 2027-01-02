@@ -52,6 +52,14 @@ internal class LatestFrameWriter<T : Any>(
     val hasPending: Boolean
         get() = lock.withLock { pending != null }
 
+    /** Only the staged successor can be replaced. A write in progress, an ACK already
+     * published, or a predecessor awaiting collection must not suppress pre-encoding.
+     * Like pollWhenSent, the predicate may only read a ticket's published state. */
+    fun pendingBehindReceipt(ticket: T, waiting: (T) -> Boolean): Boolean = lock.withLock {
+        val prior = completed
+        pending?.ticket === ticket && prior?.result == Result.SENT && waiting(prior.ticket)
+    }
+
     val saturated: Boolean
         get() = lock.withLock { acknowledged != null || (pending != null && (writing || completed != null)) }
 

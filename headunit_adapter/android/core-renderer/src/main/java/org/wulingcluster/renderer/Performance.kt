@@ -68,6 +68,11 @@ data class RenderStats(
     val borrowedFrames: Int = 0,
     val canvasCopies: Int = 0,
     val reusedJpegs: Int = 0,
+    val overlayRebuilds: Int = 0,
+    val overlayPatches: Int = 0,
+    val overlayReuses: Int = 0,
+    val overlayUpdateMs: Float = 0f,
+    val videoPollDeferrals: Int = 0,
 )
 
 /** Mutated on the compositor thread except for the atomic telemetry counter. */
@@ -86,6 +91,11 @@ internal class Performance(private val inputs: AtomicInteger, now: Long) {
     private var reusedJpegs = 0
     var preEncodedFrames = 0
     var preEncodeOverwrites = 0
+    var overlayRebuilds = 0
+    var overlayPatches = 0
+    var overlayReuses = 0
+    var overlayUpdateNs = 0L
+    var videoPollDeferrals = 0
     var loadTier = 0
     var rendered = false
     fun frame(durationNs: Long) = work.record(durationNs)
@@ -192,6 +202,11 @@ internal class Performance(private val inputs: AtomicInteger, now: Long) {
                 borrowedFrames = borrowedFrames,
                 canvasCopies = canvasCopies,
                 reusedJpegs = reusedJpegs,
+                overlayRebuilds = overlayRebuilds,
+                overlayPatches = overlayPatches,
+                overlayReuses = overlayReuses,
+                overlayUpdateMs = overlayUpdateNs / 1e6f / (overlayRebuilds + overlayPatches).coerceAtLeast(1),
+                videoPollDeferrals = videoPollDeferrals,
                 frameP95Ms = work.p95(),
                 writeP95Ms = writeTimes.p95(),
                 framePeakMs = work.peak,
@@ -220,6 +235,11 @@ internal class Performance(private val inputs: AtomicInteger, now: Long) {
         reusedJpegs = 0
         preEncodedFrames = 0
         preEncodeOverwrites = 0
+        overlayRebuilds = 0
+        overlayPatches = 0
+        overlayReuses = 0
+        overlayUpdateNs = 0L
+        videoPollDeferrals = 0
         draws = 0
         encodes = 0
         writes = 0

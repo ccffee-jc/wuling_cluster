@@ -14,6 +14,7 @@ internal class ComponentRenderer {
     private var extras: InstrumentExtras? = null
     private val extraRenderer get() = extras ?: InstrumentExtras().also { extras = it }
     val officialWing: L31AuroraWingRenderer get() = extraRenderer.officialWing
+    fun holdVehicleRoad(nowMs: Long) = extras?.holdVehicleRoad(nowMs)
     private var previewTime = 0L
     private var previewNav = ClusterNavSnapshot.EMPTY
     private var previewMedia: L31MusicRenderState? = null

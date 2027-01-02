@@ -48,6 +48,18 @@ internal class FrameSchedule {
         pending = true
     }
 
+    /** Only a queued image of the latest revision may defer the next wallpaper poll.
+     * The limit is measured from the queued draw, so repeated wakeups cannot extend it.
+     * The original picture stays ready to send as soon as the ACK releases the wire. */
+    fun videoPollDeadline(
+        ordinary: Boolean, queuedRevision: Long, queuedVideoAt: Long, now: Long, fps: Int,
+    ): Long {
+        if (!ordinary || !pending || revision != queuedRevision || queuedVideoAt < 0L ||
+            now < queuedVideoAt || (fps != 30 && fps != 60)) return 0L
+        val deadline = queuedVideoAt + (2000L + fps - 1) / fps
+        return if (now < deadline) deadline else 0L
+    }
+
     /** Refine only confirmed pixels. A slow ACK must not restart the 200 ms delay. */
     fun refineAt(session: Int, target: Int?): Long =
         if (pending || attempted || session != sentSession || target == null || target <= sentQuality)

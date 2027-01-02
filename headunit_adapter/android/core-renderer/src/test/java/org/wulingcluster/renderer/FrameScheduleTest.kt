@@ -2,9 +2,80 @@ package org.wulingcluster.renderer
 
 import org.junit.Assert.*
 import org.junit.Test
+import org.wulingcluster.protocol.VehicleSample
 import org.wulingcluster.renderer.FrameSchedule.Action
+import org.wulingcluster.sdk.StandardVehicleState
 
 class FrameScheduleTest {
+    @Test
+    fun skippingOneVideoPollNeverConsumesTheNextDrawSlotOrDelaysCriticalAdmission() {
+        val car = StandardVehicleState(gear = "P", gearValid = true, vehicleFresh = true)
+        val staged = VehicleSample(car, 1, 100)
+        val edges = listOf(
+            car.copy(activeLamps = listOf("turn_left")),
+            car.copy(faultPopupId = 74),
+            car.copy(adasPopupId = 1),
+            car.copy(tireAlert = intArrayOf(1, 0, 0, 0)),
+            car.copy(gear = "R"),
+        )
+        for (rate in listOf(30, 60)) {
+            val cadence = DrawCadence()
+            val delivery = FrameSchedule()
+            delivery.changed(100)
+            val next = cadence.afterDraw(100, rate)
+            val retry = delivery.videoPollDeadline(true, delivery.revision, 100, next, rate)
+            // No cadence advance on deferral. A lamp arriving before the retry can
+            // draw right away, and the queued sample no longer passes wire validation.
+            val now = next + 1
+            assertTrue(now < retry)
+            for (edge in edges) {
+                val sample = VehicleSample(edge, 1, now)
+                assertFalse(CriticalFrames.current(staged, sample))
+                assertTrue(CriticalFrames.admission(now, next, next, staged, sample) <= now)
+            }
+            assertFalse(CriticalFrames.current(staged, VehicleSample(car, 2, now)))
+            assertTrue(CriticalFrames.current(staged, VehicleSample(car.copy(frameSequence = 2), 1, now)))
+            assertEquals(retry, cadence.afterDraw(now, rate))
+        }
+    }
+
+    @Test
+    fun aWaitingVideoSlotHasOneBoundedDeadlineAndNeverConsumesTheLastUpdate() {
+        val schedule = FrameSchedule()
+        schedule.changed(100)
+        val staged = schedule.revision
+        fun deadline(now: Long, fps: Int = 60) =
+            schedule.videoPollDeadline(true, staged, 100, now, fps)
+        assertEquals(134L, deadline(117))
+        assertEquals(134L, deadline(133))
+        assertEquals(0L, deadline(134))
+        assertEquals(167L, deadline(134, 30))
+        assertEquals(0L, deadline(167, 30))
+        assertEquals(Action.FRAME, schedule.action(7, 86, 135))
+        assertTrue(schedule.completeFrame(staged, true, 7, 86, 135, DeliveredJpeg(), ByteArray(16), 16))
+        assertEquals(0L, deadline(135, 30))
+        // The held decoder frame is a new change even after playback has stopped.
+        schedule.changed(136)
+        assertEquals(Action.FRAME, schedule.action(7, 86, 136))
+        assertEquals(0L, deadline(136, 30))
+    }
+
+    @Test
+    fun nonVideoFramesSafetyChangesAndRetiredSessionsNeverDefer() {
+        val s = FrameSchedule()
+        s.changed(100)
+        val staged = s.revision
+        assertEquals(0L, s.videoPollDeadline(false, staged, 100, 117, 60))
+        assertEquals(0L, s.videoPollDeadline(true, staged, -1, 117, 60))
+        assertEquals(0L, s.videoPollDeadline(true, staged, 100, 99, 60))
+        assertEquals(0L, s.videoPollDeadline(true, staged, 100, 117, 0))
+        s.changed(118)
+        assertEquals(0L, s.videoPollDeadline(true, staged, 100, 118, 60))
+        s.invalidate()
+        assertEquals(0L, s.videoPollDeadline(true, staged, 100, 119, 60))
+        assertEquals(Action.FRAME, s.action(8, 86, 119))
+    }
+
     @Test
     fun identicalPatchNeverDefersPingOrSkipsRequiredFrames() {
         val s = FrameSchedule()

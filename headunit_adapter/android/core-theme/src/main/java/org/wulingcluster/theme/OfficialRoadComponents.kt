@@ -16,6 +16,8 @@ internal class OfficialRoadComponents {
     private val takeover by lazy { NavTakeoverCanvas() }
     private val messages by lazy { NavRoadMessageCanvas() }
 
+    fun holdVehicleRoad(nowMs: Long) = vehicleRoad?.holdRoad(nowMs)
+
     fun clear() {
         navigation?.clearCache()
         vehicleRoad?.clearCache()

@@ -61,6 +61,32 @@ class LatestFrameWriterPipelineTest {
     }
 
     @Test
+    fun onlyAnExactPendingJpegBehindAnUnansweredWriteAppliesBackpressure() = Pipeline().use { p ->
+        val first = Ticket(1)
+        val staged = Ticket(2)
+        fun blocked(ticket: Ticket) = p.writer.pendingBehindReceipt(ticket) { it.accepted == null }
+        p.offer(first)
+        p.next(first)
+        assertFalse(blocked(first))
+        p.offer(staged)
+        assertFalse(blocked(staged)) // Still writing. No known ACK wait yet.
+        p.finish()
+        assertTrue(blocked(staged))
+        assertFalse(blocked(Ticket(2)))
+        val safety = Ticket(3)
+        p.offer(safety, replaces = true)
+        assertFalse(blocked(staged))
+        assertTrue(blocked(safety))
+        first.accepted = true
+        assertFalse(blocked(safety)) // ACK arrived before the compositor drained the result.
+        assertSame(first, p.collect()?.ticket)
+        p.next(safety)
+        assertFalse(blocked(safety))
+        p.finish()
+        assertSame(safety, p.writer.poll()?.ticket)
+    }
+
+    @Test
     fun replacementsNeverModifyTheWritingOrUnacknowledgedSlot() = Pipeline().use { p ->
         val first = Ticket(1)
         val latest = Ticket(5)

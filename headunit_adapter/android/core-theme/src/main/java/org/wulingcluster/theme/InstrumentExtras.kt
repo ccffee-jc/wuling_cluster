@@ -24,6 +24,7 @@ import org.wulingcluster.theme.L31AuroraWingPalette.Companion.withAlpha
 /** 每个绘制器独占缓存。组件收到本帧快照，在节点局部坐标中绘制，不自行订阅导航或媒体。 */
 internal class InstrumentExtras {
     private var road: OfficialRoadComponents? = null
+    fun holdVehicleRoad(nowMs: Long) = road?.holdVehicleRoad(nowMs)
     private var wings: OfficialWingComponents? = null
     private val wingRenderer get() = wings ?: OfficialWingComponents().also { wings = it }
     val officialWing: L31AuroraWingRenderer get() = wingRenderer.wing

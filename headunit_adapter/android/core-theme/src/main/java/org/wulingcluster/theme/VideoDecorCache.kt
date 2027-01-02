@@ -17,7 +17,8 @@ internal class VideoDecorCache {
     private val tiles = IdentityHashMap<ThemeWidget, Tile>()
     private var pixels = 0
     private var dark = false
-    private var disabled = false
+    var disabled = false
+        private set
 
     fun invalidate() {
         pictures.clear()
@@ -34,17 +35,7 @@ internal class VideoDecorCache {
     @Suppress("DEPRECATION")
     fun coversCanvas(canvas: Canvas, scene: LiveScene, night: Boolean): Boolean {
         if (disabled || canvas.isHardwareAccelerated) return false
-        val w = scene.normal.firstOrNull() ?: return false
-        if (w.type != WidgetType.BACKGROUND || w.wallpaper == null || w.opacity != 100 ||
-            w.effects != null || w.visual.isNotEmpty() || w.component != null ||
-            w.x != 0 || w.y != 0 || w.width != canvas.width || w.height != canvas.height) return false
-        // WallpaperLayers blits the live frame into the whole rectangle. Source crop,
-        // colour and fit have already been applied. A glass border never clips the video.
-        val style = scene.wallpapers[w.id] ?: return false
-        if (style.kind != "video" || style.opacity != 100) return false
-        val bitmap = scene.videoFrames[w.id]?.pixels ?: return false
-        if (bitmap.isRecycled || bitmap.hasAlpha() || bitmap.width != w.width || bitmap.height != w.height)
-            return false
+        val w = scene.opaqueMovie(canvas.width, canvas.height) ?: return false
         canvas.getMatrix(matrix)
         if (!matrix.isIdentity || !canvas.getClipBounds(clip) || !clip.contains(0, 0, w.width, w.height))
             return false

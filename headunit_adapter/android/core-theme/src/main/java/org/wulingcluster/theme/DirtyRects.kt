@@ -17,6 +17,12 @@ class DirtyRects(private val width: Int, private val height: Int) {
         full = all
     }
 
+    internal fun copyFrom(other: DirtyRects) {
+        count = other.count
+        full = other.full
+        other.coordinates.copyInto(coordinates, endIndex = count * 4)
+    }
+
     fun intersects(left: Int, top: Int, right: Int, bottom: Int): Boolean {
         if (full) return true
         val a = coordinates

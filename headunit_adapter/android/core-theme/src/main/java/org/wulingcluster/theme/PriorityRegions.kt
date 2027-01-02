@@ -4,8 +4,22 @@ import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Rect
 import android.graphics.RectF
+import org.wulingcluster.sdk.StandardVehicleState
 import kotlin.math.ceil
 import kotlin.math.floor
+
+/** The scene's invalidation test and the painted text must agree on protection. */
+internal fun ThemeWidget.protectText(state: StandardVehicleState): Boolean = when (binding) {
+    "fault_popup" -> state.faultPopupId > 0
+    "adas_popup" -> state.adasPopupId > 0
+    "hv_ready", "hv", "power_state" -> state.hasLamp("hv_ready") || state.hasLamp("hv")
+    "brake_system", "hdc" -> F510sSafetyOverlayRenderer.isSlotActive(binding, state)
+    "auto_high_beam" -> state.autoHighBeamMode == 2 && state.hasLamp("high_beam")
+    "fuel_indicator" -> state.fuelIndicator == 2
+    "cruise_indicator", "speed_ring", "cruise_speed", "takeover", "front_collision",
+    "rear_collision", "lane_change", "lane_departure", "memory_driving" -> true
+    else -> binding.startsWith("tire_alert_") || binding.startsWith("alert.")
+}
 
 /**
  * One byte per 4:2:0 MCU. Each bit covers a pair of scanlines, so a two-row
@@ -58,6 +72,19 @@ internal class PriorityGrid {
         }
     }
 
+    /** A cached overlay owns only its own markings. Preserve unrelated layers and
+     * the untouched scanline pairs in an MCU straddling a partial update. */
+    fun mergeFrom(overlay: PriorityGrid) {
+        if (overlay.count == 0) return
+        for (i in blocks.indices) {
+            val bits = overlay.blocks[i].toInt() and writable[i].toInt()
+            if (bits == 0) continue
+            val old = blocks[i]
+            if (old == 0.toByte()) count++
+            blocks[i] = (old.toInt() or bits).toByte()
+        }
+    }
+
     private inline fun visit(left: Int, top: Int, right: Int, bottom: Int, f: (Int, Int) -> Unit) {
         val l = maxOf(0, left)
         val r = minOf(WIDTH, right)
@@ -93,6 +120,20 @@ class PriorityRegions {
 
     fun end() {
         active.remove()
+    }
+
+    internal fun recordOverlay(damage: DirtyRects, draw: () -> Unit) {
+        val parent = active.get()
+        begin(damage)
+        try {
+            draw()
+        } finally {
+            if (parent == null) end() else active.set(parent)
+        }
+    }
+
+    internal fun replayOverlay() {
+        active.get()?.grid?.mergeFrom(grid)
     }
 
     companion object {

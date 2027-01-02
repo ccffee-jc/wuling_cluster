@@ -111,6 +111,21 @@ class LiveScene(val theme: ThemePackage) {
         for (i in backgrounds) if (nodes[i].widget.id == id && drawable[i]) dirty.set(i)
     }
 
+    /** A periodic wake is only a minimum redraw rate. The original full video pass
+     * evaluates continuous animation at the current frame time, even between wakes. */
+    internal fun refreshVideoAnimations(movie: ThemeWidget) {
+        // Keep a lamp-only patch small when a critical edge deferred the movie.
+        if (backgrounds.none { dirty[it] && nodes[it].widget === movie }) return
+        for (i in instruments) {
+            val kind = nodes[i].widget.component ?: continue
+            if ((kind == ClusterComponent.ENERGY_FLOW && (last?.energyFlowCode ?: 0) > 0) ||
+                (kind.group == ComponentGroup.MEDIA && mediaTickVisible) ||
+                (kind.group == ComponentGroup.NAV && navSnapshot !== ClusterNavSnapshot.EMPTY)) {
+                dirty.set(i)
+            }
+        }
+    }
+
     private class Sequence(val rule: WallpaperRule, val start: Long)
     private val sequences = HashMap<String, Sequence>()
     var nextWallpaperChange = Long.MAX_VALUE
@@ -676,7 +691,8 @@ class LiveScene(val theme: ThemePackage) {
             !w.binding.isNavBinding && !w.binding.isRuntimeBinding) return true
         if (w.binding in InstrumentSignals.names) {
             return if (w.type == WidgetType.TEXT) {
-                InstrumentSignals.text(w.binding, a) != InstrumentSignals.text(w.binding, b)
+                InstrumentSignals.text(w.binding, a) != InstrumentSignals.text(w.binding, b) ||
+                    w.protectText(a) != w.protectText(b)
             } else Signals.number(w.binding, a) != Signals.number(w.binding, b)
         }
         if (w.lampKey == "ALL_STRIP") return a.lampStripChanged(b)

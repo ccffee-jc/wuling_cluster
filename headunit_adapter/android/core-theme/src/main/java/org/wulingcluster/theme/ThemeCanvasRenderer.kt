@@ -85,6 +85,13 @@ class ThemeCanvasRenderer {
     private var backdrop: Bitmap? = null
     private var staging: Bitmap? = null
     private var stagingCanvas: Canvas? = null
+    private var videoOverlay: VideoOverlay? = null
+    private var overlayAllocationFailed = false
+    enum class OverlayPass { OFF, REBUILD, PATCH, REUSE }
+    var lastOverlayPass = OverlayPass.OFF
+        private set
+    var lastOverlayUpdateNs = 0L
+        private set
     private val normalPatch = ArrayList<ThemeWidget>()
     private val safetyPatch = ArrayList<ThemeWidget>()
     private val bakedOnce = HashSet<String>()
@@ -325,7 +332,15 @@ class ThemeCanvasRenderer {
         }
     }
 
-    /** Preview staging is never published to a display list and belongs to this worker. */
+    private fun stagingFor(canvas: Canvas): Canvas = stagingCanvas ?: run {
+        // Transparent staging also serves the HUD cache. The ordinary preview paints
+        // an opaque backdrop into each patch before copying it out.
+        val surface = Bitmap.createBitmap(canvas.width, canvas.height, Bitmap.Config.ARGB_8888)
+        staging = surface
+        Canvas(surface).also { stagingCanvas = it }
+    }
+
+    /** Staging is never published to a display list and belongs to this worker. */
     fun releaseStaging() {
         stagingCanvas?.setBitmap(null)
         stagingCanvas = null
@@ -336,6 +351,9 @@ class ThemeCanvasRenderer {
     /** Keep active text layouts and the backdrop needed to erase disappearing widgets. */
     fun trimMemory() {
         releaseStaging()
+        videoOverlay?.release()
+        videoOverlay = null
+        lastOverlayPass = OverlayPass.OFF
         val assets = if (live != null) bitmapCache.snapshot().values else emptyList()
         bitmapCache.evictAll()
         shadowPainter.clear()
@@ -354,6 +372,7 @@ class ThemeCanvasRenderer {
         legacyFrameMs = Long.MIN_VALUE
         legacyNeedsMotion = false
         trimMemory()
+        overlayAllocationFailed = false
         bakedOnce.clear()
         darkMode = null
         targetSizes.clear()
@@ -381,7 +400,10 @@ class ThemeCanvasRenderer {
     }
 
     /** Called only by the compositor. A published theme is immutable until replaced. */
-    fun prepareLive(frame: LiveScene, state: StandardVehicleState, damage: DirtyRects, forceFull: Boolean) {
+    fun prepareLive(
+        frame: LiveScene, state: StandardVehicleState, damage: DirtyRects, forceFull: Boolean,
+        cacheVideoOverlay: Boolean = false,
+    ) {
         frame.activateBindings()
         switchRenderKindIfNeeded(ActiveRenderKind.LEGACY, nextNavVector = false)
         lastSafetyState = null
@@ -415,13 +437,37 @@ class ThemeCanvasRenderer {
         }
         smoothSpeed = frame.speed
         smoothPower = frame.power
-        damage.reset(forceFull || frame.repaintAll)
+        lastOverlayPass = OverlayPass.OFF
+        lastOverlayUpdateNs = 0L
+        val movie = if (cacheVideoOverlay && !overlayAllocationFailed && !videoDecor.disabled)
+            frame.videoBackdrop() else null
+        val switchOverlay = movie !== videoOverlay?.background
+        if (switchOverlay) {
+            videoOverlay?.release()
+            if (movie == null) releaseStaging() else releaseBackdrop()
+            videoOverlay = if (movie == null) null else try {
+                VideoOverlay(movie)
+            } catch (_: OutOfMemoryError) {
+                // Continue with the original compositing path until the theme changes.
+                overlayAllocationFailed = true
+                null
+            }
+        }
+        val overlay = videoOverlay
+        damage.reset(forceFull || frame.repaintAll || switchOverlay)
         if (frame.repaintAll) {
             textRuns.clear()
+            overlay?.damage?.reset(true)
             return
         }
         val previous = frame.previous
+        var movieChanged = false
+        if (overlay != null && !damage.full) frame.refreshVideoAnimations(overlay.background)
         frame.dirtyWidgets { w, shown, toggled ->
+            if (w === overlay?.background) {
+                movieChanged = true
+                return@dirtyWidgets
+            }
             if ((w.isWingLeaf || w.isFooterText || w.visual.startsWith(BayAlertPaint.PREFIX)) && w.effects == null &&
                 (w.type == WidgetType.TEXT || w.type == WidgetType.PROGRESS_BAR)) {
                 // Adaptive numerals, unit position and optical baselines extend beyond
@@ -452,7 +498,11 @@ class ThemeCanvasRenderer {
                     textRuns.remove(w.id)
                 } else {
                     val text = resolveBindingText(w, state)
-                    if (!toggled && !w.modeTint && run?.sourceText == text) return@dirtyWidgets
+                    if (!toggled && !w.modeTint && run?.sourceText == text) {
+                        // The same glyphs can gain or lose Q100 protection independently.
+                        if (previous != null && w.protectText(previous) != w.protectText(state)) damage.cover(run.ink)
+                        return@dirtyWidgets
+                    }
                     if (run != null) damage.cover(run.ink)
                     val next = run ?: TextRun().also { textRuns[w.id] = it }
                     layoutText(next, theme, w, state, text)
@@ -485,6 +535,10 @@ class ThemeCanvasRenderer {
                 damage.cover(footprint(w))
             }
         }
+        // Keep the original non-movie damage before the full-sized video invalidates
+        // the output. The encoder must still see all the changed background pixels.
+        overlay?.damage?.copyFrom(damage)
+        if (movieChanged) damage.reset(true)
     }
 
     private fun DirtyRects.cover(area: PaintArea) {
@@ -602,6 +656,44 @@ class ThemeCanvasRenderer {
         reuseVideoDecor: Boolean = false,
         video: (Canvas) -> T,
     ): T {
+        val overlay = videoOverlay
+        if (overlay != null && live === frame && !scratchOnly && !lampOnlySafety &&
+            videoDecor.coversCanvas(canvas, frame, state.themeDark)) {
+            frame.activateBindings()
+            // The standby road records a stationary timestamp on every full draw.
+            // Keep that clock running while the video reuses its pixels as well.
+            if (damage.full && frame.assistRoadVisible &&
+                (!state.gearValid || state.gear != "D" || state.speedKmh <= 0)) {
+                components.holdVehicleRoad(frame.frameTime)
+            }
+            val dirty = overlay.damage
+            if (dirty.full || dirty.count != 0) {
+                val start = System.nanoTime()
+                val fits = dirty.full || collect(frame, dirty, true, false, overlay.background)
+                val target = if (fits) overlay.canvas else try {
+                    stagingFor(canvas)
+                } catch (_: OutOfMemoryError) {
+                    overlayAllocationFailed = true
+                    dirty.reset(true)
+                    overlay.canvas
+                }
+                overlay.update(target, staging) { hud ->
+                    val normal = if (dirty.full) frame.normal else normalPatch
+                    for (w in normal) if (w !== overlay.background) drawOverVideo(hud, frame, state, w)
+                    val safety = if (dirty.full) frame.safety else safetyPatch
+                    for (w in safety) drawOverVideo(hud, frame, state, w)
+                }
+                lastOverlayUpdateNs = System.nanoTime() - start
+                lastOverlayPass = if (dirty.full) OverlayPass.REBUILD else OverlayPass.PATCH
+            } else lastOverlayPass = OverlayPass.REUSE
+            overlay.composite(canvas, damage) { drawItem(canvas, frame.theme, overlay.background, state, false) }
+            return video(canvas)
+        }
+        // Never reuse stale pixels after a draw that could not use the cache.
+        if (overlay != null) {
+            overlay.release()
+            videoOverlay = null
+        }
         val reuse = reuseVideoDecor && damage.full && !scratchOnly && live === frame &&
             videoDecor.coversCanvas(canvas, frame, state.themeDark)
         if (damage.full) {
@@ -630,12 +722,7 @@ class ThemeCanvasRenderer {
             ))
         // With no preview, the previous NV21 frame owns pixels outside the patch.
         // The encoder only reads the rectangles below, so overdraw is harmless.
-        val target = if (scratchOnly || fits) canvas else stagingCanvas ?: run {
-            val surface = Bitmap.createBitmap(canvas.width, canvas.height, Bitmap.Config.ARGB_8888)
-            surface.setHasAlpha(false)
-            staging = surface
-            Canvas(surface).also { stagingCanvas = it }
-        }
+        val target = if (scratchOnly || fits) canvas else stagingFor(canvas)
         val a = damage.coordinates
         for (i in 0 until damage.count * 4 step 4) {
             target.save()
@@ -666,6 +753,7 @@ class ThemeCanvasRenderer {
         damage: DirtyRects,
         checkBounds: Boolean,
         lampOnlySafety: Boolean,
+        exclude: ThemeWidget? = null,
     ): Boolean {
         normalPatch.clear()
         safetyPatch.clear()
@@ -675,6 +763,7 @@ class ThemeCanvasRenderer {
         while (i >= 0) {
             val w = frame.compiled.nodes[i].widget
             i = hits.nextSetBit(i + 1)
+            if (w === exclude) continue
             if (lampOnlySafety && w.topSafety && !w.isSafetyLamp) continue
             if (w.effects != null) {
                 val r = frame.effect(w.id)?.area ?: continue
@@ -692,18 +781,22 @@ class ThemeCanvasRenderer {
 
     private fun renderOverVideo(canvas: Canvas, frame: LiveScene, state: StandardVehicleState, safety: Boolean) {
         frame.activateBindings()
-        for (w in if (safety) frame.safety else frame.normal) {
-            val cached = when (w.type) {
-                WidgetType.BACKGROUND -> !safety && videoDecor.draw(canvas, w) { layer ->
-                    drawItem(layer, frame.theme, w, state, guides = false)
-                }
-                WidgetType.INSTRUMENT -> videoDecor.drawCard(canvas, w, state) { layer ->
-                    drawItem(layer, frame.theme, w, state, guides = false)
-                }
-                else -> false
+        for (w in if (safety) frame.safety else frame.normal) drawOverVideo(canvas, frame, state, w)
+    }
+
+    // Keep the same rasterization and tile coordinates for ticks and cached cards
+    // in the direct path, full HUD rebuilds and partial updates.
+    private fun drawOverVideo(canvas: Canvas, frame: LiveScene, state: StandardVehicleState, w: ThemeWidget) {
+        val cached = when (w.type) {
+            WidgetType.BACKGROUND -> !w.topSafety && videoDecor.draw(canvas, w) { layer ->
+                drawItem(layer, frame.theme, w, state, guides = false)
             }
-            if (!cached) drawItem(canvas, frame.theme, w, state, guides = false)
+            WidgetType.INSTRUMENT -> videoDecor.drawCard(canvas, w, state) { layer ->
+                drawItem(layer, frame.theme, w, state, guides = false)
+            }
+            else -> false
         }
+        if (!cached) drawItem(canvas, frame.theme, w, state, guides = false)
     }
 
     fun renderLive(
@@ -1134,18 +1227,7 @@ class ThemeCanvasRenderer {
                 if (live == null) textPaint.set(run.paint)
                 canvas.save()
                 if (w.overflow != "legacy") canvas.clipRect(dst)
-                val priorityText = when (w.binding) {
-                    "fault_popup" -> state.faultPopupId > 0
-                    "adas_popup" -> state.adasPopupId > 0
-                    "hv_ready", "hv", "power_state" -> state.hasLamp("hv_ready") || state.hasLamp("hv")
-                    "brake_system", "hdc" -> F510sSafetyOverlayRenderer.isSlotActive(w.binding, state)
-                    "auto_high_beam" -> state.autoHighBeamMode == 2 && state.hasLamp("high_beam")
-                    "fuel_indicator" -> state.fuelIndicator == 2
-                    "cruise_indicator", "speed_ring", "cruise_speed", "takeover", "front_collision",
-                    "rear_collision", "lane_change", "lane_departure", "memory_driving" -> true
-                    else -> w.binding.startsWith("tire_alert_") || w.binding.startsWith("alert.")
-                }
-                if (priorityText) with(run.ink) {
+                if (w.protectText(state)) with(run.ink) {
                     PriorityRegions.mark(canvas, left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat())
                 }
                 if (!drawTopLabel(canvas, w, dst, run)) {

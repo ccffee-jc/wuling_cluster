@@ -53,6 +53,7 @@ import org.wulingcluster.theme.ThemeMediaState
 import org.wulingcluster.theme.ThemePackage
 import org.wulingcluster.theme.WallpaperPlayback
 import org.wulingcluster.theme.ThemePages
+import org.wulingcluster.theme.videoBackdrop
 
 /** One worker owns both live and full-frame rendering. Session policy lives in the vehicle adapter. */
 class ClusterCompositorEngine(
@@ -606,6 +607,7 @@ class ClusterCompositorEngine(
         val protectedBlocks: Int,
         val backend: String,
         val refinement: Boolean,
+        val videoOnlyAt: Long = -1L,
     )
 
     private inner class Worker {
@@ -1153,6 +1155,8 @@ class ClusterCompositorEngine(
             val tickStartNs = System.nanoTime()
             stats.rendered = false
             val scene = live
+            var videoOnlyDraw = false
+            var videoRetryAt = 0L
 
             val musicVersion = music?.stateVersion ?: Long.MIN_VALUE
             val musicSignalsDirty = musicVersion != lastMusicSignalVersion
@@ -1341,24 +1345,6 @@ class ClusterCompositorEngine(
                     jpegBudgetController.currentEffectiveQuality() < jpegBudgetController.currentBaseQuality(),
                     fixed = fixed,
                 )
-                val wallpaperChanged = wallpaper.update(
-                    scene, now, wallpaperLimit, tier = if (fixed) 0 else load.tier,
-                    defer = criticalEdge || blinkDue, fixed = fixed,
-                )
-                videoLimit = wallpaper.currentLimit
-                if (!wallpaper.hasVideo) loggedWallpaperLimit = -1
-                else if (now >= nextWallpaperLog &&
-                    (loggedWallpaperLimit != wallpaperLimit || loggedWallpaperTier != load.tier)) {
-                    val window = wallpaperWindow
-                    val reason = if (trim) "memory-trim" else load.wallpaperReason
-                    android.util.Log.i("Wallpaper", "tier=${load.tier} limit=$wallpaperLimit " +
-                        "reason=$reason cpu=${window.cpuPercent.toInt()}% p95=${window.frameP95Ms}ms " +
-                        "write=${window.longestWriteMs.toInt()}ms ack=${window.delivery.ackP95Ms}ms " +
-                        "retry=${window.retries} gc=${window.gcCount}")
-                    loggedWallpaperLimit = wallpaperLimit
-                    loggedWallpaperTier = load.tier
-                    nextWallpaperLog = now + 1_000L
-                }
                 val safetyTopBarKey =
                     if (scene != null && barEnabled && !scene.officialTopVisible) {
                         buildSafetyTopBarKey(
@@ -1378,17 +1364,52 @@ class ClusterCompositorEngine(
                 // A date or playback poll may wake this scene without changing any pixels.
                 val barBlinkDue = lastBlinkDeadlineMs?.let { now >= it } == true
                 val safetyTopBarDirty = safetyTopBarChanged || (safetyEnabled && barBlinkDue)
-                val needDraw =
-                    wallpaperChanged || changed ||
-                        reset ||
-                        restorePreview ||
-                        lastSafety != safety ||
-                        videoChanged ||
-                        safetyTopBarDirty ||
-                        lastBarEnabled != barEnabled ||
-                        samplePresenceChanged
-
-                if (needDraw) {
+                val sceneChanged = changed || reset || restorePreview || lastSafety != safety ||
+                    videoChanged || safetyTopBarDirty || lastBarEnabled != barEnabled || samplePresenceChanged
+                val ordinaryVideo = fixed && !sceneChanged && !criticalEdge && !blinkDue &&
+                    !fullscreenVideo && layers.isEmpty() && !inBackoff && !navRoadDegraded &&
+                    wallpaperLimit == fixedRate && wallpaper.currentLimit == fixedRate &&
+                    wallpaper.next != Long.MAX_VALUE && scene?.videoBackdrop() != null
+                // The latest-frame handoff keeps the newest decoded image until we poll.
+                // Do not paint or compress another video-only frame over a fresh staged
+                // one while a receipt is pending. All telemetry is evaluated above first.
+                val queued = submitted
+                if (queued != null) {
+                    val deadline = delivery.videoPollDeadline(
+                        ordinaryVideo, queued.revision, queued.videoOnlyAt, now, fixedRate,
+                    )
+                    if (deadline > 0L && queued.epoch == outputEpoch && queued.pages === pages &&
+                        queued.page == state.curPage && queued.requestedQuality == jpegQuality &&
+                        queued.quality == jpegBudgetController.currentEffectiveQuality() &&
+                        queued.bar == barEnabled && queued.safety == safety && queued.prefs == l31Prefs &&
+                        queued.assets == lastAssetInvalidationSeq && fixedDrawFps == fixedRate &&
+                        CriticalFrames.current(queued.sample, sample, caps, full) &&
+                        writer?.pendingBehindReceipt(queued) { it.receipt?.state == VideoReceipt.State.WAITING } == true
+                    ) {
+                        videoRetryAt = deadline
+                        stats.videoPollDeferrals++
+                    }
+                }
+                val wallpaperChanged = wallpaper.update(
+                    scene, now, wallpaperLimit, tier = if (fixed) 0 else load.tier,
+                    defer = criticalEdge || blinkDue || videoRetryAt > 0L, fixed = fixed,
+                )
+                videoLimit = wallpaper.currentLimit
+                if (!wallpaper.hasVideo) loggedWallpaperLimit = -1
+                else if (now >= nextWallpaperLog &&
+                    (loggedWallpaperLimit != wallpaperLimit || loggedWallpaperTier != load.tier)) {
+                    val window = wallpaperWindow
+                    val reason = if (trim) "memory-trim" else load.wallpaperReason
+                    android.util.Log.i("Wallpaper", "tier=${load.tier} limit=$wallpaperLimit " +
+                        "reason=$reason cpu=${window.cpuPercent.toInt()}% p95=${window.frameP95Ms}ms " +
+                        "write=${window.longestWriteMs.toInt()}ms ack=${window.delivery.ackP95Ms}ms " +
+                        "retry=${window.retries} gc=${window.gcCount}")
+                    loggedWallpaperLimit = wallpaperLimit
+                    loggedWallpaperTier = load.tier
+                    nextWallpaperLog = now + 1_000L
+                }
+                videoOnlyDraw = ordinaryVideo && wallpaperChanged
+                if (sceneChanged || wallpaperChanged) {
                     val begin = System.nanoTime()
                     // OEM_PIP 直通层仅在非 FULL_THEME 时启用
                     val direct =
@@ -1402,13 +1423,16 @@ class ClusterCompositorEngine(
                             drawn.jpeg != null ||
                             pixels == null ||
                             lastBarEnabled != barEnabled
-                    if (scene != null) {
-                        renderer.prepareLive(scene, state, damage, forceFull)
-                        renderer.invalidateLegacyMusicOverlay(scene.theme, damage)
-                    } else damage.reset(forceFull)
                     val snapshot =
                         if (videoRevision == revision) layers
                         else videoManager.snapshot()
+                    if (scene != null) {
+                        // Keep a single immutable layer snapshot through preparation and
+                        // composition. Even a lamp-only update must refresh the retained HUD.
+                        renderer.prepareLive(scene, state, damage, forceFull,
+                            cacheVideoOverlay = fixed && !trim && !fullscreenVideo && snapshot.isEmpty())
+                        renderer.invalidateLegacyMusicOverlay(scene.theme, damage)
+                    } else damage.reset(forceFull)
                     damage.includeLayers(layers, snapshot)
                     // 仅当安全顶栏开启且自身变化/闪烁、或局部脏区与顶栏重叠时才标脏顶栏区域，保留上游局部重绘收益
                     val topBarOverlapped =
@@ -1495,6 +1519,13 @@ class ClusterCompositorEngine(
                                             )
                                         },
                                     )
+                                    when (renderer.lastOverlayPass) {
+                                        ThemeCanvasRenderer.OverlayPass.REBUILD -> stats.overlayRebuilds++
+                                        ThemeCanvasRenderer.OverlayPass.PATCH -> stats.overlayPatches++
+                                        ThemeCanvasRenderer.OverlayPass.REUSE -> stats.overlayReuses++
+                                        ThemeCanvasRenderer.OverlayPass.OFF -> Unit
+                                    }
+                                    stats.overlayUpdateNs += renderer.lastOverlayUpdateNs
                                 }
                                 buffer.complete = !scratch
                                 if (latestBitmap === buffer.bitmap) latestBitmapReady = buffer.complete
@@ -1531,6 +1562,9 @@ class ClusterCompositorEngine(
             }
             var next = minOf(scene?.nextBlink ?: Long.MAX_VALUE, wallpaper.next,
                 scene?.nextWallpaperChange ?: Long.MAX_VALUE)
+            // The sender wakes us on ACK. Keep a bounded retry even if the video
+            // stopped publishing immediately after the last frame.
+            if (videoRetryAt > 0L) next = minOf(next, videoRetryAt)
             if (scene?.needsMotionFrames == true) next = minOf(next, maxOf(now + 1L, nextMotion))
             // Bridge versions may change without a vehicle packet. Polling metadata never forces a paint.
             if (musicBound && lastBoundMusicSource != null) next = minOf(next, now + load.musicMs)
@@ -1608,6 +1642,7 @@ class ClusterCompositorEngine(
                                     caps = caps,
                                     frameStartNs = tickStartNs,
                                     now = now,
+                                    videoOnlyDraw = videoOnlyDraw && stats.rendered,
                                 ),
                             )
                     }
@@ -1943,6 +1978,7 @@ class ClusterCompositorEngine(
             caps: ClusterThemeCapabilities,
             frameStartNs: Long,
             now: Long,
+            videoOnlyDraw: Boolean,
         ): Long {
             if (!sourceValid(window, active) || themePages !== pages) return now + 33L
             // A JPEG may have finished during a long repaint. Consume it before offering this draw.
@@ -2041,6 +2077,7 @@ class ClusterCompositorEngine(
                         sample, pages, page, false, drawn, lastAssetInvalidationSeq, lastSafety,
                         barEnabled, checkNotNull(lastBoundL31Prefs),
                         receiptFor(paced, false), 0, "NONE", false,
+                        videoOnlyAt = if (videoOnlyDraw) now else -1L,
                     )
                     waitingForEncode = false
                     try {

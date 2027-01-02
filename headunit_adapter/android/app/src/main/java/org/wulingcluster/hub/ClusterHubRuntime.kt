@@ -1209,6 +1209,8 @@ object ClusterHubRuntime {
                 "绘制帧率=${s.drawFps.oneDecimal()} 编码前覆盖=${s.drawDrops} 编码帧率=${s.encodeFps.oneDecimal()} " +
                 "发送帧率=${s.sendFps.oneDecimal()} 写入=${s.writeMs.oneDecimal()}ms 写入P95=${s.writeP95Ms}ms " +
                 "借用画面=${s.borrowedFrames} 缓冲复制=${s.canvasCopies} 复用JPEG=${s.reusedJpegs} 本地预览=${s.previewFps.oneDecimal()} " +
+                "叠层重建/局部/复用=${s.overlayRebuilds}/${s.overlayPatches}/${s.overlayReuses} " +
+                "叠层更新=${s.overlayUpdateMs.oneDecimal()}ms 视频轮询延后=${s.videoPollDeferrals} " +
                 "最近确认=${a.latestMs}ms " +
                 "解码帧率=${adapter.currentLink().decodedFps?.oneDecimal() ?: "—"} " +
                 "回执频率=${s.confirmedHz.oneDecimal()}Hz GC=${s.gcCount}"
