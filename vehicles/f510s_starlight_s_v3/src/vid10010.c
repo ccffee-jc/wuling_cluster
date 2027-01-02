@@ -516,7 +516,8 @@ typedef struct {
     fn_mod_entry_t mod_entry;
     mod_api_t     *mod_api;
     uint8_t        mod_active;
-    uint8_t        mod_pad[3];
+    uint8_t        last_rep_anim;
+    uint8_t        mod_pad[2];
 } vid_state_t;
 
 static void vid10010_task(void *param);
@@ -783,124 +784,7 @@ static void stop_video_session(vid_state_t *st) {
     st->session_active = 0U;
 }
 
-/* Display embedded 1280x480 full-screen "power by #ccffee" splash matching OEM dark/light theme.
- * Strictly zero heap allocation: decodes directly from 64-byte aligned DDR splash blob @ 0x2028D000.
- */
-static void play_splash_if_requested(vid_state_t *st) {
-    if (G_CUTOUT->splash_req == 0U || G_CUTOUT->allow_disp == 0U || REG_ANIM_DONE == 0U) {
-        return;
-    }
-    G_CUTOUT->splash_req = 0U;
-    if (st->session_active || st->display_on) {
-        return;
-    }
-
-    const splash_hdr_t *sh = (const splash_hdr_t *)SPLASH_HDR_VA;
-    if (sh->magic != SPLASH_MAGIC) {
-        return;
-    }
-    /* OEM theme flag @ pkt10[+0x68] & 0x3F: 1 = Dark theme (#DAE2E6 text), != 1 = Light theme (#080D11 text) */
-    uint8_t theme = (*(const volatile uint8_t *)(VEH_PKT10_ADDR + 0x68U)) & 0x3FU;
-    uint32_t jpg_addr = (theme == 1U) ? sh->dark_addr : sh->light_addr;
-    uint32_t jpg_len  = (theme == 1U) ? sh->dark_len  : sh->light_len;
-    uint32_t dur_ms   = (sh->duration_ms >= 200U && sh->duration_ms <= 5000U) ? sh->duration_ms : 2000U;
-    if (jpg_addr == 0U || jpg_len < 16U || jpg_len > MAX_JPEG_SIZE) {
-        return;
-    }
-
-    void *mfc = FN_MFC_INIT(MFC_FMT_JPEG);
-    if (mfc == (void *)0) {
-        return;
-    }
-    if (FN_VBUF_LOCK(10U) != 1) {
-        FN_MFC_UNINIT(mfc);
-        return;
-    }
-    if (REG_VBUF0_STATE != 0U && REG_VBUF1_STATE != 0U) {
-        FN_VBUF_UNLOCK();
-        FN_MFC_UNINIT(mfc);
-        return;
-    }
-    uint32_t out_buf = FN_VBUF_GET_FREE();
-    if (out_buf == 0U) {
-        FN_VBUF_UNLOCK();
-        FN_MFC_UNINIT(mfc);
-        return;
-    }
-
-    FN_DCACHE_CLEAN(jpg_addr, jpg_addr + jpg_len);
-    mfc_jpeg_hdr_t hdr;
-    zero_bytes((uint8_t *)&hdr, (uint32_t)sizeof(hdr));
-    hdr.mfc_handle = mfc;
-    hdr.jpg_addr   = jpg_addr;
-    hdr.jpg_size   = jpg_len;
-    hdr.y_addr     = out_buf;
-
-    int32_t rc = FN_MFC_JPEGDEC(&hdr);
-    if (rc != 0 || hdr.y_addr == 0U || hdr.uv_addr == 0U ||
-        hdr.out_fmt != MFC_OUT_YUV420SP || hdr.coded_w == 0U || hdr.coded_h == 0U ||
-        hdr.coded_w > 1280U || hdr.coded_h > 480U) {
-        FN_VBUF_RELEASE(out_buf);
-        FN_VBUF_UNLOCK();
-        FN_MFC_UNINIT(mfc);
-        return;
-    }
-
-    G_CUTOUT->mode = 0U;
-    G_CUTOUT->video_state = 1U; /* 1 = Full-screen splash active */
-    FN_LCD_SET_POS(0, 0, 0);
-    FN_LCD_SET_SIZE(0, (uint32_t)hdr.coded_w, (uint32_t)hdr.coded_h);
-    FN_LCD_SET_FMT(0, 0);
-    FN_LCD_SET_YUV420_MODE(0, 1);
-    FN_LCD_COEFF_ENABLE(0, 0);
-    FN_LCD_SET_MULT_COEF(0, 64U);
-    FN_LCD_COEFF_ENABLE(1, 0);
-    FN_LCD_SET_MULT_COEF(1, 64U);
-    FN_LCD_SET_YADDR(0, hdr.y_addr);
-    FN_LCD_SET_UADDR(0, hdr.uv_addr);
-    FN_LCD_SET_VADDR(0, hdr.v_addr);
-    FN_LCD_ENABLE(0, 1);
-    FN_LCD_ENABLE(1, 0);
-    FN_ENTER_CRITICAL();
-    FN_LCD_SET_SYNC(0);
-    FN_LCD_SET_SYNC(1);
-    FN_EXIT_CRITICAL();
-    FN_LCD_WAIT_VSYNC();
-    FN_VBUF_SET_DISPLAY(out_buf);
-    FN_VBUF_UNLOCK();
-
-    /* Hold splash for dur_ms (2000ms), aborting early if user cancels allow_disp */
-    uint32_t elapsed = 0U;
-    while (elapsed < dur_ms && G_CUTOUT->allow_disp != 0U) {
-        FN_VTASK_DELAY(50U);
-        elapsed += 50U;
-    }
-
-    /* Cleanly restore OEM layer 1 & free splash vbuf + MFC before handing over to video or idle */
-    FN_LCD_ENABLE(1, 1);
-    FN_LCD_ENABLE(0, 0);
-    FN_ENTER_CRITICAL();
-    FN_LCD_SET_SYNC(0);
-    FN_LCD_SET_SYNC(1);
-    FN_EXIT_CRITICAL();
-    FN_LCD_WAIT_VSYNC();
-    if (FN_VBUF_LOCK(50U) == 1) {
-        FN_VBUF_RELEASE(out_buf);
-        FN_VBUF_UNLOCK();
-    }
-    FN_MFC_UNINIT(mfc);
-    G_CUTOUT->video_state = 0U;
-}
-
-static void delay_checking_splash(vid_state_t *st, uint32_t total_ms) {
-    uint32_t done = 0U;
-    while (done < total_ms) {
-        play_splash_if_requested(st);
-        uint32_t step = (total_ms - done > 100U) ? 100U : (total_ms - done);
-        FN_VTASK_DELAY(step);
-        done += step;
-    }
-}
+/* Splash watermark disabled by design: keep protocol & flash layout compatible while skipping 2s hold. */
 
 static uint8_t apply_start_cfg(vid_state_t *st, const xg10_start_cfg_t *cfg, uint8_t force_reset) {
     if (cfg != (const xg10_start_cfg_t *)0) {
@@ -1060,6 +944,7 @@ static uint8_t decode_and_display_mjpeg(vid_state_t *st, uint32_t jpg_len) {
         return ERR_BAD_FRAME;
     }
     if (REG_ANIM_DONE == 0U) {
+        stop_video_session(st);
         return ERR_BUSY;
     }
 
@@ -1127,30 +1012,43 @@ static uint8_t decode_and_display_mjpeg(vid_state_t *st, uint32_t jpg_len) {
     return ERR_OK;
 }
 
-/* Periodic maintenance: splash trigger, gesture cutoff, 3s watchdog & telemetry. */
-static int32_t service_timers(int32_t sock, vid_state_t *st) {
-    /* Play 2s full-screen watermark BEFORE notifying host of allow=1 so video takes over cleanly after splash */
-    if (!st->session_active && G_CUTOUT->splash_req != 0U && G_CUTOUT->allow_disp != 0U) {
-        play_splash_if_requested(st);
-    }
-    uint32_t now = FN_XTASK_GET_TICKS();
-    uint32_t cur_allow = G_CUTOUT->allow_disp;
-    uint32_t cur_page = G_CUTOUT->cur_page;
-    if (st->session_active && (cur_allow == 0U || (uint32_t)(now - st->last_activity_tick) >= WATCHDOG_TICKS)) {
+/* Stop whichever video path is active (MJPEG session or RAM overlay H.264 display).
+ * Must ONLY be called from vid10010_task outside mod_entry callbacks (never re-entrant).
+ */
+static void stop_active_video(vid_state_t *st) {
+    if (st->session_active) {
         stop_video_session(st);
     }
-    if (st->mod_active != 0U && st->display_on != 0U &&
-        (cur_allow == 0U || (uint32_t)(now - st->last_activity_tick) >= WATCHDOG_TICKS)) {
+    if (st->mod_active != 0U && st->display_on != 0U) {
         if (st->mod_entry != (fn_mod_entry_t)0) {
             st->mod_entry(st->mod_api, MOD_OP_STOP_VIDEO, 0U, (uint8_t *)0, 0U,
                           (const uint8_t **)0, (uint32_t *)0);
         }
         hide_video_layer(st);
     }
+}
+
+static void enforce_video_guard(vid_state_t *st, uint32_t now) {
+    if (G_CUTOUT->allow_disp == 0U || REG_ANIM_DONE == 0U ||
+        (uint32_t)(now - st->last_activity_tick) >= WATCHDOG_TICKS) {
+        stop_active_video(st);
+    }
+}
+
+/* Periodic maintenance: gesture/IG-OFF cutoff, 3s watchdog & telemetry. */
+static int32_t service_timers(int32_t sock, vid_state_t *st) {
+    G_CUTOUT->splash_req = 0U;
+    uint32_t now = FN_XTASK_GET_TICKS();
+    uint32_t cur_allow = G_CUTOUT->allow_disp;
+    uint32_t cur_page = G_CUTOUT->cur_page;
+    uint8_t  cur_anim = REG_ANIM_DONE;
+    enforce_video_guard(st, now);
     if ((uint32_t)(now - st->last_telem_tick) >= TELEM_PERIOD_TICKS ||
-        cur_allow != st->last_rep_allow || cur_page != st->last_rep_page) {
+        cur_allow != st->last_rep_allow || cur_page != st->last_rep_page ||
+        cur_anim != st->last_rep_anim) {
         st->last_rep_allow = cur_allow;
         st->last_rep_page = cur_page;
+        st->last_rep_anim = cur_anim;
         int32_t sr = send_telemetry(sock, st);
         if (sr <= 0) {
             return sr;
@@ -1161,10 +1059,7 @@ static int32_t service_timers(int32_t sock, vid_state_t *st) {
 }
 
 static void check_capture_session_guard(vid_state_t *st, uint32_t now) {
-    if (st->session_active &&
-        (G_CUTOUT->allow_disp == 0U || (uint32_t)(now - st->last_activity_tick) >= WATCHDOG_TICKS)) {
-        stop_video_session(st);
-    }
+    enforce_video_guard(st, now);
 }
 
 /* Bounded TCP send with capture deadline and live gesture/watchdog enforcement.
@@ -1351,6 +1246,7 @@ static int32_t recv_exact(int32_t sock, void *fdset, vid_state_t *st,
                           uint8_t *dst, uint32_t need, uint8_t touch_activity) {
     uint8_t discard[256];
     uint32_t got = 0U;
+    uint32_t last_rx_tick = FN_XTASK_GET_TICKS();
     uint8_t guard_jpg = (touch_activity != 0U || (dst != (uint8_t *)0 && dst == st->jpg_buf)) ? 1U : 0U;
 
     while (got < need) {
@@ -1379,25 +1275,36 @@ static int32_t recv_exact(int32_t sock, void *fdset, vid_state_t *st,
                     return -1;
                 }
                 got += (uint32_t)r;
+                uint32_t rx_now = FN_XTASK_GET_TICKS();
+                last_rx_tick = rx_now;
                 if (touch_activity && st->session_active) {
-                    st->last_activity_tick = FN_XTASK_GET_TICKS();
+                    st->last_activity_tick = rx_now;
+                }
+                if (got >= need) {
+                    break;
                 }
             }
         }
         if (got == 0U) {
-            /* Idle between frames: run watchdog + 2s telemetry */
+            /* Idle between frames: run watchdog + IG-OFF guard + 2s telemetry */
             if (service_timers(sock, st) <= 0) {
                 return -1;
             }
             if (guard_jpg && (!st->session_active || st->jpg_buf != dst)) {
-                /* Session stopped (watchdog/allow_disp=0) while waiting for payload: abort to prevent UAF */
+                /* Session stopped (watchdog/allow_disp=0/IG-OFF) while waiting for payload: abort to prevent UAF */
                 return -1;
             }
         } else {
-            /* Mid-frame stall: if watchdog fires, abort recv immediately to avoid UAF on jpg_buf */
+            /* Mid-frame stall: enforce gesture/IG-OFF/watchdog for BOTH MJPEG and H.264 overlay,
+             * and abort any stalled partial packet after WATCHDOG_TICKS without RX progress.
+             */
             uint32_t now = FN_XTASK_GET_TICKS();
-            if (st->session_active && (uint32_t)(now - st->last_activity_tick) >= WATCHDOG_TICKS) {
-                stop_video_session(st);
+            enforce_video_guard(st, now);
+            if (guard_jpg && (!st->session_active || st->jpg_buf != dst)) {
+                return -1;
+            }
+            if ((uint32_t)(now - last_rx_tick) >= WATCHDOG_TICKS) {
+                stop_active_video(st);
                 return -1;
             }
         }
@@ -1431,6 +1338,9 @@ static uint8_t mod_api_present_nv12(void *ctx, uint32_t y_addr, uint32_t uv_addr
         return ERR_DISALLOWED;
     }
     if (REG_ANIM_DONE == 0U) {
+        if (st->display_on) {
+            hide_video_layer(st);
+        }
         return ERR_BUSY;
     }
     if (y_addr == 0U || uv_addr == 0U || w == 0U || h == 0U ||
@@ -1455,7 +1365,7 @@ static uint32_t mod_api_get_allow_disp(void) {
 }
 
 static void mod_api_kick_watchdog(void *ctx) {
-    if (ctx != (void *)0) {
+    if (ctx != (void *)0 && REG_ANIM_DONE != 0U) {
         ((vid_state_t *)ctx)->last_activity_tick = FN_XTASK_GET_TICKS();
     }
 }
@@ -1751,7 +1661,7 @@ static void vid10010_task(void *param) {
         if (FN_NCM_CONNECT_HOST(sock, XG10_PORT) != 0) {
             FN_FR_CLOSE(sock);
             FN_FR_DELETE_SET(fdset);
-            delay_checking_splash(&st, 2000U);
+            FN_VTASK_DELAY(2000U);
             continue;
         }
 
@@ -1761,7 +1671,7 @@ static void vid10010_task(void *param) {
         if (FN_FR_SETSOCKOPT(sock, 0, FR_SO_SNDTIMEO, &snd_to, 4U) != 0) {
             FN_FR_CLOSE(sock);
             FN_FR_DELETE_SET(fdset);
-            delay_checking_splash(&st, 2000U);
+            FN_VTASK_DELAY(2000U);
             continue;
         }
         FN_FR_FD_SET(sock, fdset, FR_EV_READ | FR_EV_EXCEPT);
@@ -1771,6 +1681,7 @@ static void vid10010_task(void *param) {
         st.last_activity_tick = st.last_telem_tick;
         st.last_rep_allow = G_CUTOUT->allow_disp;
         st.last_rep_page = G_CUTOUT->cur_page;
+        st.last_rep_anim = REG_ANIM_DONE;
 
         if (send_telemetry(sock, &st) > 0) {
             for (;;) {
@@ -1875,7 +1786,7 @@ static void vid10010_task(void *param) {
                         stop_video_session(&st);
                         err = ERR_OK;
                     } else if (hdr.msg_type == MSG_PING) {
-                        if (st.session_active) {
+                        if (st.session_active && REG_ANIM_DONE != 0U) {
                             st.last_activity_tick = FN_XTASK_GET_TICKS();
                         }
                         err = ERR_OK;
@@ -1885,22 +1796,15 @@ static void vid10010_task(void *param) {
                         } else if (sg.enable == 0U) {
                             G_CUTOUT->allow_disp = 0U;
                             G_CUTOUT->splash_req = 0U;
-                            if (st.mod_active != 0U && st.display_on != 0U && st.mod_entry != (fn_mod_entry_t)0) {
-                                st.mod_entry(st.mod_api, MOD_OP_STOP_VIDEO, 0U, (uint8_t *)0, 0U,
-                                             (const uint8_t **)0, (uint32_t *)0);
-                            }
+                            stop_active_video(&st);
                             stop_video_session(&st);
                             err = ERR_OK;
                         } else if (REG_ANIM_DONE == 0U) {
                             err = ERR_BUSY;
                         } else {
+                            /* Accept play_splash=0|1 for host backwards compatibility, but never block 2s on splash. */
                             G_CUTOUT->allow_disp = 1U;
-                            if (sg.play_splash != 0U && !st.session_active && !st.display_on) {
-                                G_CUTOUT->splash_req = 1U;
-                                play_splash_if_requested(&st);
-                            } else {
-                                G_CUTOUT->splash_req = 0U;
-                            }
+                            G_CUTOUT->splash_req = 0U;
                             err = ERR_OK;
                         }
                     }
@@ -1936,7 +1840,7 @@ static void veh10011_task(void *param) {
 
     for (;;) {
         int32_t sock = FN_FR_SOCKET(FR_AF_INET, FR_SOCK_STREAM, FR_IPPROTO_TCP);
-        if (sock < 0) {
+        if (sock == 0 || sock == -1) {
             FN_VTASK_DELAY(2000U);
             continue;
         }
@@ -1944,7 +1848,9 @@ static void veh10011_task(void *param) {
         FN_NCM_CFG_SOCK(sock);
 
         uint32_t rcv_to = 500U;
+        uint32_t snd_to = 500U;
         FN_FR_SETSOCKOPT(sock, 0, FR_SO_RCVTIMEO, &rcv_to, (uint32_t)sizeof(rcv_to));
+        FN_FR_SETSOCKOPT(sock, 0, FR_SO_SNDTIMEO, &snd_to, (uint32_t)sizeof(snd_to));
 
         if (FN_NCM_CONNECT_HOST(sock, XG11_VEH_PORT) != 0) {
             FN_FR_CLOSE(sock);
@@ -1958,7 +1864,11 @@ static void veh10011_task(void *param) {
             FN_VTASK_DELAY(2000U);
             continue;
         }
-        FN_FR_FD_SET(sock, fdset, FR_EV_ALL);
+        /* NEVER register FR_EV_WRITE (0x02): OEM vSocketSelect immediately returns eSELECT_WRITE on
+         * established sockets with free TX space, causing Priority 2 veh10011 to busy-spin and starve
+         * all Priority <= 1 OEM tasks (awtk monitor/GPIO95/wavplay IG-OFF/ncmupdate/IDLE).
+         */
+        FN_FR_FD_SET(sock, fdset, FR_EV_READ | FR_EV_EXCEPT);
 
         struct __attribute__((packed)) {
             xg10_hdr_t     hdr;
@@ -2134,7 +2044,7 @@ void hook_subpage_update(void *prev_state, void *cur_state, void *widget) {
                     if (popcount16(mask) >= PAGE_BURST_MIN_UNIQUE) {
                         uint32_t new_allow = G_CUTOUT->allow_disp ^ 1U;
                         G_CUTOUT->allow_disp = new_allow;
-                        G_CUTOUT->splash_req = new_allow; /* Trigger 2s full-screen watermark on 0->1 only */
+                        G_CUTOUT->splash_req = 0U; /* Welcome splash disabled: switch directly without 2s hold */
                         G_CUTOUT->toggle_cnt++;
                         G_CUTOUT->toggle_tick = now;
                         G_CUTOUT->hist_len = 0U;

@@ -251,7 +251,7 @@ object ClusterHubRuntime {
     private val _persistEnabled = MutableStateFlow(true)
     val persistEnabled: StateFlow<Boolean> = _persistEnabled.asStateFlow()
 
-    private val _restoreSplash = MutableStateFlow(true)
+    private val _restoreSplash = MutableStateFlow(false)
     val restoreSplash: StateFlow<Boolean> = _restoreSplash.asStateFlow()
 
     private val _pagingAutoResume = MutableStateFlow(false)
@@ -312,7 +312,7 @@ object ClusterHubRuntime {
         _startOnBoot.value = ClusterBootReceiver.isEnabled(appContext)
         projectionPrefs = ProjectionPreferences(appContext)
         _persistEnabled.value = projectionPrefs.restoreProjection
-        _restoreSplash.value = projectionPrefs.restoreSplash
+        _restoreSplash.value = false
         _pagingAutoResume.value = projectionPrefs.pagingAutoResume
         _pagingGestureResume.value = projectionPrefs.pagingGestureResume
         _outputMode.value = projectionPrefs.outputMode
@@ -363,9 +363,11 @@ object ClusterHubRuntime {
                             reportDiagnostic("info", "投屏通道 视频=${snapshot.port10010Connected} " +
                                 "车况=${snapshot.port10011Connected} 有效=${snapshot.vehicleFresh} 会话=${snapshot.sessionReady}")
                         }
-                        if (standbyRequested && old.vehicleFresh != snapshot.vehicleFresh) {
-                            // 先清空旧的下电请求，避免主线程尚未处理断线就已经重连。
-                            if (snapshot.vehicleFresh) standbyRequested = false
+                        val powerLinkChanged =
+                            old.vehicleFresh != snapshot.vehicleFresh || old.animDone != snapshot.animDone
+                        if (standbyRequested && powerLinkChanged) {
+                            // 仅当车况有效且仪表就绪时清空旧的下电请求，避免主线程尚未处理断线/IG OFF 就提前取消待机。
+                            if (snapshot.vehicleFresh && snapshot.animDone) standbyRequested = false
                             powerHandler.post { reconcilePower() }
                         }
                         // Auto-detection often finishes after the persisted theme has loaded.
@@ -590,17 +592,19 @@ object ClusterHubRuntime {
         if (started) reconcilePower()
     }
 
-    /** 保留车况和视频端口监听。单独熄屏、有效车况下的提前下电通知都不能打断仪表。 */
+    /** 保留车况和视频端口监听。单独熄屏、有效车况且仪表仍在运行时的提前下电通知都不能打断仪表。 */
     @Synchronized
     private fun reconcilePower() {
         if (!started) return
-        val pause = standbyRequested && !_link.value.vehicleFresh
+        val link = _link.value
+        val pause = standbyRequested && (!link.vehicleFresh || !link.animDone)
         if (pause == standby) return
         standby = pause
-        // 无车况且无预览时合成器会自动休眠。保留同一个线程，避免快速唤醒时旧线程清除新帧。
+        // 无车况或仪表 IG OFF 时停止投屏并暂停耗电模块。保留同一个合成器线程，避免快速唤醒时旧线程清除新帧。
+        if (pause) runPowerAction("停止投屏") { adapter.stopSession() }
         compositor.setPreviewVisible(!pause && navPreviewActive)
         if (pause) compositor.trimMemory() else compositor.wake()
-        BootDiagnostics.record(appContext, if (pause) "车况已断开，进入待机，保留仪表监听"
+        BootDiagnostics.record(appContext, if (pause) "仪表已下电或车况断开，进入待机，保留仪表监听"
             else "退出待机，按上电偏好等待投屏")
         runPowerAction("音乐") {
             if (pause) onlineMusicClient.stop() else onlineMusicClient.start()
@@ -875,9 +879,9 @@ object ClusterHubRuntime {
     }
 
     @JvmOverloads
-    fun toggleGate(enable: Boolean, playSplash: Boolean = enable && _restoreSplash.value) {
+    fun toggleGate(enable: Boolean, playSplash: Boolean = false) {
         if (!initialized) return
-        adapter.requestGate(enable = enable, playSplash = playSplash)
+        adapter.requestGate(enable = enable, playSplash = false)
     }
 
     fun setStartOnBoot(enabled: Boolean) {
@@ -889,11 +893,11 @@ object ClusterHubRuntime {
         }
     }
 
-    fun setPersistence(enabled: Boolean, splash: Boolean) {
-        projectionPrefs.setRestoration(enabled, splash)
+    fun setPersistence(enabled: Boolean, splash: Boolean = false) {
+        projectionPrefs.setRestoration(enabled, false)
         _persistEnabled.value = enabled
-        _restoreSplash.value = splash
-        adapter.setPersistEnabled(enabled, splash)
+        _restoreSplash.value = false
+        adapter.setPersistEnabled(enabled, false)
     }
 
     fun setPagingRecovery(

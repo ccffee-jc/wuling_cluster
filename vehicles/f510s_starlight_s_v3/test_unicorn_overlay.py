@@ -172,6 +172,7 @@ class SimEnv:
         self.tx_buf = bytearray()
         self.sock_closed = 0
         self.sockopts = []
+        self.fd_sets = []
         self.ncm_cfg_calls = 0
         self.fail_win_opt = False
         self.connected = False
@@ -362,6 +363,10 @@ class SimEnv:
         return 0
 
     def _fr_fd_set(self, uc):
+        sock = uc.reg_read(UC_ARM_REG_R0)
+        fdset = uc.reg_read(UC_ARM_REG_R1)
+        bits = uc.reg_read(UC_ARM_REG_R2)
+        self.fd_sets.append((sock, fdset, bits))
         return 0
 
     def _fr_fd_clr(self, uc):
@@ -1057,6 +1062,7 @@ def main():
     assert trigger_page(4, 350) == 0
     assert trigger_page(5, 350) == 0
     assert trigger_page(0, 350) == 1
+    assert struct.unpack("<I", bytes(env.mu.mem_read(CTRL_SPLASH_REQ, 4)))[0] == 0
     assert env.subpage_calls[-1] == (prev_st, cur_st, wid)
     assert trigger_page(1, 200) == 1
     assert trigger_page(2, 900) == 1
@@ -1125,10 +1131,10 @@ def main():
     assert len(env.allocs) == 0 and env.sock_closed == 1
     print("[PASS 11/20] Isolated TCP 10011 veh10011 task (184B snapshot, delta push, 1s heartbeat, 0 heap)")
 
-    # Test 12: Embedded Style A 2.0s splash (auto Dark/Light via pkt10[+0x68]) + exact disp_mode enum
+    # Test 12: Welcome splash silently suppressed (0 splash decodes, 0 blocking 2s hold, immediate video start)
     sh_magic, dark_va, dark_len, light_va, light_len, dur_ms = struct.unpack_from("<6I", upd, FW_OFF + (SPLASH_VA - BASE_VA))
     assert sh_magic == 0x484C5053 and dur_ms == 2000 and dark_va % 64 == 0 and light_va % 64 == 0
-    for theme_val, exp_va, exp_len, label in [(1, dark_va, dark_len, "DARK"), (0, light_va, light_len, "LIGHT")]:
+    for theme_val, label in [(1, "DARK"), (0, "LIGHT")]:
         env = SimEnv(upd)
         env.mu.reg_write(UC_ARM_REG_SP, STACK_TOP)
         env.mu.reg_write(UC_ARM_REG_LR, 0x2006BFB4)
@@ -1148,13 +1154,13 @@ def main():
         env.mu.reg_write(UC_ARM_REG_R0, 0)
         env.mu.emu_start(env.task_entry[0], 0, count=60_000_000)
         assert env.crit_depth == 0
-        assert len(env.mfc_calls) == 2, f"{label}: expected splash+video decodes, got {env.mfc_calls}"
-        assert env.mfc_calls[0][0] == exp_va and env.mfc_calls[0][1] == exp_len, f"{label}: wrong splash {env.mfc_calls[0]}"
-        assert env.delay_calls.count(50) == 40
+        assert len(env.mfc_calls) == 1, f"{label}: expected video-only decode (no splash), got {env.mfc_calls}"
+        assert env.delay_calls.count(50) == 0, f"{label}: splash hold delay must not run: {env.delay_calls}"
+        assert struct.unpack("<I", bytes(env.mu.mem_read(CTRL_SPLASH_REQ, 4)))[0] == 0
         assert env.lcd_layer_en == {0: 0, 1: 1}
         assert env.vbuf_states() == (0, 0) and len(env.allocs) == 0 and len(env.mfc_handles) == 0
         assert struct.unpack("<I", bytes(env.mu.mem_read(CTRL_VIDEO_STATE, 4)))[0] == 0
-    print("[PASS 12/20] Style A 2.0s splash (auto DARK/LIGHT via pkt10[+0x68], critical SYNC, strict RO, 0 leaks)")
+    print("[PASS 12/20] Welcome splash suppressed (0 splash decodes, 0 2s hold, flash layout unchanged, 0 leaks)")
 
     # Test 13: MSG_SET_GATE (0x14) host persistence control + triple-buffer fb0/fb1/fb2 cutout & restore
     env = run_task_scenario(upd, [
@@ -1198,8 +1204,8 @@ def main():
     env.mu.emu_start(env.task_entry[0], 0, count=60_000_000)
     acks2 = [(p[2], p[3][0], p[3][1]) for p in parse_pkts(bytes(env.tx_buf)) if p[0] == MSG_ACK]
     assert acks2 == [(110, MSG_SET_GATE, 0), (111, MSG_START, 0), (112, MSG_MJPEG, 0)], acks2
-    assert len(env.mfc_calls) == 2 and env.mfc_calls[0] == (dark_va, dark_len, env.vbuf0_addr)
-    assert env.delay_calls.count(50) == 40
+    assert len(env.mfc_calls) == 1, f"MSG_SET_GATE(play_splash=1) must skip splash and only decode video: {env.mfc_calls}"
+    assert env.delay_calls.count(50) == 0
     assert env.lcd_layer_en == {0: 0, 1: 1} and env.vbuf_states() == (0, 0) and len(env.allocs) == 0
 
     env = SimEnv(upd)
@@ -1937,9 +1943,164 @@ def main():
             trace_arm_isa=True,
         )
         assert env28.executed_patch_insns > 1000 and len(env28.allocs) == 0
-    print("[PASS 28/28] Dual-CPU ISA runtime execution PASS on Cortex-A9 & Cortex-A7 (loader + relocated RAM .wmod, CPSR.T=0)")
+    print("[PASS 28/31] Dual-CPU ISA runtime execution PASS on Cortex-A9 & Cortex-A7 (loader + relocated RAM .wmod, CPSR.T=0)")
 
-    print("\nF510S_VID10010_V119_OVERLAY_UNICORN_28_OF_28_ALL_PASS")
+    # =========================================================================
+    # Power-Off Safety & Anti-Starvation Regression Tests (Tests 29-31)
+    # =========================================================================
+
+    # Test 29: veh10011 & vid10010 MUST NOT register FR_EV_WRITE (0x02) on FreeRTOS_FD_SET
+    # (prevents Priority-2 busy-spin starving OEM Priority-1 awtk monitor / GPIO95 / wavplay IG-OFF / ncmupdate / IDLE)
+    env29_veh = SimEnv(upd)
+    env29_veh.mu.reg_write(UC_ARM_REG_SP, STACK_TOP)
+    env29_veh.mu.reg_write(UC_ARM_REG_LR, 0x2006BFB4)
+    env29_veh.mu.emu_start(HOOK1_VA, 0x2006BFB4)
+    env29_veh.expected_port = 10011
+    env29_veh.tick_step = 33
+    env29_veh.rx_script = [("idle", 2), ("disconnect",)]
+    env29_veh.stop_on_delay = True
+    env29_veh.mu.reg_write(UC_ARM_REG_SP, STACK_TOP - 0x8000)
+    env29_veh.mu.reg_write(UC_ARM_REG_R0, 0)
+    env29_veh.mu.emu_start(env29_veh.tasks[1][0], 0, count=20_000_000)
+    assert env29_veh.fd_sets == [(0x22010000, 0x22020000, 0x05)], f"veh10011 bad FD_SET bits (must be READ|EXCEPT=0x05, NO WRITE=0x02): {env29_veh.fd_sets}"
+    assert (0x22010000, 0, 0, 500) in env29_veh.sockopts, f"Missing veh10011 RCVTIMEO=500: {env29_veh.sockopts}"
+    assert (0x22010000, 0, 1, 500) in env29_veh.sockopts, f"Missing veh10011 SNDTIMEO=500: {env29_veh.sockopts}"
+
+    env29_vid = run_task_scenario(upd, [("disconnect",)], allow_init=0)
+    assert env29_vid.fd_sets == [(0x22010000, 0x22020000, 0x05)], f"vid10010 bad FD_SET bits: {env29_vid.fd_sets}"
+    print("[PASS 29/31] veh10011 & vid10010 FD_SET=0x05 (no eSELECT_WRITE busy-spin) + veh10011 SNDTIMEO=500")
+
+    # Test 30: IG-OFF (REG_ANIM_DONE 1->0) immediately restores Layer 1 for BOTH MJPEG and H.264 overlay,
+    # blocks PING from extending watchdog, and immediately pushes telemetry with anim_done=0
+    mid30a = []
+    env30a = run_task_scenario(
+        upd,
+        [
+            ("push", pack_pkt(MSG_START, 900)),
+            ("push", pack_pkt(MSG_MJPEG, 901, fake_jpg1, flags=FLAG_WANT_ACK)),
+            ("check", lambda e: mid30a.append(("mjpeg_on", dict(e.lcd_layer_en)))),
+            # IG OFF clears REG_ANIM_DONE (0x22080108) -> 0
+            ("mem_write", 0x22080108, b"\x00"),
+            # Even if a PING arrives before idle, service_timers right after PING stops session & pushes anim_done=0 telemetry
+            ("push", pack_pkt(MSG_PING, 902)),
+            ("idle", 1),
+            ("check", lambda e: mid30a.append(("after_igoff", dict(e.lcd_layer_en), e.vbuf_states(), len(e.allocs), len(e.mfc_handles)))),
+            ("disconnect",),
+        ],
+        allow_init=1,
+    )
+    assert mid30a[0] == ("mjpeg_on", {0: 1, 1: 0}), mid30a
+    assert mid30a[1] == ("after_igoff", {0: 0, 1: 1}, (0, 0), 0, 0), mid30a
+    telems30a = [p[3] for p in parse_pkts(bytes(env30a.tx_buf)) if p[0] == MSG_TELEM]
+    assert len(telems30a) >= 2 and telems30a[0][52] == 1 and telems30a[-1][52] == 0, f"Expected immediate anim_done=0 telemetry: {[t[52] for t in telems30a]}"
+
+    # 30a-2) MJPEG frame arriving right when REG_ANIM_DONE dropped to 0 stops session immediately & returns ERR_BUSY(3)
+    mid30a2 = []
+    env30a2 = run_task_scenario(
+        upd,
+        [
+            ("push", pack_pkt(MSG_START, 905)),
+            ("push", pack_pkt(MSG_MJPEG, 906, fake_jpg1, flags=FLAG_WANT_ACK)),
+            ("mem_write", 0x22080108, b"\x00"),
+            ("push", pack_pkt(MSG_MJPEG, 907, fake_jpg2, flags=FLAG_WANT_ACK)),
+            ("check", lambda e: mid30a2.append((dict(e.lcd_layer_en), e.vbuf_states(), len(e.allocs)))),
+            ("disconnect",),
+        ],
+        allow_init=1,
+    )
+    acks30a2 = {p[2]: (p[3][0], p[3][1]) for p in parse_pkts(bytes(env30a2.tx_buf)) if p[0] == MSG_ACK}
+    assert acks30a2[907] == (MSG_MJPEG, 3), f"Expected ERR_BUSY(3) on anim_done=0 MJPEG: {acks30a2}"
+    assert mid30a2 == [({0: 0, 1: 1}, (0, 0), 0)], mid30a2
+
+    # 30b) H.264 overlay active -> REG_ANIM_DONE drops 1->0 -> present_nv12 hides Layer 0 & returns ERR_BUSY,
+    # service_timers calls MOD_OP_STOP_VIDEO & pushes anim_done=0 telemetry, MOD_OP_PING does NOT keep display alive
+    mid30b = []
+    env30b = run_task_scenario(
+        upd,
+        [
+            ("push", pack_pkt(MSG_MOD_ALLOC, 910, struct.pack("<II", smoke_meta["mem_size"], 4096))),
+            ("check", make_upload_callback(910, 7, after_pkts=[
+                pack_pkt(MSG_MOD_CALL, 920, struct.pack("<II", SMOKE_OP_FAKE_NV12, 0) + nv12_addrs),
+            ])),
+            ("check", lambda e: mid30b.append(("h264_on", dict(e.lcd_layer_en)))),
+            # IG OFF clears REG_ANIM_DONE -> 0; host sends another frame + ping
+            ("mem_write", 0x22080108, b"\x00"),
+            ("push", pack_pkt(MSG_MOD_CALL, 921, struct.pack("<II", SMOKE_OP_FAKE_NV12, 0) + nv12_addrs)),
+            ("check", lambda e: mid30b.append(("after_frame_igoff", dict(e.lcd_layer_en)))),
+            # Re-test idle cutoff when no frame arrives after IG OFF (only MOD_OP_PING)
+            ("mem_write", 0x22080108, b"\x01"),
+            ("push", pack_pkt(MSG_MOD_CALL, 922, struct.pack("<II", SMOKE_OP_FAKE_NV12, 0) + nv12_addrs)),
+            ("check", lambda e: mid30b.append(("h264_on2", dict(e.lcd_layer_en)))),
+            ("mem_write", 0x22080108, b"\x00"),
+            ("push", pack_pkt(MSG_MOD_CALL, 923, struct.pack("<II", MOD_OP_PING, 0))),
+            ("idle", 1),
+            ("check", lambda e: mid30b.append(("after_ping_igoff", dict(e.lcd_layer_en)))),
+            ("push", pack_pkt(MSG_MOD_CALL, 924, struct.pack("<II", MOD_OP_PING, 0))),
+            ("push", pack_pkt(MSG_MOD_UNLOAD, 925)),
+            ("disconnect",),
+        ],
+        allow_init=1,
+    )
+    pkts30b = parse_pkts(bytes(env30b.tx_buf))
+    acks30b = {p[2]: (p[3][0], p[3][1]) for p in pkts30b if p[0] == MSG_ACK}
+    assert acks30b[920] == (MSG_MOD_CALL, 0)
+    assert acks30b[921] == (MSG_MOD_CALL, 3), f"Expected ERR_BUSY(3) on present_nv12 when anim_done=0: {acks30b[921]}"
+    assert acks30b[922] == (MSG_MOD_CALL, 0)
+    assert mid30b[0] == ("h264_on", {0: 1, 1: 0}), mid30b
+    assert mid30b[1] == ("after_frame_igoff", {0: 0, 1: 1}), mid30b
+    assert mid30b[2] == ("h264_on2", {0: 1, 1: 0}), mid30b
+    assert mid30b[3] == ("after_ping_igoff", {0: 0, 1: 1}), mid30b
+    ping30b = [struct.unpack("<8I", p[3]) for p in pkts30b if p[0] == MSG_MOD_DATA and p[2] == 924][0]
+    assert ping30b[4] >= 1, f"Expected MOD_OP_STOP_VIDEO called on IG-OFF, got stop_cnt={ping30b[4]}"
+    telems30b = [p[3] for p in pkts30b if p[0] == MSG_TELEM]
+    assert any(t[52] == 0 for t in telems30b), "Expected immediate anim_done=0 telemetry in H.264 mode"
+    assert len(env30b.allocs) == 0
+    print("[PASS 30/31] IG-OFF (REG_ANIM_DONE 1->0) immediate Layer 1 restore + PING guard + immediate telemetry (MJPEG & H.264)")
+
+    # Test 31: H.264 overlay mid-frame TCP stall (recv_exact got>0 && got<need) watchdog abort & immediate IG-OFF/allow_disp=0 cutoff
+    # 31a) Partial MSG_MOD_CALL payload stalls >3s while H.264 is displaying -> MUST fire STOP_VIDEO, restore Layer 1, close socket, 0 leaks
+    partial_mod_hdr = struct.pack("<IBBHIII", XG10_MAGIC, 1, MSG_MOD_CALL, 0, 950, 4096, 0)
+    env31a = run_task_scenario(
+        upd,
+        [
+            ("push", pack_pkt(MSG_MOD_ALLOC, 940, struct.pack("<II", smoke_meta["mem_size"], 4096))),
+            ("check", make_upload_callback(940, 11, after_pkts=[
+                pack_pkt(MSG_MOD_CALL, 945, struct.pack("<II", SMOKE_OP_FAKE_NV12, 0) + nv12_addrs),
+            ])),
+            # Send header + only 100 bytes of 4096-byte payload, then stall >3s (no FIN/RST)
+            ("push", partial_mod_hdr + b"\x11" * 100),
+            ("tick", 3100),
+            ("idle", 1),
+        ],
+        allow_init=1,
+    )
+    assert env31a.sock_closed == 1, "Mid-frame H.264 stall must abort recv_exact and close socket"
+    assert env31a.lcd_layer_en == {0: 0, 1: 1}, f"Mid-frame H.264 stall left Layer 0 ON: {env31a.lcd_layer_en}"
+    assert len(env31a.allocs) == 0, f"Mid-frame H.264 stall leaked heap: {env31a.allocs}"
+
+    # 31b) Mid-packet IG-OFF (REG_ANIM_DONE -> 0) hides Layer 0 IMMEDIATELY (<3s) before stall watchdog closes socket
+    mid31b = []
+    env31b = run_task_scenario(
+        upd,
+        [
+            ("push", pack_pkt(MSG_MOD_ALLOC, 960, struct.pack("<II", smoke_meta["mem_size"], 4096))),
+            ("check", make_upload_callback(960, 12, after_pkts=[
+                pack_pkt(MSG_MOD_CALL, 965, struct.pack("<II", SMOKE_OP_FAKE_NV12, 0) + nv12_addrs),
+            ])),
+            ("push", partial_mod_hdr + b"\x22" * 100),
+            ("mem_write", 0x22080108, b"\x00"),
+            ("idle", 2),
+            ("check", lambda e: mid31b.append(("mid_pkt_igoff", dict(e.lcd_layer_en), e.sock_closed))),
+            ("tick", 3100),
+            ("idle", 1),
+        ],
+        allow_init=1,
+    )
+    assert mid31b == [("mid_pkt_igoff", {0: 0, 1: 1}, 0)], f"Expected immediate Layer 1 restore mid-packet before 3s disconnect: {mid31b}"
+    assert env31b.sock_closed == 1 and env31b.lcd_layer_en == {0: 0, 1: 1} and len(env31b.allocs) == 0
+    print("[PASS 31/31] H.264 overlay mid-frame stall 3s abort + immediate mid-packet IG-OFF Layer 1 restore (0 leaks)")
+
+    print("\nF510S_VID10010_V119_OVERLAY_UNICORN_31_OF_31_ALL_PASS")
 
 
 if __name__ == "__main__":

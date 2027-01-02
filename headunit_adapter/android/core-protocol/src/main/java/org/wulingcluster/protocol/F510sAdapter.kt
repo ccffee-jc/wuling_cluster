@@ -82,7 +82,7 @@ class F510sAdapter(
 
     // 持久化记忆策略（断连不覆盖，下次上电 anim_done=1 自动恢复）
     @Volatile private var persistGateEnabled = true
-    @Volatile private var restoreWithSplash = true
+    @Volatile private var restoreWithSplash = false
     @Volatile private var desiredGateOn = true
     @Volatile private var gateRestoreSentThisConn = false
     @Volatile private var gateSplashInFlight = false
@@ -875,14 +875,18 @@ class F510sAdapter(
                                 ) {
                                     if (activeSession != null)
                                         listener.onProtocolLog("warn", "视频会话 仪表已退出显示")
-                                    decodedRate.reset()
-                                    videoGate.reset()
-                                    resetPageBursts()
-                                    startRequest = null
-                                    startIsH264 = false
-                                    activeSession = null
-                                    activeSessionIsH264 = false
-                                    window = null
+                                    if (!t.animDone && t.videoState != 0 && (activeSession != null || startRequest != null)) {
+                                        stopSession()
+                                    } else {
+                                        decodedRate.reset()
+                                        videoGate.reset()
+                                        resetPageBursts()
+                                        startRequest = null
+                                        startIsH264 = false
+                                        activeSession = null
+                                        activeSessionIsH264 = false
+                                        window = null
+                                    }
                                 }
                                 seenFirstTelemThisConn = true
                                 updateLink {

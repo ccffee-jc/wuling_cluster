@@ -353,4 +353,57 @@ class DisplaySafetyTest {
             adapter.stop()
         }
     }
+
+    @Test
+    fun animDoneDropWithActiveVideoSendsStopSession() {
+        val ports =
+            ServerSocket(0).use { a -> ServerSocket(0).use { b -> a.localPort to b.localPort } }
+        val adapter =
+            F510sAdapter(
+                ports.first,
+                ports.second,
+                object : VehicleAdapterListener {
+                    override fun onLinkChanged(snapshot: ClusterLinkSnapshot) {}
+
+                    override fun onVehicleState(state: StandardVehicleState) {}
+
+                    override fun onPageKeyEvent(prevPage: Int, newPage: Int, direction: Int) {}
+
+                    override fun onProtocolLog(level: String, message: String) {}
+                },
+            )
+        adapter.start()
+        try {
+            connect(ports.first).use { video ->
+                val input = DataInputStream(video.getInputStream())
+                val hello = ByteBuffer.allocate(56).order(ByteOrder.LITTLE_ENDIAN)
+                hello.putShort(0, 1280).putShort(2, 480).put(52, 1).put(53, 0x80.toByte())
+                video.write(Xg10Protocol.MSG_HELLO_TELEMETRY, 1, hello.array())
+                waitFor { adapter.currentLink().animDone }
+                connect(ports.second).use { telemetry ->
+                    telemetry.vehicle(100)
+                    waitFor { adapter.currentSample() != null }
+                    val sample = adapter.currentSample()!!
+                    adapter.prepareSession(
+                        VideoWindow(ClusterOutputMode.FULL_THEME, 0, 0, 1280, 480),
+                        sample,
+                    )
+                    val start = Xg10Protocol.readFrame(input)
+                    assertEquals(Xg10Protocol.MSG_START_SESSION, start.msgType)
+                    video.ack(start)
+                    waitFor { adapter.currentLink().sessionReady }
+
+                    // Simulate IG OFF (animDone=0) while older firmware still reports videoState=2
+                    hello.put(52, 0).put(53, (0x80 or 2).toByte())
+                    video.write(Xg10Protocol.MSG_HELLO_TELEMETRY, 2, hello.array())
+                    val stop = Xg10Protocol.readFrame(input)
+                    assertEquals(Xg10Protocol.MSG_STOP_SESSION, stop.msgType)
+                    video.ack(stop)
+                    waitFor { !adapter.currentLink().animDone && !adapter.currentLink().sessionReady }
+                }
+            }
+        } finally {
+            adapter.stop()
+        }
+    }
 }

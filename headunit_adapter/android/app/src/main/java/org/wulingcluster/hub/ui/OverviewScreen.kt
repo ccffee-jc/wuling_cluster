@@ -1503,7 +1503,6 @@ private fun SettingsHub(
     var tab by rememberSaveable { mutableIntStateOf(if (showSource) 2 else 0) }
     val startOnBoot by Hub.startOnBoot.collectWhileStarted()
     val persist by Hub.persistEnabled.collectWhileStarted()
-    val splash by Hub.restoreSplash.collectWhileStarted()
     val autoResume by Hub.pagingAutoResume.collectWhileStarted()
     val gestureResume by Hub.pagingGestureResume.collectWhileStarted()
     val safetyOverlay by Hub.safetyOverlay.collectWhileStarted()
@@ -1528,8 +1527,7 @@ private fun SettingsHub(
                     ThemeModeSelector(themeMode, onThemeMode)
                     Toggle("开机自启动", startOnBoot, Hub::setStartOnBoot)
                     Text("开机或休眠唤醒后在后台启动仪表服务。可在「连接诊断 → 开机与唤醒」查看记录。", color = BizColors.TextSecondary)
-                    Toggle("上电恢复投屏", persist) { Hub.setPersistence(it, splash) }
-                    Toggle("恢复时显示欢迎画面", splash) { Hub.setPersistence(persist, it) }
+                    Toggle("上电恢复投屏", persist) { Hub.setPersistence(it) }
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("五连翻返回原车后", color = BizColors.TextPrimary, fontWeight = FontWeight.SemiBold)
                         Toggle("停止翻页 5 秒后自动恢复投屏", autoResume) {

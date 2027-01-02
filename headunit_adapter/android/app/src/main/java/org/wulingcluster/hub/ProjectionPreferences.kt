@@ -62,10 +62,10 @@ internal class ProjectionPreferences(private val prefs: SharedPreferences) {
     }
 
     val restoreProjection get() = prefs.getBoolean("restore_projection", true)
-    val restoreSplash get() = prefs.getBoolean("restore_splash", true)
+    val restoreSplash get() = false
 
-    fun setRestoration(enabled: Boolean, splash: Boolean) {
-        prefs.edit().putBoolean("restore_projection", enabled).putBoolean("restore_splash", splash).apply()
+    fun setRestoration(enabled: Boolean, splash: Boolean = false) {
+        prefs.edit().putBoolean("restore_projection", enabled).putBoolean("restore_splash", false).apply()
     }
 
     val pagingAutoResume get() = prefs.getBoolean("paging_auto_resume", false)
