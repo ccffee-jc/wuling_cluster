@@ -50,3 +50,4 @@ __pycache__/
 /wuling_theme_repository/
 theme_repository*.tar*
 wuling_theme_repository*.tar*
+.mimosa/
