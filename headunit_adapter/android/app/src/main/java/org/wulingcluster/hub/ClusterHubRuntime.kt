@@ -22,6 +22,7 @@ import android.os.Binder
 import org.wulingcluster.sdk.VideoChannel
 import org.wulingcluster.theme.ClusterComponent
 import org.wulingcluster.theme.NavDirectionDiagnostics
+import org.wulingcluster.theme.NavTrafficLightDiagnostics
 import org.wulingcluster.theme.StagedThemeImport
 import org.wulingcluster.navmap.dji.DjiNavMapController
 import org.wulingcluster.hub.music.online.OnlineMusicDataSource
@@ -141,6 +142,7 @@ object ClusterHubRuntime {
     lateinit var compositor: ClusterCompositorEngine
         private set
     private val navDirections = NavDirectionDiagnostics()
+    private val navLights = NavTrafficLightDiagnostics()
     private lateinit var diagnostics: ClusterDiagnostics
     lateinit var onlineMusicClient: OnlineMusicDataSource
         private set
@@ -452,8 +454,12 @@ object ClusterHubRuntime {
                             "mode=${snapshot.mode} trafficLight=$tl camera=$cam guide=${snapshot.guide != null}")
                     }
                 }
-                navDirections.onSnapshot(snapshot, SystemClock.elapsedRealtime())?.let {
+                val nowElapsedMs = SystemClock.elapsedRealtime()
+                navDirections.onSnapshot(snapshot, nowElapsedMs)?.let {
                     reportDiagnostic("info", it)
+                }
+                navLights.onSnapshot(snapshot, nowElapsedMs)?.let { line ->
+                    runCatching { android.util.Log.d("ClusterNavLightRender", line) }
                 }
                 if (::djiNavMap.isInitialized) {
                     djiNavMap.onNavSnapshot(snapshot)

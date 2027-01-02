@@ -13,6 +13,7 @@ import org.wulingcluster.sdk.NavLaneData
 import org.wulingcluster.sdk.NavLaneItem
 import org.wulingcluster.sdk.NavLocationData
 import org.wulingcluster.sdk.NavMode
+import org.wulingcluster.sdk.NavTrafficLightData
 import org.wulingcluster.sdk.StandardVehicleState
 
 class AmapNavStateReducerTest {
@@ -2166,6 +2167,55 @@ class AmapNavStateReducerTest {
         assertNull(s.trafficLight)
         assertNull(reducer.onTick(1_400L))
         assertNull(reducer.currentSnapshot().trafficLight)
+    }
+
+    @Test
+    fun untimedGreenTtlStaysBoundedAndConsistentAcrossSingleAndGroupedItems() {
+        assertTrue(
+            "无读秒绿灯 TTL 必须不大于红绿灯断流上限",
+            NavTrafficLightData.UNTIMED_GREEN_TTL_MS <= AmapNavStateReducer.TTL_TRAFFIC_LIGHT_MS,
+        )
+        assertEquals(3_000L, NavTrafficLightData.UNTIMED_GREEN_TTL_MS)
+
+        // 1. 列表形态无秒绿灯：3s 准时过期
+        val groupedReducer = AmapNavStateReducer()
+        groupedReducer.applyEvent(
+            AmapNavProtocolParser.parseAidlJson("""{"protocolId":30200,"data":{"EXTRA_STATE":24}}""")!!,
+            500L,
+        )
+        val groupedUntimed = AmapNavProtocolParser.parseAidlJson(
+            """{"protocolId":80189,"data":{"trafficLightInfos":[
+                {"dir":4,"trafficLightStatus":4,"redLightCountDownSeconds":0,"greenLightLastSecond":0,"waitRound":0}
+            ]}}""",
+        ) as ParsedNavEvent.TrafficLightUpdate
+        val g1 = groupedReducer.applyEvent(groupedUntimed, 1_000L)
+        assertNotNull(g1.trafficLight)
+        assertEquals(4_000L, g1.trafficLight!!.expiresAtElapsedMs)
+        assertTrue(g1.trafficLight!!.isUntimedGreenActive(3_999L, g1.trafficLight!!.items.single()))
+        assertNull(groupedReducer.onTick(4_000L)!!.trafficLight)
+
+        // 2. 单灯形态无秒绿灯：同样 3s 准时过期，与列表形态一致
+        val singleReducer = AmapNavStateReducer()
+        singleReducer.applyEvent(
+            AmapNavProtocolParser.parseAidlJson("""{"protocolId":30200,"data":{"EXTRA_STATE":24}}""")!!,
+            500L,
+        )
+        val singleUntimed = ParsedNavEvent.TrafficLightUpdate(
+            source = NavChannelSource.AIDL,
+            protocolId = AmapNavProtocolParser.PROTO_TRAFFIC_LIGHT,
+            light = NavTrafficLightData(
+                dir = 2,
+                status = 2,
+                redCountDownSec = 0,
+                greenLastSec = 0,
+                greenWithoutCountdown = true,
+            ),
+        )
+        val s1 = singleReducer.applyEvent(singleUntimed, 1_000L)
+        assertNotNull(s1.trafficLight)
+        assertEquals(4_000L, s1.trafficLight!!.expiresAtElapsedMs)
+        assertTrue(s1.trafficLight!!.isUntimedGreenActive(3_999L))
+        assertNull(singleReducer.onTick(4_000L)!!.trafficLight)
     }
 
     private fun guideEvent(

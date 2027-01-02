@@ -3,8 +3,11 @@ package org.wulingcluster.theme
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.wulingcluster.sdk.ClusterNavSnapshot
 import org.wulingcluster.sdk.NavCameraAlertData
 import org.wulingcluster.sdk.NavGuideData
 import org.wulingcluster.sdk.NavMode
@@ -706,5 +709,98 @@ class F510sNavWidgetLayoutTest {
             NavCameraAlertData(active = true, cameraType = 7, distanceMeters = 0,
                 intervalDistance = 8000, averageSpeed = 72))
         assertTrue(text, text.contains("8.0") || text.contains("8000") || text.contains("8"))
+    }
+
+    @Test
+    fun uTurnMatchesDedicatedUTurnLightWithoutBorrowingOtherDirections() {
+        val out = NavDisplayLight()
+        val uTurnLeft = NavVisualGuidance(NavTurnGlyph.U_TURN_LEFT, null, -1, 0f)
+        val uTurnRight = NavVisualGuidance(NavTurnGlyph.U_TURN_RIGHT, null, -1, 0f)
+
+        // 路口包含直行绿(2)与掉头红(4)：掉头导航必须精准选中掉头红，绝不被直行绿抢占
+        val withUTurn = NavTrafficLightData(
+            anchorElapsedMs = 1_000L,
+            expiresAtElapsedMs = 6_000L,
+            items = listOf(
+                NavTrafficLightItem(dir = 2, status = 2, greenLastSec = 18),
+                NavTrafficLightItem(dir = 4, status = 1, redCountDownSec = 25, waitRound = 2),
+            ),
+        )
+        for (guidance in listOf(uTurnLeft, uTurnRight)) {
+            assertTrue(Logic.resolveDisplayTrafficLight(withUTurn, guidance, NavMode.NAVIGATING, 2_000L, out))
+            assertEquals(4, out.dir)
+            assertEquals(NavSignalPhase.RED, out.phase)
+            assertEquals(24, out.remainingSec)
+            assertEquals(2, out.waitRound)
+            assertTrue(out.directionTrusted)
+            assertFalse(out.showDirection)
+        }
+
+        // 路口无掉头灯且存在多异向活跃灯（直行绿 + 左转红）：拒绝借用异向灯误导放行
+        val withoutUTurn = NavTrafficLightData(
+            anchorElapsedMs = 1_000L,
+            expiresAtElapsedMs = 6_000L,
+            items = listOf(
+                NavTrafficLightItem(dir = 2, status = 2, greenLastSec = 18),
+                NavTrafficLightItem(dir = 1, status = 1, redCountDownSec = 25),
+            ),
+        )
+        assertFalse(Logic.resolveDisplayTrafficLight(withoutUTurn, uTurnLeft, NavMode.NAVIGATING, 2_000L, out))
+    }
+
+    @Test
+    fun trafficLightDiagnosticsEmitsOnlyOnStateTransitionWithHiddenReasons() {
+        val diag = NavTrafficLightDiagnostics()
+
+        // 初始待机/无灯不输出冗余日志
+        assertNull(diag.onSnapshot(ClusterNavSnapshot(mode = NavMode.STANDBY), 1_000L))
+
+        // 巡航多灯：首次输出，倒计时递减但状态不变时不重复刷屏
+        val cruiseSnap = ClusterNavSnapshot(
+            mode = NavMode.CRUISE,
+            trafficLight = NavTrafficLightData(
+                anchorElapsedMs = 1_000L,
+                expiresAtElapsedMs = 6_000L,
+                items = listOf(
+                    NavTrafficLightItem(dir = 1, status = 1, redCountDownSec = 20),
+                    NavTrafficLightItem(dir = 2, status = 2, greenLastSec = 10),
+                ),
+            ),
+        )
+        val cruiseLine = diag.onSnapshot(cruiseSnap, 2_000L)
+        assertNotNull(cruiseLine)
+        assertTrue(cruiseLine!!, cruiseLine.contains("mode=CRUISE") && cruiseLine.contains("count=2") && cruiseLine.contains("reason=ok"))
+        assertNull("同状态推进秒数不应刷屏", diag.onSnapshot(cruiseSnap, 3_000L))
+
+        // 导航态无方向引导 + 多异向活跃灯：明确标注 multi_dir_ambiguous
+        val ambiguousNav = ClusterNavSnapshot(
+            mode = NavMode.NAVIGATING,
+            guide = NavGuideData(turnIcon = 0, newTurnIcon = 0, expiresAtElapsedMs = 10_000L),
+            trafficLight = cruiseSnap.trafficLight,
+        )
+        val ambiguousLine = diag.onSnapshot(ambiguousNav, 3_500L)
+        assertNotNull(ambiguousLine)
+        assertTrue(ambiguousLine!!, ambiguousLine.contains("shown=false") && ambiguousLine.contains("reason=multi_dir_ambiguous"))
+
+        // 同向灯色冲突：明确标注 same_dir_conflict
+        val conflictNav = ambiguousNav.copy(
+            trafficLight = NavTrafficLightData(
+                anchorElapsedMs = 3_000L,
+                expiresAtElapsedMs = 8_000L,
+                items = listOf(
+                    NavTrafficLightItem(dir = 2, status = 1, redCountDownSec = 10),
+                    NavTrafficLightItem(dir = 2, status = 2, greenLastSec = 10),
+                ),
+            ),
+        )
+        val conflictLine = diag.onSnapshot(conflictNav, 4_000L)
+        assertNotNull(conflictLine)
+        assertTrue(conflictLine!!, conflictLine.contains("shown=false") && conflictLine.contains("reason=same_dir_conflict"))
+
+        // 清灯空态仅在跃迁时输出一次
+        val clearedLine = diag.onSnapshot(ClusterNavSnapshot(mode = NavMode.NAVIGATING, trafficLight = null), 4_500L)
+        assertNotNull(clearedLine)
+        assertTrue(clearedLine!!, clearedLine.contains("shown=false") && clearedLine.contains("reason=empty"))
+        assertNull(diag.onSnapshot(ClusterNavSnapshot(mode = NavMode.NAVIGATING, trafficLight = null), 5_000L))
     }
 }

@@ -850,7 +850,9 @@ private class NavMapSession(private val localTime: () -> ZonedDateTime) {
             return nowElapsedMs + minOf(TTL_TRAFFIC_LIGHT_MS, groupTtlMs)
         }
         if (light.status == 3) return nowElapsedMs + TTL_TRAFFIC_LIGHT_MS
-        if (light.isUntimedGreen()) return nowElapsedMs + NavTrafficLightData.UNTIMED_GREEN_TTL_MS
+        if (light.isUntimedGreen()) {
+            return nowElapsedMs + minOf(TTL_TRAFFIC_LIGHT_MS, NavTrafficLightData.UNTIMED_GREEN_TTL_MS)
+        }
         val baseSec = when (light.status) {
             0 -> 0
             1, 4 -> light.redCountDownSec

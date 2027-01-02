@@ -132,9 +132,9 @@ data class NavTrafficLightData(
         greenWithoutCountdown && status == 2 && redCountDownSec == 0 && greenLastSec == 0
 
     companion object {
-        // 与桥侧 LayerLightSession.UNTIMED_GREEN_SILENCE_HOLD_MS(10s) 对齐，
-        // 避免无秒数绿灯断流时 Hub 3s 先撤销造成仪表灯空窗（D05）。
-        const val UNTIMED_GREEN_TTL_MS = 10_000L
+        // 无读秒绿灯缺少倒计时兜底，须严格短于 Reducer 的 5s 红绿灯断流超时（TTL_TRAFFIC_LIGHT_MS）；
+        // 桥侧静默保持期应以 1Hz 心跳续发刷新 anchorElapsedMs，避免断流时残留假绿灯。
+        const val UNTIMED_GREEN_TTL_MS = 3_000L
     }
 
     // 混合灯组里，长倒计时不能延长另一个方向的无秒绿灯。

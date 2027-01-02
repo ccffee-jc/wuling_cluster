@@ -5,7 +5,6 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.util.Log
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.cos
@@ -646,9 +645,9 @@ object F510sAmapNavVectorLogic {
     /**
      * 80189 多灯逐项独立计时，按可信方向选出唯一展示项：
      * - 过期返回 false；
-     * - 导航态且 `guidance.trusted` 且非掉头时推导期望方向（1=左 / 2=直行 / 3=右），同向无冲突匹配则 `directionTrusted=true, showDirection=false`；
-     * - 不可信/掉头/无本向匹配：仅接受唯一有效方向并附带箭头。巡航灯组由 [NavCruiseLights] 逐向裁决。
-     * - 同向灯色冲突或多异向活跃灯无法唯一裁决时返回 false，绝不按首项误导放行；
+     * - 导航态且 `guidance.trusted` 时推导期望方向（1=左 / 2=直行 / 3=右 / 4=掉头），同向无冲突匹配则 `directionTrusted=true, showDirection=false`；
+     * - 不可信/环岛/无本向匹配：仅接受唯一有效方向并附带箭头。巡航灯组由 [NavCruiseLights] 逐向裁决。
+     * - 同向灯色冲突或多异向活跃灯无法唯一裁决时返回 false，绝不按首项或直行优先误导放行；
      * - 黄灯 `status == 3` 放行展示（`phase=YELLOW, remainingSec=0, waitRound=0`）。
      */
     fun resolveDisplayTrafficLight(
@@ -676,29 +675,26 @@ object F510sAmapNavVectorLogic {
                 }
             }
 
-            // 2. 单灯显示区域无法表达多个异向灯：改为「本向优先唯一裁决 + 明确显示转向箭头」，
-            //    替代原整组 return false（原逻辑在导航态 expectedDir 不可信且多向活跃时造成仪表黑窗/丢灯）。
-            //    优先级：直行(2) > 左转(1) > 右转(3) > 其它(4)；同向灯色冲突时顺延下一方向。
-            val activeDirs = LinkedHashSet<Int>()
+            // 2. 单灯显示区域无法表达多个异向灯，禁止任取一个作为放行依据。
+            var uniqueDir = 0
             for (i in 0 until items.size) {
                 val item = items[i]
                 if (item.dir !in 1..4) continue
-                if (resolveItemPhase(light, item, nowElapsedMs, mode) != NavSignalPhase.NONE) {
-                    activeDirs.add(item.dir)
+                val phase = resolveItemPhase(light, item, nowElapsedMs, mode)
+                if (phase == NavSignalPhase.NONE) continue
+                if (uniqueDir == 0) {
+                    uniqueDir = item.dir
+                } else if (uniqueDir != item.dir) {
+                    // 多个异向活跃灯无法唯一裁决，拒绝误导展示
+                    return false
                 }
             }
-            if (activeDirs.isEmpty()) return false
-            val orderedDirs = activeDirs.sortedWith(compareBy<Int> { dir ->
-                when (dir) { 2 -> 0; 1 -> 1; 3 -> 2; else -> 3 }
-            })
-            for (dir in orderedDirs) {
-                if (pickDirWithoutConflict(light, items, dir, nowElapsedMs, out, mode) > 0) {
-                    out.directionTrusted = false
-                    out.showDirection = true
-                    return true
-                }
-            }
-            return false
+            if (uniqueDir == 0) return false
+            val single = pickDirWithoutConflict(light, items, uniqueDir, nowElapsedMs, out, mode)
+            if (single <= 0) return false
+            out.directionTrusted = false
+            out.showDirection = true
+            return true
         }
 
         // 单灯兼容路径（items 为空）
@@ -768,13 +764,14 @@ object F510sAmapNavVectorLogic {
         return 1
     }
 
-    private fun resolveExpectedLightDir(mode: NavMode, guidance: NavVisualGuidance?): Int {
+    internal fun resolveExpectedLightDir(mode: NavMode, guidance: NavVisualGuidance?): Int {
         if (mode != NavMode.NAVIGATING || guidance == null || !guidance.trusted) return 0
         return when (guidance.glyph) {
             NavTurnGlyph.STRAIGHT, NavTurnGlyph.KEEP_LEFT, NavTurnGlyph.KEEP_RIGHT -> 2
             NavTurnGlyph.LEFT, NavTurnGlyph.SLIGHT_LEFT, NavTurnGlyph.SHARP_LEFT, NavTurnGlyph.EXIT_LEFT -> 1
             NavTurnGlyph.RIGHT, NavTurnGlyph.SLIGHT_RIGHT, NavTurnGlyph.SHARP_RIGHT, NavTurnGlyph.EXIT_RIGHT -> 3
-            // 掉头、环岛、到达、设施等绝不借用左/右转灯冒充本向放行
+            NavTurnGlyph.U_TURN_LEFT, NavTurnGlyph.U_TURN_RIGHT -> 4
+            // 环岛、到达、设施等绝不借用左/右/直行灯冒充本向放行
             else -> 0
         }
     }
@@ -1046,31 +1043,16 @@ internal class F510sAmapNavVectorRenderer(showRoadMessages: Boolean = false) {
         else drawTurnHeader(canvas, snap, resolved, hasLight = part == NavigationPart.COMPACT_TURN)
     }
 
-    private var lastLightRenderLogMs = 0L
-
-    private fun logLightRender(msg: String, nowElapsedMs: Long) {
-        // 1s 节流，消除「数据层通过但画面无灯」的校验盲区，避免 60fps 刷屏
-        if (nowElapsedMs - lastLightRenderLogMs >= 1_000L) {
-            lastLightRenderLogMs = nowElapsedMs
-            Log.d("ClusterNavLightRender", msg)
-        }
-    }
-
     fun drawLightPanel(canvas: Canvas, snap: ClusterNavSnapshot, nowElapsedMs: Long, part: String = "") {
         if (snap.mode == NavMode.CRUISE) {
             val count = cruiseLights.resolve(snap.trafficLight, nowElapsedMs)
-            logLightRender("mode=CRUISE count=$count items=${snap.trafficLight?.items?.size ?: 0} " +
-                "status=${snap.trafficLight?.status ?: -1} part=$part", nowElapsedMs)
             if (count > 0) widgets.drawCruiseSignals(canvas, cruiseLights, count,
                 compact = part != NavigationPart.CRUISE_LIGHTS && part != NavigationPart.CRUISE_LIGHTS_ONLY,
                 hasRoad = part != NavigationPart.CRUISE_LIGHTS_ONLY)
             return
         }
         val visual = if (snap.mode == NavMode.NAVIGATING) guidance(snap, nowElapsedMs) else null
-        val shown = logic.resolveDisplayTrafficLight(snap.trafficLight, visual, snap.mode, nowElapsedMs, displayLight)
-        logLightRender("mode=${snap.mode} shown=$shown dir=${displayLight.dir} phase=${displayLight.phase} " +
-            "items=${snap.trafficLight?.items?.size ?: 0} status=${snap.trafficLight?.status ?: -1}", nowElapsedMs)
-        if (shown) {
+        if (logic.resolveDisplayTrafficLight(snap.trafficLight, visual, snap.mode, nowElapsedMs, displayLight)) {
             widgets.drawSignal(canvas, displayLight)
         }
     }

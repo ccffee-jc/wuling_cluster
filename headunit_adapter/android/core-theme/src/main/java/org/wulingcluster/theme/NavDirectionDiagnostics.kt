@@ -4,6 +4,7 @@ import org.wulingcluster.sdk.ClusterNavSnapshot
 import org.wulingcluster.sdk.NavChannelSource
 import org.wulingcluster.sdk.NavManeuverVectorData
 import org.wulingcluster.sdk.NavMode
+import org.wulingcluster.sdk.NavTrafficLightData
 import org.wulingcluster.sdk.NavTurnStatus
 
 /** 渲染和脱敏诊断使用同一裁决逻辑，各自持有缓存，避免跨线程共享可变状态。 */
@@ -99,5 +100,97 @@ class NavDirectionDiagnostics {
         lastRoute = snapshot.routeEpoch
         lastLine = line
         return if (repeated) null else line
+    }
+}
+
+/**
+ * 红绿灯渲染裁决诊断（纯 Kotlin、零 Android 依赖、仅在裁决状态跃迁时输出）：
+ * - 在快照入口处复用渲染层同一套裁决逻辑，覆盖分层组件、整屏导航与全幅地图全路径；
+ * - 显式标注拒显原因（expired / no_active / same_dir_conflict / multi_dir_ambiguous），
+ *   消除“数据层有灯但画面无灯”的排查盲区，同时避免 60fps 渲染热路径刷屏与每帧字符串分配。
+ */
+class NavTrafficLightDiagnostics {
+    private val directions = NavDirectionResolver()
+    private val cruiseLights = NavCruiseLights()
+    private val displayLight = NavDisplayLight()
+    private val probeLight = NavDisplayLight()
+    private var lastLine: String? = null
+
+    fun onSnapshot(snapshot: ClusterNavSnapshot, nowElapsedMs: Long): String? {
+        val light = snapshot.trafficLight
+        val mode = snapshot.mode
+        if (mode == NavMode.STANDBY || light == null) {
+            if (mode != NavMode.NAVIGATING) directions.clear()
+            if (lastLine == null) return null
+            val reason = if (mode == NavMode.STANDBY) "standby" else "empty"
+            return emitIfChanged("mode=$mode shown=false reason=$reason")
+        }
+
+        if (mode == NavMode.CRUISE) {
+            directions.clear()
+            val count = cruiseLights.resolve(light, nowElapsedMs)
+            val dirs = if (count > 0) {
+                buildString {
+                    for (i in 0 until count) {
+                        if (i > 0) append(',')
+                        val slot = cruiseLights[i]
+                        append(slot.dir).append(':').append(slot.phase)
+                    }
+                }
+            } else "-"
+            val reason = if (count > 0) "ok" else diagnoseHiddenReason(light, 0, mode, nowElapsedMs)
+            return emitIfChanged(
+                "mode=CRUISE shown=${count > 0} count=$count dirs=$dirs " +
+                    "items=${light.items.size} status=${light.status} reason=$reason",
+            )
+        }
+
+        val visual = directions.resolve(snapshot, nowElapsedMs)
+        val expectedDir = F510sAmapNavVectorLogic.resolveExpectedLightDir(mode, visual)
+        val shown = F510sAmapNavVectorLogic.resolveDisplayTrafficLight(
+            light, visual, mode, nowElapsedMs, displayLight,
+        )
+        val reason = if (shown) "ok" else diagnoseHiddenReason(light, expectedDir, mode, nowElapsedMs)
+        return emitIfChanged(
+            "mode=$mode shown=$shown dir=${displayLight.dir} phase=${displayLight.phase} " +
+                "showDir=${displayLight.showDirection} trusted=${displayLight.directionTrusted} " +
+                "expectedDir=$expectedDir items=${light.items.size} status=${light.status} reason=$reason",
+        )
+    }
+
+    private fun diagnoseHiddenReason(
+        light: NavTrafficLightData,
+        expectedDir: Int,
+        mode: NavMode,
+        nowElapsedMs: Long,
+    ): String {
+        if (light.isExpiredAt(nowElapsedMs)) return "expired"
+        val items = light.items
+        if (items.isNotEmpty()) {
+            val logic = F510sAmapNavVectorLogic
+            if (expectedDir in 1..4 &&
+                logic.pickDirWithoutConflict(light, items, expectedDir, nowElapsedMs, probeLight, mode) < 0
+            ) {
+                return "same_dir_conflict"
+            }
+            var activeDirs = 0
+            var conflict = false
+            for (dir in 1..4) {
+                val res = logic.pickDirWithoutConflict(light, items, dir, nowElapsedMs, probeLight, mode)
+                if (res < 0) conflict = true else if (res > 0) activeDirs++
+            }
+            return when {
+                conflict -> "same_dir_conflict"
+                activeDirs > 1 -> "multi_dir_ambiguous"
+                else -> "no_active"
+            }
+        }
+        return "no_active"
+    }
+
+    private fun emitIfChanged(line: String): String? {
+        if (line == lastLine) return null
+        lastLine = line
+        return line
     }
 }
