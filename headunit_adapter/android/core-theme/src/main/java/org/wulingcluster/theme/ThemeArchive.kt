@@ -155,6 +155,18 @@ internal fun ThemePackage.portableManifest(): ThemeManifest {
 }
 
 /** Same archive codec for the Android repository and host-side compatibility tests. */
+class StagedThemeImport internal constructor(
+    internal val stagingDir: File,
+    val imported: ThemePackage,
+    val existing: ThemePackage?,
+) {
+    val hasIdConflict: Boolean get() = existing != null
+
+    fun discard() {
+        if (stagingDir.exists()) stagingDir.deleteRecursively()
+    }
+}
+
 class ThemeArchive(
     private val root: File,
     private val inspect: (File) -> Unit = {},
@@ -254,6 +266,16 @@ class ThemeArchive(
         src: InputStream, requireV2: Boolean = false,
         prepare: (ThemePackage) -> ThemeManifest,
     ): ThemePackage {
+        val staged = stageImportZip(src, requireV2)
+        return try {
+            commitStagedImport(staged, overwrite = false, prepare = prepare)
+        } finally {
+            staged.discard()
+        }
+    }
+
+    /** Extract and verify an archive into a hidden staging folder so callers can resolve ID collisions. */
+    fun stageImportZip(src: InputStream, requireV2: Boolean = false): StagedThemeImport {
         val dir = Files.createTempDirectory(root.toPath(), ".import-").toFile()
         try {
             val members = mutableSetOf<String>()
@@ -305,23 +327,95 @@ class ThemeArchive(
                 for (extra in members - files.keys) check(dir.child(extra).delete())
             } else require(files.keys == members) { "主题含未引用的素材" }
             val reservedIds = BuiltInPresets.reservedIds
-            val id =
-                pkg.manifest.id.takeUnless {
-                    root.child(it).exists() || it.startsWith("preset_") || it in reservedIds
-                } ?: newThemeId()
-            val dest = root.child(id)
-            val portable = pkg.copy(manifest = pkg.portableManifest())
-            val prepared = pkg.copy(manifest = prepare(portable).copy(id = id, builtIn = false))
+            val candidateId = pkg.manifest.id
+            val existing =
+                if (candidateId.startsWith("preset_") || candidateId in reservedIds) null
+                else root.child(candidateId).takeIf { it.isDirectory }?.let { existingDir ->
+                    runCatching { load(existingDir) }.getOrNull()
+                }
+            return StagedThemeImport(dir, pkg, existing)
+        } catch (e: Exception) {
+            if (dir.exists()) dir.deleteRecursively()
+            throw e
+        }
+    }
+
+    /** Commit a staged import either by creating a new theme or atomically overwriting the existing ID. */
+    fun commitStagedImport(
+        staged: StagedThemeImport,
+        overwrite: Boolean,
+        versionOverride: String? = null,
+        prepare: (ThemePackage) -> ThemeManifest = { it.manifest },
+    ): ThemePackage {
+        val dir = staged.stagingDir
+        require(dir.isDirectory) { "导入暂存目录已失效，请重新选择主题包" }
+        val pkg = staged.imported
+        val reservedIds = BuiltInPresets.reservedIds
+        val sourceId = pkg.manifest.id
+        if (overwrite) {
+            require(!sourceId.startsWith("preset_") && sourceId !in reservedIds) {
+                "内置主题不可覆盖，请选择新增副本"
+            }
+            val dest = root.child(sourceId)
+            val existing =
+                if (dest.isDirectory) runCatching { load(dest) }.getOrNull() ?: staged.existing
+                else null
+            val nextVersion = (versionOverride?.trim()?.ifBlank { null } ?: pkg.manifest.version).trim()
+            require(THEME_WORK_VERSION_REGEX.matches(nextVersion)) {
+                "主题版本须为三段数字，如 1.0.1"
+            }
+            if (existing != null) {
+                require(nextVersion != existing.manifest.version.trim()) {
+                    "覆盖更新需要修改版本号（不能与当前版本 v${existing.manifest.version} 相同）"
+                }
+            }
+            val portable = pkg.copy(manifest = pkg.portableManifest().copy(version = nextVersion))
+            val prepared = pkg.copy(
+                manifest = prepare(portable).copy(id = sourceId, builtIn = false, version = nextVersion),
+            )
             val doc =
                 JSONObject()
                     .put("manifest", prepared.manifest.toJson())
                     .put("layout", prepared.toLayoutJson())
             File(dir, "project.json").writeText(doc.toString())
-            Files.move(dir.toPath(), dest.toPath())
-            return prepared.copy(rootDirPath = dest.absolutePath)
-        } finally {
-            if (dir.exists()) dir.deleteRecursively()
+            val backup =
+                if (dest.exists()) {
+                    Files.createTempDirectory(root.toPath(), ".replace-").toFile().also { check(it.delete()) }
+                } else null
+            var movedOld = false
+            try {
+                if (backup != null) {
+                    Files.move(dest.toPath(), backup.toPath())
+                    movedOld = true
+                }
+                Files.move(dir.toPath(), dest.toPath())
+                backup?.deleteRecursively()
+                return prepared.copy(rootDirPath = dest.absolutePath)
+            } catch (e: Exception) {
+                if (movedOld && !dest.exists() && backup != null && backup.exists()) {
+                    runCatching { Files.move(backup.toPath(), dest.toPath()) }
+                }
+                throw e
+            }
         }
+        val id =
+            sourceId.takeUnless {
+                root.child(it).exists() || it.startsWith("preset_") || it in reservedIds
+            } ?: newThemeId()
+        val dest = root.child(id)
+        val baseManifest = pkg.portableManifest().let { m ->
+            val override = versionOverride?.trim()?.takeIf { it.isNotEmpty() }
+            if (override != null) m.copy(version = override) else m
+        }
+        val portable = pkg.copy(manifest = baseManifest)
+        val prepared = pkg.copy(manifest = prepare(portable).copy(id = id, builtIn = false))
+        val doc =
+            JSONObject()
+                .put("manifest", prepared.manifest.toJson())
+                .put("layout", prepared.toLayoutJson())
+        File(dir, "project.json").writeText(doc.toString())
+        Files.move(dir.toPath(), dest.toPath())
+        return prepared.copy(rootDirPath = dest.absolutePath)
     }
 
     private fun resources(pkg: ThemePackage): Map<String, File> {

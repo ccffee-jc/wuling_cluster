@@ -22,6 +22,7 @@ import android.os.Binder
 import org.wulingcluster.sdk.VideoChannel
 import org.wulingcluster.theme.ClusterComponent
 import org.wulingcluster.theme.NavDirectionDiagnostics
+import org.wulingcluster.theme.StagedThemeImport
 import org.wulingcluster.navmap.dji.DjiNavMapController
 import org.wulingcluster.hub.music.online.OnlineMusicDataSource
 import org.wulingcluster.hub.music.online.OnlineMusicStatus
@@ -157,6 +158,7 @@ object ClusterHubRuntime {
     private const val KEY_NAV_PANEL_ORDER = "nav_panel_order"
     private const val KEY_NAV_PANEL_DISABLED = "nav_panel_disabled"
     private const val KEY_DJI_NAVMAP_ONLINE_TILES = "dji_navmap_online_tiles"
+    private const val KEY_SAVED_THEME_AUTHOR = "saved_theme_author"
 
     @Volatile private var initialized = false
     private val running = MutableStateFlow(false)
@@ -671,7 +673,7 @@ object ClusterHubRuntime {
     fun refreshThemes() {
         val list = themeRepo.listThemes()
         _themes.value = list
-        _previousThemeId.value = themeRepo.previous()
+        _previousThemeId.value = null
     }
 
     private fun loadActiveTheme() = themeRepo.loadActiveTheme {
@@ -749,11 +751,10 @@ object ClusterHubRuntime {
     }
 
     @Synchronized fun selectThemeById(themeId: String) {
-        selectTheme(themeId, rollback = false)
+        selectTheme(themeId)
     }
 
-    @Synchronized fun selectTheme(themeId: String, rollback: Boolean = false) {
-        if (rollback) check(themeRepo.previous() == themeId) { "回退目标已变化，请重新选择" }
+    @Synchronized fun selectTheme(themeId: String) {
         val profile = platform.profile
         val link = adapter.currentLink()
         if (link.port10010Connected && link.animDone) {
@@ -783,10 +784,88 @@ object ClusterHubRuntime {
         addLog("ok", "已应用主题：${pkg.manifest.name}")
     }
 
+    fun currentVehicleModelId(): String {
+        val link = _link.value
+        val id = if (link.vehicleFresh) link.deviceInfo.modelId else _targetSelection.value
+        return id.takeIf { it in themeVehicleModels }.orEmpty()
+    }
+
+    fun savedAuthorName(): String {
+        if (!initialized) return ""
+        return appContext.getSharedPreferences(L31_PREFS_FILE, Context.MODE_PRIVATE)
+            .getString(KEY_SAVED_THEME_AUTHOR, "")
+            .orEmpty()
+            .trim()
+    }
+
+    fun defaultThemeAuthor(modelId: String = currentVehicleModelId()): String =
+        ThemeAuthorPolicy.resolveDefaultAuthor(savedAuthorName(), modelId)
+
+    fun preferredPublishAuthor(localAuthor: String, originAuthor: String?): String =
+        ThemeAuthorPolicy.resolvePublishAuthor(
+            savedAuthor = savedAuthorName(),
+            localAuthor = localAuthor,
+            originAuthor = originAuthor,
+            modelId = currentVehicleModelId(),
+        )
+
+    fun rememberThemeAuthor(author: String, force: Boolean = false) {
+        if (!initialized) return
+        val next = ThemeAuthorPolicy.shouldPersistAuthor(savedAuthorName(), author, force) ?: return
+        appContext.getSharedPreferences(L31_PREFS_FILE, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_SAVED_THEME_AUTHOR, next)
+            .apply()
+    }
+
     fun importThemeFromStream(input: InputStream): ThemePackage {
         val pkg = themeRepo.importThemeZip(input)
         refreshThemes()
         addLog("ok", "已导入主题：${pkg.manifest.name}")
+        return pkg
+    }
+
+    fun stageThemeFromStream(input: InputStream): StagedThemeImport =
+        themeRepo.stageThemeZip(input)
+
+    @Synchronized
+    fun commitStagedThemeImport(
+        staged: StagedThemeImport,
+        overwrite: Boolean,
+        versionOverride: String? = null,
+    ): ThemePackage {
+        val overwritingActive = overwrite && staged.imported.manifest.id == themeRepo.getActiveThemeId()
+        val pkg = themeRepo.commitStagedTheme(
+            staged = staged,
+            overwrite = overwrite,
+            versionOverride = versionOverride,
+        ) { candidate ->
+            if (!overwritingActive) return@commitStagedTheme
+            val profile = platform.profile
+            val link = adapter.currentLink()
+            if (link.port10010Connected && link.animDone) {
+                require(link.deviceInfo.screenWidth == profile.width && link.deviceInfo.screenHeight == profile.height) {
+                    "仪表尺寸与当前驱动不匹配"
+                }
+            }
+            themeRepo.checkCompatibility(candidate)
+            val detected = autoModel(link)
+            val models = candidate.manifest.supportedModels
+            require(detected == null || models.isEmpty() || detected in models) {
+                "该主题不支持当前车型 $detected"
+            }
+            val resolved = candidate.forDisplay(if (detected != null) profile.copy(id = detected) else profile)
+            themeRepo.check(resolved)
+        }
+        if (overwritingActive) {
+            compositor.invalidateThemeAssets()
+            selectTheme(pkg.manifest.id)
+            addLog("ok", "已覆盖更新并重新应用主题：${pkg.manifest.name} (v${pkg.manifest.version})")
+        } else {
+            refreshThemes()
+            val action = if (overwrite) "已覆盖更新主题" else "已导入主题"
+            addLog("ok", "$action：${pkg.manifest.name} (v${pkg.manifest.version})")
+        }
         return pkg
     }
 

@@ -274,6 +274,9 @@ internal fun StudioContent(s: StudioState, back: () -> Unit, applied: () -> Unit
         }
         "rename" ->
             ThemeMetadataEditor(s.doc.manifest, ::close) {
+                if (it.author != s.doc.manifest.author && it.author.isNotBlank()) {
+                    Hub.rememberThemeAuthor(it.author, force = true)
+                }
                 s.change(s.doc.copy(manifest = it))
                 close()
             }
@@ -300,7 +303,7 @@ internal fun StudioContent(s: StudioState, back: () -> Unit, applied: () -> Unit
         "chooseWallpaper" -> WallpaperPicker(s, ::close)
         "simulate" -> Simulation(s, ::close)
         "performance" -> BakeDialog(s.doc, s.preview, ::close)
-        "apply" -> Confirm("应用到仪表？", "校验通过后使用真实车况，保留上一版本。", ::close) { save(apply = true) }
+        "apply" -> Confirm("应用到仪表？", "校验通过后立即应用到仪表。", ::close) { save(apply = true) }
         "page" -> Choices("预览分页", pages.map { "第 $it 页" }, ::close) { s.page = pages[it] }
         "new",
         "child",

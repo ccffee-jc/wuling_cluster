@@ -152,6 +152,46 @@ class ThemeStoreTest {
         assertEquals(installed, archive.load(File(installed.rootDirPath)))
     }
 
+    @Test fun stagedImportOverwriteRequiresVersionChangeAndPreservesId() {
+        val root = tmp.newFolder()
+        val archive = ThemeArchive(root)
+        val first = archive.importZip(zip(base.copy(manifest = base.manifest.copy(version = "1.0.0"))))
+        assertEquals("aurora", first.manifest.id)
+        assertEquals("五菱车友", first.manifest.author)
+        assertEquals("#ccffee", BuiltInPresets.f510sAmapNavVector().manifest.author)
+        assertEquals("#ccffee", BuiltInPresets.f510sL31AuroraWing().manifest.author)
+
+        val updatedPkg = base.copy(manifest = base.manifest.copy(name = "极光新版", version = "1.0.0"))
+        val staged = archive.stageImportZip(zip(updatedPkg))
+        assertTrue(staged.hasIdConflict)
+        assertEquals("aurora", staged.existing?.manifest?.id)
+
+        // 相同版本号禁止覆盖，且暂存与旧版均保持完好以便用户改版本号重试
+        assertThrows(IllegalArgumentException::class.java) {
+            archive.commitStagedImport(staged, overwrite = true, versionOverride = "1.0.0")
+        }
+        assertEquals("极光", archive.load(File(root, "aurora")).manifest.name)
+
+        // 修改版本号后原子覆盖，保留原 ID 且不产生副本
+        val overwritten = archive.commitStagedImport(staged, overwrite = true, versionOverride = "1.0.1")
+        assertEquals("aurora", overwritten.manifest.id)
+        assertEquals("极光新版", overwritten.manifest.name)
+        assertEquals("1.0.1", overwritten.manifest.version)
+        assertEquals(listOf("aurora"), root.listFiles()!!.filter { !it.name.startsWith(".") }.map { it.name })
+
+        // 选择新增副本时保留旧版并生成新 ID
+        val stagedCopy = archive.stageImportZip(zip(updatedPkg))
+        assertTrue(stagedCopy.hasIdConflict)
+        val copy = archive.commitStagedImport(stagedCopy, overwrite = false)
+        assertNotEquals("aurora", copy.manifest.id)
+        assertEquals("1.0.1", archive.load(File(root, "aurora")).manifest.version)
+
+        // 版本号递增工具边界检查
+        assertEquals("1.0.1", nextThemeVersion("1.0.0"))
+        assertEquals("1.1.0", nextThemeVersion("1.0.9999"))
+        assertEquals("1.0.1", nextThemeVersion("invalid"))
+    }
+
     @Test fun packagedThemesRemainPortable() {
         val dir = File("../app/src/main/assets/builtin_themes")
         val archive = ThemeArchive(tmp.newFolder())

@@ -234,7 +234,7 @@ data class ThemeManifest(
     val modelId: String = "F510S",
     val width: Int = 1280,
     val height: Int = 480,
-    val author: String = "#ccffee",
+    val author: String = "五菱车友",
     val version: String = "1.0.0",
     val builtIn: Boolean = false,
     val requiredSignals: List<String> = emptyList(),
@@ -334,11 +334,26 @@ data class ThemeManifest(
     }
 }
 
+val THEME_WORK_VERSION_REGEX = Regex("""(?:0|[1-9][0-9]{0,3})(?:\.(?:0|[1-9][0-9]{0,3})){2}""")
+
+/** 递增三段主题版本号末位（如 1.0.0 -> 1.0.1），用于同 ID 覆盖时给出默认新版本。 */
+fun nextThemeVersion(version: String): String {
+    val clean = version.trim()
+    if (!THEME_WORK_VERSION_REGEX.matches(clean)) {
+        return if (clean == "1.0.1") "1.0.2" else "1.0.1"
+    }
+    val current = clean.split('.').fold(0L) { acc, part -> acc * 10000L + part.toLong() }
+    val max = 9999_9999_9999L
+    if (current >= max) return "1.0.0"
+    val next = current + 1L
+    return "${next / 100000000L}.${next / 10000L % 10000L}.${next % 10000L}"
+}
+
 /** A store may rename a release but may not expand the package's declared compatibility. */
 internal fun ThemeManifest.catalogueVersion(
     release: String, models: List<String>, code: Int, displayName: String,
 ): ThemeManifest {
-    require(Regex("""(?:0|[1-9][0-9]{0,3})(?:\.(?:0|[1-9][0-9]{0,3})){2}""").matches(release)) {
+    require(THEME_WORK_VERSION_REGEX.matches(release)) {
         "主题版本须为三段数字，如 1.0.0"
     }
     require(code > 0 && displayName.length <= 64) { "最低基座版本无效" }

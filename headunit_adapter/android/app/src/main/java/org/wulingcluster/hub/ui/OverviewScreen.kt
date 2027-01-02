@@ -206,6 +206,7 @@ internal fun HubRootShell(themeMode: AppThemeMode, onThemeMode: (AppThemeMode) -
                                     if (source.manifest.id.isEmpty()) source.manifest.name
                                     else if (variantId != null) source.manifest.name + " · $variantId 副本"
                                     else source.manifest.name + " · 副本",
+                                    author = Hub.defaultThemeAuthor(),
                                 )
                             else source
                         Hub.refreshThemes()
@@ -1259,13 +1260,16 @@ internal fun ThemeImage(
 private fun ThemeLibrary(open: (ThemePackage, Boolean) -> Unit, publish: (String) -> Unit) {
     val store = StoreRepository.get(LocalContext.current)
     val themes by Hub.themes.collectWhileStarted()
-    val previous by Hub.previousThemeId.collectWhileStarted()
     val active by Hub.activeTheme.collectWhileStarted()
     var chosen by remember { mutableStateOf<ThemePackage?>(null) }
     var inspecting by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf("") }
     var import by remember { mutableStateOf(false) }
+    var pendingImport by remember { mutableStateOf<StagedThemeImport?>(null) }
     var dark by rememberSaveable { mutableStateOf(true) }
+    DisposableEffect(Unit) {
+        onDispose { pendingImport?.discard() }
+    }
     val scope = rememberCoroutineScope()
     val notice = rememberNotice()
     val repo = Hub.themeRepo
@@ -1292,10 +1296,39 @@ private fun ThemeLibrary(open: (ThemePackage, Boolean) -> Unit, publish: (String
         }
     }
     if (import)
-        AssetPicker("themes", null, { import = false }) { src ->
-            val pkg = Hub.importThemeFromStream(src)
-            "已加入主题库 · ${pkg.manifest.name}"
+        AssetPicker(
+            kind = "themes",
+            project = null,
+            close = { import = false },
+            onLoaded = { result ->
+                if (result is StagedThemeImport) {
+                    pendingImport?.discard()
+                    pendingImport = result
+                }
+            },
+        ) { src ->
+            val staged = Hub.stageThemeFromStream(src)
+            if (!staged.hasIdConflict) {
+                val pkg = Hub.commitStagedThemeImport(staged, overwrite = false)
+                "已加入主题库 · ${pkg.manifest.name}"
+            } else {
+                staged
+            }
         }
+    pendingImport?.let { staged ->
+        ImportThemeConflictDialog(
+            staged = staged,
+            isActive = active?.manifest?.id == staged.imported.manifest.id,
+            dismiss = {
+                staged.discard()
+                pendingImport = null
+            },
+            onDone = { message ->
+                pendingImport = null
+                notice(message)
+            },
+        )
+    }
     Column {
         Bar {
             Title("本地主题 · ${themes.size}")
@@ -1309,6 +1342,7 @@ private fun ThemeLibrary(open: (ThemePackage, Boolean) -> Unit, publish: (String
                             modelId = p.id,
                             width = p.width,
                             height = p.height,
+                            author = Hub.defaultThemeAuthor(),
                         ),
                         emptyList(),
                     ),
@@ -1317,17 +1351,6 @@ private fun ThemeLibrary(open: (ThemePackage, Boolean) -> Unit, publish: (String
             }
             Action("导入主题") { import = true }
             Action(if (dark) "夜间" else "日间") { dark = !dark }
-            if (previous != null) {
-                Action("回退上一版") {
-                    val id = repo.previous()
-                    val target = Hub.themes.value.find { it.manifest.id == id }
-                    if (target == null) notice("上一版不可用")
-                    else {
-                        chosen = target
-                        confirm = "回退"
-                    }
-                }
-            }
         }
         LazyVerticalGrid(
             GridCells.Adaptive(360.dp),
@@ -1392,10 +1415,9 @@ private fun ThemeLibrary(open: (ThemePackage, Boolean) -> Unit, publish: (String
             val action = confirm
             Confirm(
                 "$action · ${pkg.manifest.name}",
-                if (action == "删除") "删除主题及其本地素材。" else "校验通过后切换，保留上一版。",
+                if (action == "删除") "删除主题及其本地素材。" else "校验通过后切换到该主题。",
                 {
                     confirm = ""
-                    if (action == "回退") chosen = null
                 },
             ) {
                 chosen = null
@@ -1406,7 +1428,7 @@ private fun ThemeLibrary(open: (ThemePackage, Boolean) -> Unit, publish: (String
                         Hub.refreshThemes()
                         "已删除"
                     } else {
-                        Hub.selectTheme(id, rollback = action == "回退")
+                        Hub.selectTheme(id)
                         "已应用 · ${pkg.manifest.name}"
                     }
                 }
@@ -1444,6 +1466,107 @@ private fun ThemeLibrary(open: (ThemePackage, Boolean) -> Unit, publish: (String
                     Action("删除", enabled = !repo.protected(id)) { confirm = "删除" }
                 }
             }
+    }
+}
+
+@Composable
+private fun ImportThemeConflictDialog(
+    staged: StagedThemeImport,
+    isActive: Boolean,
+    dismiss: () -> Unit,
+    onDone: (String) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val old = staged.existing?.manifest ?: return
+    val incoming = staged.imported.manifest
+    val sameVersion = incoming.version.trim() == old.version.trim()
+    val initialVersion = remember(staged) {
+        val candidate = incoming.version.trim()
+        if (!sameVersion && THEME_WORK_VERSION_REGEX.matches(candidate)) candidate
+        else nextThemeVersion(old.version)
+    }
+    var version by remember(staged) { mutableStateOf(initialVersion) }
+    var busy by remember(staged) { mutableStateOf(false) }
+    var error by remember(staged) { mutableStateOf("") }
+    val cleanVersion = version.trim()
+    val versionIssue = when {
+        !THEME_WORK_VERSION_REGEX.matches(cleanVersion) -> "版本号须为三段数字，例如 1.0.1"
+        cleanVersion == old.version.trim() -> "覆盖更新需修改版本号，不能与本地版本 v${old.version} 相同"
+        else -> null
+    }
+
+    fun commit(overwrite: Boolean) {
+        if (busy) return
+        if (overwrite && versionIssue != null) return
+        busy = true
+        error = ""
+        scope.launch {
+            try {
+                val pkg = withContext(Dispatchers.IO) {
+                    Hub.commitStagedThemeImport(
+                        staged = staged,
+                        overwrite = overwrite,
+                        versionOverride = if (overwrite) cleanVersion else null,
+                    )
+                }
+                val msg = when {
+                    overwrite && isActive -> "已覆盖更新并重新应用 · ${pkg.manifest.name} (v${pkg.manifest.version})"
+                    overwrite -> "已覆盖更新 · ${pkg.manifest.name} (v${pkg.manifest.version})"
+                    else -> "已新增副本 · ${pkg.manifest.name}"
+                }
+                onDone(msg)
+            } catch (e: Exception) {
+                error = e.message ?: "导入失败，请稍后重试"
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    StudioDialog("发现同 ID 主题", { if (!busy) dismiss() }) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("主题 ID：${old.id}", color = BizColors.TextSecondary, fontSize = 14.sp)
+            Text(
+                "当前本地：${old.name}  ·  v${old.version}" +
+                    if (isActive) "（使用中，覆盖后自动重新应用）" else "",
+                color = BizColors.TextPrimary,
+            )
+            Text(
+                "待导入包：${incoming.name}  ·  v${incoming.version}",
+                color = BizColors.TextPrimary,
+            )
+            OutlinedTextField(
+                value = version,
+                onValueChange = { version = it.trim().take(14) },
+                enabled = !busy,
+                singleLine = true,
+                isError = versionIssue != null,
+                label = { Text("覆盖更新后的版本号（例如 1.0.1）") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                text = versionIssue
+                    ?: if (sameVersion) "待导入包与本地版本号相同，已自动建议递增为 v$cleanVersion，可手动修改。"
+                    else "覆盖更新将保留原主题 ID 并使用 v$cleanVersion；选择「新增副本」会保留旧版并另存为新主题。",
+                color = if (versionIssue != null) BizColors.Warn else BizColors.TextSecondary,
+                fontSize = 14.sp,
+            )
+            if (error.isNotBlank()) {
+                Text(error, color = BizColors.Warn, fontSize = 14.sp)
+            }
+            if (busy) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Action("覆盖更新", primary = true, enabled = !busy && versionIssue == null) {
+                    commit(overwrite = true)
+                }
+                Action("新增副本", selected = true, enabled = !busy) {
+                    commit(overwrite = false)
+                }
+                Action("取消", enabled = !busy, click = dismiss)
+            }
+        }
     }
 }
 

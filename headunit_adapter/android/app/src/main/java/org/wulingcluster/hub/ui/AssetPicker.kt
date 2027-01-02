@@ -169,7 +169,7 @@ internal fun <T> AssetPicker(
                 val result =
                     withContext(Dispatchers.IO) { requireNotNull(opener()) { "文件不可读" }.use(load) }
                 onLoaded(result)
-                if (kind == "themes") notify(result.toString())
+                if (kind == "themes" && result is String && result.isNotBlank()) notify(result)
                 close()
             } catch (e: Exception) {
                 error =

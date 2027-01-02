@@ -227,7 +227,9 @@ private fun PublicationEditor(
     var selectWork by remember { mutableStateOf(false) }
     var selectCategory by remember { mutableStateOf(false) }
     var name by rememberSaveable(target) { mutableStateOf(prior?.name ?: origin?.name ?: local.name) }
-    var author by rememberSaveable(target) { mutableStateOf(origin?.author ?: local.author) }
+    var author by rememberSaveable(target) {
+        mutableStateOf(Hub.preferredPublishAuthor(local.author, origin?.author))
+    }
     var version by rememberSaveable(target) {
         mutableStateOf(suggestedVersion(local.version, prior))
     }
@@ -299,6 +301,7 @@ private fun PublicationEditor(
                     changelog = changes.trim(), themeId = target, inviteCode = invite.trim(),
                     file = zip, day = payload.day, night = payload.night,
                 ) { progress = it.coerceIn(0f, 1f) }
+                Hub.rememberThemeAuthor(manifest.author)
                 invite = ""
             } catch (e: CancellationException) {
                 throw e

@@ -22,24 +22,28 @@ class ThemeRepository(context: Context, private val target: TargetProfile? = nul
         repairSelection(getActiveThemeId().takeUnless { it in BuiltInPresets.retiredIds } ?: BuiltInPresets.DEFAULT_THEME_ID)
     }
 
-    // 修复首选时不能用 activate，否则会把已下架或损坏的主题记成回退目标。
+    // 仅保留当前正在使用的主题选择，清理旧版残留的上一版回退记录。
     private fun repairSelection(current: String) {
-        val previous = previous()
-        val clearPrevious = previous in BuiltInPresets.retiredIds || previous == current
-        if (getActiveThemeId() == current && !clearPrevious) return
+        val hasPrevious = prefs.contains("previous")
+        if (getActiveThemeId() == current && !hasPrevious) return
         val editor = prefs.edit().putString("active_theme_id", current)
-        if (clearPrevious) editor.remove("previous")
+        if (hasPrevious) editor.remove("previous")
         editor.apply()
     }
 
     fun getActiveThemeId() = prefs.getString("active_theme_id", null) ?: BuiltInPresets.DEFAULT_THEME_ID
-    fun previous() = prefs.getString("previous", null)
-    fun protected(id: String) = id == getActiveThemeId() || id == previous() || presets.any { it.manifest.id == id }
+    fun previous(): String? = null
+    fun protected(id: String) = id == getActiveThemeId() || presets.any { it.manifest.id == id }
 
     @Synchronized fun activate(id: String) {
         require(id !in BuiltInPresets.retiredIds) { "该内置主题已移除" }
-        if (id == getActiveThemeId()) return
-        check(prefs.edit().putString("previous", getActiveThemeId()).putString("active_theme_id", id).commit())
+        val editor = prefs.edit()
+        if (prefs.contains("previous")) editor.remove("previous")
+        if (id == getActiveThemeId()) {
+            if (prefs.contains("previous")) editor.apply()
+            return
+        }
+        check(editor.putString("active_theme_id", id).commit())
     }
 
     /**
@@ -105,12 +109,15 @@ class ThemeRepository(context: Context, private val target: TargetProfile? = nul
         }
     }
 
-    @Synchronized fun cloneTheme(source: ThemePackage, name: String): ThemePackage {
+    @Synchronized fun cloneTheme(source: ThemePackage, name: String, author: String? = null): ThemePackage {
         val id = newThemeId()
         val dir = root.child(id)
         try {
             if (source.rootDirPath.isNotBlank()) File(source.rootDirPath).copyRecursively(dir)
-            val manifest = source.manifest.copy(id = id, name = name, builtIn = false, schemaVersion = 2)
+            val resolvedAuthor = author?.trim()?.takeIf { it.isNotEmpty() } ?: source.manifest.author
+            val manifest = source.manifest.copy(
+                id = id, name = name, author = resolvedAuthor, builtIn = false, schemaVersion = 2,
+            )
             return archive.save(source.editable().copy(manifest = manifest, rootDirPath = dir.absolutePath))
         } catch (e: Exception) { dir.deleteRecursively(); throw e }
     }
@@ -121,7 +128,7 @@ class ThemeRepository(context: Context, private val target: TargetProfile? = nul
     }
 
     @Synchronized fun deleteTheme(id: String): Boolean {
-        require(!protected(id)) { "请保留当前主题和上一版本" }
+        require(!protected(id)) { "不能删除当前使用中或内置的主题" }
         return root.child(id).deleteRecursively()
     }
 
@@ -256,6 +263,23 @@ class ThemeRepository(context: Context, private val target: TargetProfile? = nul
     }
 
     @Synchronized fun importThemeZip(input: InputStream) = archive.importZip(input).also(::prewarm)
+
+    @Synchronized fun stageThemeZip(input: InputStream): StagedThemeImport = archive.stageImportZip(input)
+
+    @Synchronized
+    fun commitStagedTheme(
+        staged: StagedThemeImport,
+        overwrite: Boolean,
+        versionOverride: String? = null,
+        validateCandidate: ((ThemePackage) -> Unit)? = null,
+    ): ThemePackage = archive.commitStagedImport(
+        staged = staged,
+        overwrite = overwrite,
+        versionOverride = versionOverride,
+    ) { candidate ->
+        validateCandidate?.invoke(candidate)
+        candidate.manifest
+    }.also(::prewarm)
 
     /** An untrusted catalogue may narrow the package constraints, but can never relax them. */
     @Synchronized
@@ -453,6 +477,7 @@ object BuiltInPresets {
             name = "官方导航 · 矢量仪表",
             description = "L3.1 双翼与三态 45 灯安全顶栏，中央 520×314 自绘官方高德 9.5 巡航/导航/态势示意图",
             modelId = "F510S",
+            author = "#ccffee",
             builtIn = true,
         ),
         widgets = listOf(
@@ -468,6 +493,7 @@ object BuiltInPresets {
             name = "AURORA WING · 流光翼境 (L3.1)",
             description = "L3.1 旗舰座舱：2×2 昼夜光学色板 + 45 灯顶栏、音乐、行程与胎压",
             modelId = "F510S",
+            author = "#ccffee",
             builtIn = true,
         ),
         widgets = listOf(
